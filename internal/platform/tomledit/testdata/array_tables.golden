@@ -1,0 +1,10 @@
+[mcp_servers.a]
+command = "a"
+enabled = true
+
+[[profiles]]
+name = "fast"
+model = "o4-mini"
+
+[[profiles]]
+name = "deep"

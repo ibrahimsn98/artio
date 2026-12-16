@@ -1,0 +1,7 @@
+model = "o3"
+
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[mcp_servers.old]
+command = "x"

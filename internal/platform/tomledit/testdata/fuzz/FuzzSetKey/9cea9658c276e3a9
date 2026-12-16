@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("[mcp_servers.a]#command = \"b\"\n")
+string("a|Z")
+string("a.b")
+byte('E')
+string("q\"é\n")

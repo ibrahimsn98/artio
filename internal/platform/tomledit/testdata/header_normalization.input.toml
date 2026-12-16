@@ -1,0 +1,8 @@
+[ plugins . "browser@openai-bundled" ] # spaced header
+enabled = true
+
+[	'plugins'	.	'github@openai-bundled'	]
+enabled = true
+
+["mcp_servers"."node\u005Frepl"]
+command = "node"

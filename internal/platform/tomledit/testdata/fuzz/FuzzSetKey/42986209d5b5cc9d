@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("[plugins.\"browser@openai-bundled\"]\nenabled=\"\" ")
+string("plugins|browser@openai-bundled")
+string("enabled")
+byte('9')
+string("0")

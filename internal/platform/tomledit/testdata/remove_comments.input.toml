@@ -1,0 +1,15 @@
+model = "gpt-5-codex"
+
+# The REPL server, launched by Codex on demand.
+# Remove this block to disable it.
+[mcp_servers.node_repl]
+command = "node"
+# Arguments follow.
+args = ["repl.js"]
+
+[mcp_servers.node_repl.env]
+NODE_ENV = "development"
+
+# Trusted project directories.
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

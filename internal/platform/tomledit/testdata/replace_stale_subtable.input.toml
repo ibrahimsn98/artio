@@ -1,0 +1,12 @@
+[mcp_servers.api]
+url = "https://api.example.com/mcp"
+
+[mcp_servers.api.env]
+OLD_TOKEN = "stale"
+
+[mcp_servers.api.env.nested]
+DEEP = "stale"
+
+# Trusted project directories.
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

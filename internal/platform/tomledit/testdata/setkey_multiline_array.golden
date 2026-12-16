@@ -1,0 +1,4 @@
+[mcp_servers.node_repl]
+command = "node"
+args = ["/opt/mcp/repl.js"] # launcher args
+startup_timeout_sec = 30

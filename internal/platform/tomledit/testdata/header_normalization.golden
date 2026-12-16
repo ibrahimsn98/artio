@@ -1,0 +1,8 @@
+[ plugins . "browser@openai-bundled" ] # spaced header
+enabled = false
+
+[	'plugins'	.	'github@openai-bundled'	]
+enabled = false
+
+["mcp_servers"."node\u005Frepl"]
+command = "npx"

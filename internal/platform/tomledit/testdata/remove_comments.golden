@@ -1,0 +1,5 @@
+model = "gpt-5-codex"
+
+# Trusted project directories.
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

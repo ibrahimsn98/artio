@@ -1,0 +1,18 @@
+[mcp_servers.script]
+command = "sh"
+description = """
+This is not a header:
+[mcp_servers.fake]
+enabled = true
+"""
+notes = '''
+[plugins."fake@x"]
+'''
+args = [
+  "-c",
+  # [not.a.header]
+  "echo [x]",
+]
+
+[mcp_servers.fake2]
+command = "x"

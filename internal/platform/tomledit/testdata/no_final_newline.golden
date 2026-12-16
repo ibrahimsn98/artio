@@ -1,0 +1,11 @@
+model = "o3"
+
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[mcp_servers.old]
+command = "x"
+args = ["a"]
+
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

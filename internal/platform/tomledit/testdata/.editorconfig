@@ -1,0 +1,6 @@
+# Fixtures must keep their exact bytes (CRLF line endings, missing final
+# newline, trailing tabs), so editors must not normalize them.
+[*]
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

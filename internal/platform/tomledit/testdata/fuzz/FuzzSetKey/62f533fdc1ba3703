@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("[[profiles]]")
+string("profiles")
+string("\f\f\f\f\f\f\f\f")
+byte('\x04')
+string("0")

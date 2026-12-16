@@ -1,0 +1,11 @@
+# Codex
+model = "o3"
+
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[mcp_servers.node_repl]
+command = "node"
+
+[mcp_servers.node_repl.env]
+A = "1"
