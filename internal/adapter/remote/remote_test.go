@@ -1,0 +1,310 @@
+package remote_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ibrahimsn98/artio/internal/adapter/remote"
+	"github.com/ibrahimsn98/artio/internal/domain"
+	"github.com/ibrahimsn98/artio/internal/platform/execx"
+	"github.com/ibrahimsn98/artio/internal/platform/execx/execxtest"
+)
+
+const sha40 = "0123456789abcdef0123456789abcdef01234567"
+
+func fakeClient(f *execxtest.Fake) *remote.Client {
+	return &remote.Client{Runner: f, Git: "git", CacheDir: "/nonexistent-cache"}
+}
+
+func TestLsRemote_ParsesSHA(t *testing.T) {
+	f := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: sha40 + "\tHEAD\n"}}}}
+	got, err := fakeClient(f).LsRemote(context.Background(), "https://example.com/r.git", "")
+	if err != nil || got != sha40 {
+		t.Fatalf("got %q %v", got, err)
+	}
+	calls := f.CallLog()
+	want := []string{"-c", "protocol.ext.allow=never", "ls-remote", "https://example.com/r.git", "HEAD"}
+	if len(calls) != 1 || calls[0].Path != "git" || !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if !slices.Contains(calls[0].Env, "GIT_TERMINAL_PROMPT=0") {
+		t.Fatalf("env = %v", calls[0].Env)
+	}
+}
+
+func TestLsRemote_EmptyOutputNotFound(t *testing.T) {
+	f := &execxtest.Fake{}
+	_, err := fakeClient(f).LsRemote(context.Background(), "https://example.com/r.git", "v1")
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLsRemote_BadSHA(t *testing.T) {
+	f := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: "zzz\tHEAD\n"}}}}
+	if _, err := fakeClient(f).LsRemote(context.Background(), "https://example.com/r.git", ""); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestURLAllowlist(t *testing.T) {
+	cases := []struct {
+		url string
+		ok  bool
+	}{
+		{"https://github.com/a/b.git", true},
+		{"http://example.com/r", true},
+		{"ssh://git@host/r.git", true},
+		{"git://host/r.git", true},
+		{"file:///tmp/repo", true},
+		{"git@github.com:a/b.git", true},
+		{"ext::sh -c id", false},
+		{"fd::17", false},
+		{"foo::bar", false},
+		{"-uhttps://x", false},
+		{"/abs/path", false},
+		{"relative", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		f := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: sha40 + "\tHEAD\n"}}}}
+		_, err := fakeClient(f).LsRemote(context.Background(), tc.url, "")
+		if tc.ok && err != nil {
+			t.Errorf("%q: unexpected %v", tc.url, err)
+		}
+		if !tc.ok {
+			if !errors.Is(err, domain.ErrInvalidArgument) {
+				t.Errorf("%q: want ErrInvalidArgument, got %v", tc.url, err)
+			}
+			if len(f.CallLog()) != 0 {
+				t.Errorf("%q: git was run", tc.url)
+			}
+		}
+	}
+}
+
+func TestBadRefRejected(t *testing.T) {
+	for _, ref := range []string{"-x", "a b", "a\nb", "a\x00b", "a\tb"} {
+		f := &execxtest.Fake{}
+		_, err := fakeClient(f).LsRemote(context.Background(), "https://example.com/r.git", ref)
+		if !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("ref %q: got %v", ref, err)
+		}
+		_, _, err = fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", ref, "a.json")
+		if !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("fetch ref %q: got %v", ref, err)
+		}
+	}
+}
+
+func TestFetchFile_BadPath(t *testing.T) {
+	for _, p := range []string{"", "/etc/passwd", "../x", "a/../../x", "-x", "a/../b"} {
+		f := &execxtest.Fake{}
+		_, _, err := fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", "", p)
+		if !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("path %q: got %v", p, err)
+		}
+	}
+}
+
+func gitEnv() []string {
+	return append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...) //nolint:gosec // test helper, fixed binary
+	cmd.Dir = dir
+	cmd.Env = gitEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func localRepo(t *testing.T) (url, sha string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	runGit(t, dir, "init", "--quiet")
+	if err := os.MkdirAll(filepath.Join(dir, ".claude-plugin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude-plugin", "marketplace.json"), []byte(`{"name":"m"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "init")
+	return "file://" + dir, runGit(t, dir, "rev-parse", "HEAD")
+}
+
+func osClient(t *testing.T) *remote.Client {
+	return &remote.Client{Runner: execx.OSRunner{}, Git: "git", CacheDir: t.TempDir()}
+}
+
+func TestFetchFile_LocalRepo(t *testing.T) {
+	url, sha := localRepo(t)
+	c := osClient(t)
+	got, gotSHA, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"name":"m"}` || gotSHA != sha {
+		t.Fatalf("got %q %q want sha %q", got, gotSHA, sha)
+	}
+	// second call reuses the cache dir
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatal(err)
+	}
+	ls, err := c.LsRemote(context.Background(), url, "")
+	if err != nil || ls != sha {
+		t.Fatalf("ls-remote %q %v", ls, err)
+	}
+}
+
+func TestFetchFile_MissingPathNotFound(t *testing.T) {
+	url, _ := localRepo(t)
+	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFetchFile_Concurrent(t *testing.T) {
+	url, _ := localRepo(t)
+	c := osClient(t)
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+			if err == nil && string(b) != `{"name":"m"}` {
+				err = errors.New("bad content")
+			}
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestNPMLatest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != "/@scope/pkg/latest" && r.URL.Path != "/@scope/pkg/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Accept") != "application/json" {
+			http.Error(w, "accept", 400)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"1.2.3"}`))
+	}))
+	defer srv.Close()
+	c := &remote.Client{NPMRegistry: srv.URL + "/"}
+	got, err := c.NPMLatest(context.Background(), "@scope/pkg")
+	if err != nil || got != "1.2.3" {
+		t.Fatalf("got %q %v", got, err)
+	}
+}
+
+func TestNPMLatest_Unscoped(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = w.Write([]byte(`{"version":"0.1.0"}`))
+	}))
+	defer srv.Close()
+	c := &remote.Client{NPMRegistry: srv.URL}
+	if got, err := c.NPMLatest(context.Background(), "left-pad"); err != nil || got != "0.1.0" || path != "/left-pad/latest" {
+		t.Fatalf("got %q %v path %q", got, err, path)
+	}
+}
+
+func TestNPMLatest_InvalidName(t *testing.T) {
+	c := &remote.Client{NPMRegistry: "http://127.0.0.1:1"}
+	for _, n := range []string{"", "../x", "A", "a b", "@s/", "a/b", "@s/a/b", "-x/../y", strings.Repeat("a", 215)} {
+		if _, err := c.NPMLatest(context.Background(), n); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("%q: got %v", n, err)
+		}
+	}
+}
+
+func TestNPMLatest_EmptyVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+	defer srv.Close()
+	if _, err := (&remote.Client{NPMRegistry: srv.URL}).NPMLatest(context.Background(), "x"); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestHTTPGet_OK(t *testing.T) {
+	var ua string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua = r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte("hello"))
+	}))
+	defer srv.Close()
+	got, err := (&remote.Client{}).HTTPGet(context.Background(), srv.URL)
+	if err != nil || string(got) != "hello" || ua != "artio" {
+		t.Fatalf("got %q %v ua %q", got, err, ua)
+	}
+}
+
+func TestHTTPGet_Non200Error(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) }))
+	defer srv.Close()
+	_, err := (&remote.Client{}).HTTPGet(context.Background(), srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestHTTPGet_OverLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 5<<20+1))
+	}))
+	defer srv.Close()
+	if _, err := (&remote.Client{}).HTTPGet(context.Background(), srv.URL); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestHTTPGet_Timeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	_, err := (&remote.Client{Timeout: 100 * time.Millisecond}).HTTPGet(context.Background(), srv.URL)
+	if err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestGitHubURL(t *testing.T) {
+	if got := remote.GitHubURL("a/b"); got != "https://github.com/a/b.git" {
+		t.Fatal(got)
+	}
+}
