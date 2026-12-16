@@ -1,0 +1,7 @@
+{
+  "name": "local-mkt",
+  "plugins": [
+    {"name": "lint", "description": "Lints the code.", "category": "development", "source": {"source": "local", "path": "./plugins/lint"}},
+    {"name": "fmt", "description": "Formats the code.", "source": {"source": "local", "path": "./plugins/fmt"}}
+  ]
+}

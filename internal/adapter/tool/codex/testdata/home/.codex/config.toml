@@ -1,0 +1,43 @@
+# Codex configuration for artio tests (all values are made up).
+model = "gpt-5-codex"
+notify = ["notify-send", "codex"]
+
+[desktop]
+theme = "dark"
+
+[marketplaces.local-mkt]
+source_type = "local"
+source = "@HOME@/code/local-mkt"
+
+[marketplaces.team]
+source_type = "git"
+source = "https://git.example.com/team/plugins.git"
+ref = "main"
+
+# Plugins installed from the bundled and local marketplaces.
+[plugins."browser@openai-bundled"]
+enabled = true
+
+[plugins."lint@local-mkt"]
+enabled = false
+
+[mcp_servers.node_repl]
+command = "node"
+args = ["/opt/mcp/repl.js"]
+env_vars = ["HOME_TOKEN"]
+startup_timeout_sec = 30
+
+[mcp_servers.node_repl.env]
+REPL_TOKEN = "fixture-token"
+
+[mcp_servers.docs]
+url = "https://mcp.example.com/mcp"
+bearer_token_env_var = "DOCS_TOKEN"
+enabled = false
+
+[mcp_servers.docs.http_headers]
+X-Api-Key = "fixture-key"
+
+# Trusted project directories.
+[projects."/srv/app"]
+trust_level = "trusted"
