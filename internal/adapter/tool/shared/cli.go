@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os/exec"
-	"slices"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
@@ -29,7 +28,7 @@ func run(ctx context.Context, o Options, c execx.Cmd) (domain.OpResult, error) {
 	c.Timeout = o.timeout()
 	res, err := o.runner().Run(ctx, c)
 	out := domain.OpResult{
-		Commands: [][]string{append([]string{c.Path}, slices.Clone(c.Args)...)},
+		Commands: [][]string{append([]string{c.Path}, c.Args...)},
 		Output:   domain.TailOutput(res.Stdout + res.Stderr),
 	}
 	if err == nil {

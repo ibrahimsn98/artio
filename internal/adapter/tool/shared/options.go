@@ -5,11 +5,9 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
-
-// DefaultCommandTimeout bounds a tool CLI run when Options.Timeout is zero.
-const DefaultCommandTimeout = 2 * time.Minute
 
 // Remote answers update-check questions about upstream sources. It is
 // implemented by *remote.Client.
@@ -38,7 +36,8 @@ type Options struct {
 	Runner execx.Runner
 	// Remote serves update checks.
 	Remote Remote
-	// Timeout bounds each tool CLI run; zero means DefaultCommandTimeout.
+	// Timeout bounds each tool CLI run; zero means
+	// domain.DefaultCommandTimeout.
 	Timeout time.Duration
 	// LookPath finds executables on PATH; nil means exec.LookPath.
 	LookPath func(string) (string, error)
@@ -55,7 +54,7 @@ func (o Options) timeout() time.Duration {
 	if o.Timeout > 0 {
 		return o.Timeout
 	}
-	return DefaultCommandTimeout
+	return domain.DefaultCommandTimeout
 }
 
 func (o Options) lookPath(name string) (string, error) {
