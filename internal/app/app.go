@@ -14,6 +14,7 @@ type App struct {
 	Marketplaces *MarketplaceService
 	Plugins      *PluginService
 	Skills       *SkillService
+	MCP          *MCPService
 }
 
 // New wires the services together.
@@ -23,6 +24,7 @@ func New(reg *Registry, _ port.SettingsStore, cache port.UpdateCache, _ port.Clo
 		Marketplaces: &MarketplaceService{reg: reg},
 		Plugins:      &PluginService{reg: reg, cache: cache},
 		Skills:       &SkillService{reg: reg, cache: cache},
+		MCP:          &MCPService{reg: reg},
 	}
 }
 
