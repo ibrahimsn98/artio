@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -43,12 +44,24 @@ func (a *Adapter) codex(ctx context.Context, args ...string) (domain.OpResult, e
 // The argv also puts "--" before positional values; this is the second
 // guard.
 func checkArg(what, v string) error {
+	return checkValue(what, v, false)
+}
+
+// checkLocalPath is checkArg for a local marketplace path, which may hold
+// spaces ("Application Support"): the CLI runs without a shell and "--"
+// guards options. Control characters are still refused.
+func checkLocalPath(v string) error {
+	return checkValue("local marketplace path", v, true)
+}
+
+func checkValue(what, v string, spaces bool) error {
+	bad := func(r rune) bool { return unicode.IsControl(r) || (!spaces && unicode.IsSpace(r)) }
 	switch {
 	case v == "":
 		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
 	case strings.HasPrefix(v, "-"):
 		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+	case !utf8.ValidString(v) || strings.IndexFunc(v, bad) >= 0:
 		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
 	}
 	return nil
@@ -86,7 +99,11 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 		return domain.OpResult{}, err
 	}
 	arg := shared.SourceArg(src)
-	if err := checkArg("marketplace source", arg); err != nil {
+	check := func(v string) error { return checkArg("marketplace source", v) }
+	if src.Type == domain.SourceLocal {
+		check = checkLocalPath
+	}
+	if err := check(arg); err != nil {
 		return domain.OpResult{}, err
 	}
 	args := []string{"plugin", "marketplace", "add"}
@@ -313,23 +330,50 @@ func serverTable(s domain.MCPServer) map[string]any {
 	return out
 }
 
-// keepExtra is the Extra an edit writes: the stored keys, each overwritten
-// by next's value unless the two are equal as JSON sees them, so a client
-// that sends back 30.0 for a stored integer 30 (JSON numbers decode as
-// float64) leaves that line as it is. A key next leaves out is kept: Extra
-// holds what artio round-trips, not what the user edits.
-func keepExtra(next, stored map[string]any) map[string]any {
-	out := maps.Clone(stored)
-	if out == nil {
-		out = make(map[string]any, len(next))
+// editExtra is the Extra a write puts in the table: exactly next's keys, so
+// a key next leaves out is removed. A key whose value equals the stored one
+// as JSON sees it keeps the stored value, so a client that sends back 30.0
+// for a stored integer 30 leaves that line as it is; any other value goes
+// through tomlValue.
+func editExtra(next, stored map[string]any) map[string]any {
+	if len(next) == 0 {
+		return nil
 	}
+	out := make(map[string]any, len(next))
 	for k, v := range next {
 		if old, ok := stored[k]; ok && sameJSON(old, v) {
+			out[k] = old
 			continue
 		}
-		out[k] = v
+		out[k] = tomlValue(v)
 	}
 	return out
+}
+
+// tomlValue writes a whole-number float64, which is how JSON numbers
+// decode, as an int64, in nested arrays and tables too: Codex reads keys
+// such as startup_timeout_sec as integers. Other values are kept as they
+// are.
+func tomlValue(v any) any {
+	switch x := v.(type) {
+	case float64:
+		if x == math.Trunc(x) && x >= -(1<<63) && x < 1<<63 {
+			return int64(x)
+		}
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = tomlValue(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = tomlValue(e)
+		}
+		return out
+	}
+	return v
 }
 
 func sameJSON(a, b any) bool {
@@ -357,14 +401,16 @@ func (p mcpPort) Add(_ context.Context, s domain.MCPServer) (domain.OpResult, er
 		} else if ok {
 			return fmt.Errorf("%w: mcp server %q already exists in %s", domain.ErrConflict, s.Name, p.configPath())
 		}
-		return d.ReplaceTable(mcpTable(s.Name), serverTable(s))
+		next := s
+		next.Extra = editExtra(s.Extra, nil)
+		return d.ReplaceTable(mcpTable(s.Name), serverTable(next))
 	})
 }
 
-// Update makes a server's table match s with the smallest change: lines
-// whose value is unchanged stay byte for byte. Extra keys s leaves out or
-// leaves equal are kept (see keepExtra), and so is the enabled flag when
-// s.Enabled is nil.
+// Update replaces a server's table with s, with the smallest change: lines
+// whose value is unchanged stay byte for byte, and keys s does not have,
+// Extra keys included, are removed (see editExtra). Only the enabled flag
+// is kept when s.Enabled is nil.
 func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult, error) {
 	if err := checkServer(s); err != nil {
 		return domain.OpResult{}, err
@@ -378,7 +424,7 @@ func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult,
 			return p.mcpNotFound(s.Name)
 		}
 		next := s
-		next.Extra = keepExtra(s.Extra, cur.Extra)
+		next.Extra = editExtra(s.Extra, cur.Extra)
 		if next.Enabled == nil {
 			next.Enabled = cur.Enabled
 		}

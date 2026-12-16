@@ -89,6 +89,11 @@ func TestCodex_MutationArgv(t *testing.T) {
 		{"marketplace add local", func(a *Adapter) (domain.OpResult, error) {
 			return a.Marketplaces().Add(ctx, domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/plugins"})
 		}, []string{"plugin", "marketplace", "add", "--", "/srv/plugins"}},
+		// argv runs without a shell and "--" guards options, so a local path
+		// may hold spaces (R31).
+		{"marketplace add local with spaces", func(a *Adapter) (domain.OpResult, error) {
+			return a.Marketplaces().Add(ctx, domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/Users/x/Library/Application Support/mkt"})
+		}, []string{"plugin", "marketplace", "add", "--", "/Users/x/Library/Application Support/mkt"}},
 		{"marketplace remove", func(a *Adapter) (domain.OpResult, error) {
 			return a.Marketplaces().Remove(ctx, "team")
 		}, []string{"plugin", "marketplace", "remove", "--", "team"}},
@@ -257,7 +262,13 @@ func TestCodex_MarketplaceAddRejectsBadSources(t *testing.T) {
 		{"option-like", domain.MarketplaceSource{Type: domain.SourceGit, Value: "--upload-pack=x"}},
 		{"bad github", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "nope"}},
 		{"relative local", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "rel/path"}},
-		{"whitespace", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/My Plugins"}},
+		// Spaces are allowed in a local path only (R31).
+		{"whitespace in git url", domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/a b.git"}},
+		{"tab in local path", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a\tb"}},
+		{"newline in local path", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a\nb"}},
+		{"NUL in local path", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a\x00b"}},
+		{"DEL in local path", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a\x7fb"}},
+		{"invalid UTF-8 local path", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a\xffb"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a, _, run := newTestAdapter(t)
@@ -451,6 +462,30 @@ func TestCodex_PluginSetEnabled_NotInstalled(t *testing.T) {
 	b := New(testOptions(t, t.TempDir(), &execxtest.Fake{}))
 	if _, err := b.Plugins().SetEnabled(context.Background(), "fmt@local-mkt", true); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing config: err = %v, want ErrNotFound", err)
+	}
+}
+
+// A plugin table without an enabled key gets the line added after its
+// header; nothing else changes.
+func TestCodex_PluginEnable_AddsMissingKey(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	orig := "# Installed plugins.\n[plugins.\"quiet@m\"]\n\n[plugins.\"other@m\"]\nenabled = false\n"
+	writeFile(t, configFile(home), orig)
+	res, err := a.Plugins().SetEnabled(context.Background(), "quiet@m", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readFile(t, configFile(home))
+	wantLines(t, orig, got, []string{}, []string{"enabled = true"})
+	if want := "# Installed plugins.\n[plugins.\"quiet@m\"]\nenabled = true\n\n[plugins.\"other@m\"]\nenabled = false\n"; got != want {
+		t.Fatalf("config.toml =\n%s\nwant\n%s", got, want)
+	}
+	if res.File != configFile(home) || !res.RestartHint {
+		t.Fatalf("res = %+v", res)
+	}
+	plugins, err := a.Plugins().List(context.Background())
+	if err != nil || len(plugins) != 2 || plugins[1].ID != "quiet@m" || plugins[1].Enabled == nil || !*plugins[1].Enabled {
+		t.Fatalf("plugins = %+v, %v", plugins, err)
 	}
 }
 
@@ -663,8 +698,9 @@ func TestCodex_MCPEdit_PreservesExtra(t *testing.T) {
 		t.Fatalf("res = %+v, calls = %+v; want a file edit", res, run.CallLog())
 	}
 
-	// Extra keys the caller leaves out are kept, as is an enabled flag it
-	// does not set; a changed Extra value is written.
+	// The edit replaces the server: an Extra key the caller leaves out is
+	// removed. An enabled flag it does not set is kept, and a changed Extra
+	// value is written.
 	docs, err := a.MCP().Get(ctx, "docs")
 	if err != nil {
 		t.Fatal(err)
@@ -676,13 +712,115 @@ func TestCodex_MCPEdit_PreservesExtra(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLines(t, before, readFile(t, configFile(home)),
-		[]string{`url = "https://mcp.example.com/mcp"`}, []string{`url = "https://mcp.example.com/v2"`})
+		[]string{`url = "https://mcp.example.com/mcp"`, `bearer_token_env_var = "DOCS_TOKEN"`},
+		[]string{`url = "https://mcp.example.com/v2"`})
+	if got, _ := a.MCP().Get(ctx, "docs"); got.Extra != nil || got.Enabled == nil || *got.Enabled {
+		t.Fatalf("docs = %+v, want no Extra and still disabled", got)
+	}
 	back.Extra["startup_timeout_sec"] = 60
 	if _, err := a.MCP().Update(ctx, back); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(readFile(t, configFile(home)), "\nstartup_timeout_sec = 60\n") {
 		t.Fatalf("changed Extra value not written:\n%s", readFile(t, configFile(home)))
+	}
+}
+
+// A server edited across a transport switch keeps none of the old
+// transport's keys: Codex refuses a table that mixes them.
+func TestCodex_MCPEdit_TransportSwitchDropsOldKeys(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	ctx := context.Background()
+
+	// stdio -> http: command, args, env and env_vars go.
+	toHTTP := domain.MCPServer{
+		Name: "node_repl", Transport: domain.TransportHTTP, URL: "https://repl.example.com/mcp",
+		Extra: map[string]any{"startup_timeout_sec": float64(30)}, Scope: domain.ScopeUser,
+	}
+	if _, err := a.MCP().Update(ctx, toHTTP); err != nil {
+		t.Fatal(err)
+	}
+	// http -> stdio: url, http_headers and bearer_token_env_var go.
+	toStdio := domain.MCPServer{Name: "docs", Transport: domain.TransportStdio, Command: "docs-mcp", Scope: domain.ScopeUser}
+	if _, err := a.MCP().Update(ctx, toStdio); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := a.MCP().List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.MCPServer{
+		{Name: "docs", Transport: domain.TransportStdio, Command: "docs-mcp", Enabled: ptr(false), Scope: domain.ScopeUser},
+		{
+			Name: "node_repl", Transport: domain.TransportHTTP, URL: "https://repl.example.com/mcp",
+			Extra: map[string]any{"startup_timeout_sec": int64(30)}, Scope: domain.ScopeUser,
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+	text := readFile(t, configFile(home))
+	for _, gone := range []string{`command = "node"`, "env_vars", "REPL_TOKEN", "[mcp_servers.node_repl.env]",
+		"https://mcp.example.com/mcp", "bearer_token_env_var", "X-Api-Key", "[mcp_servers.docs.http_headers]"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("%q is still in config.toml:\n%s", gone, text)
+		}
+	}
+	for _, kept := range []string{"# Codex configuration for artio tests", "[desktop]\ntheme = \"dark\"\n",
+		"# Trusted project directories.\n[projects.\"/srv/app\"]\n", "startup_timeout_sec = 30\n"} {
+		if !strings.Contains(text, kept) {
+			t.Errorf("%q is missing from config.toml:\n%s", kept, text)
+		}
+	}
+}
+
+// R32: a whole-number float64, which is how JSON numbers decode, is written
+// as a TOML integer; other floats stay floats, and a value kept from the
+// file keeps its spelling.
+func TestCodex_MCPExtra_WholeFloatsWrittenAsIntegers(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	ctx := context.Background()
+	s := newServer("new")
+	s.Extra = map[string]any{
+		"startup_timeout_sec": float64(45), "ratio": float64(2.5),
+		"ports": []any{float64(1), float64(2)}, "limits": map[string]any{"max": float64(3)},
+	}
+	if _, err := a.MCP().Add(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	text := readFile(t, configFile(home))
+	for _, line := range []string{"\nstartup_timeout_sec = 45\n", "\nratio = 2.5\n", "\nports = [1, 2]\n", "\n[mcp_servers.new.limits]\nmax = 3\n"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("missing %q:\n%s", line, text)
+		}
+	}
+
+	// An edit that changes the value writes the integer too.
+	cur, err := a.MCP().Get(ctx, "node_repl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur.Extra = map[string]any{"startup_timeout_sec": float64(60), "env_vars": []any{"HOME_TOKEN"}}
+	if _, err := a.MCP().Update(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if text := readFile(t, configFile(home)); !strings.Contains(text, "\nstartup_timeout_sec = 60\n") {
+		t.Fatalf("startup_timeout_sec not written as an integer:\n%s", text)
+	}
+
+	// A float the file already spells 60.0, sent back as 60, is left alone.
+	writeFile(t, configFile(home), "[mcp_servers.x]\ncommand = \"x\"\ntool_timeout_sec = 60.0\n")
+	cur, err = a.MCP().Get(ctx, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur.Extra = map[string]any{"tool_timeout_sec": float64(60)}
+	if _, err := a.MCP().Update(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if text := readFile(t, configFile(home)); text != "[mcp_servers.x]\ncommand = \"x\"\ntool_timeout_sec = 60.0\n" {
+		t.Fatalf("stored float rewritten:\n%s", text)
 	}
 }
 
