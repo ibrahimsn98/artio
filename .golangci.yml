@@ -50,3 +50,8 @@ linters:
           deny:
             - pkg: github.com/ibrahimsn98/artio/internal/adapter
               desc: only cmd/artio may import concrete adapters
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

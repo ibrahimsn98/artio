@@ -158,10 +158,10 @@ func (a *FakeAdapter) Updates() port.UpdatePort {
 
 // FakeMarketplaces is an in-memory port.MarketplacePort.
 type FakeMarketplaces struct {
-	mu          sync.Mutex
+	mu           sync.Mutex
 	Marketplaces []domain.Marketplace
-	Calls       []string
-	Err         map[string]error
+	Calls        []string
+	Err          map[string]error
 }
 
 // List returns a copy of the marketplaces.
@@ -215,11 +215,11 @@ func (f *FakeMarketplaces) Update(_ context.Context, name string) (domain.OpResu
 
 // FakePlugins is an in-memory port.PluginPort.
 type FakePlugins struct {
-	mu        sync.Mutex
-	Plugins   []domain.Plugin
+	mu             sync.Mutex
+	Plugins        []domain.Plugin
 	CatalogEntries []domain.CatalogEntry
-	Calls     []string
-	Err       map[string]error
+	Calls          []string
+	Err            map[string]error
 }
 
 // List returns a copy of the installed plugins.
