@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tailscale/hujson"
 )
@@ -102,15 +103,16 @@ func (d *Doc) Set(ptr string, v any) error {
 			continue
 		}
 		st := styleOf(obj, outer)
-		if idx >= 0 {
-			err = d.replace(&obj.Members[idx].Value, st, i, v)
-		} else {
+		err = d.edit(obj, func() error {
+			if idx >= 0 {
+				return d.replace(&obj.Members[idx].Value, st, i, v)
+			}
 			val := v // the missing members from tok on, nested
 			for j := len(toks) - 1; j > i; j-- {
 				val = map[string]any{toks[j]: val}
 			}
-			err = d.insert(obj, st, i, tok, val)
-		}
+			return d.insert(obj, st, i, tok, val)
+		})
 		if err != nil {
 			return fmt.Errorf("jsonedit: set %q: %w", ptr, err)
 		}
@@ -122,7 +124,8 @@ func (d *Doc) Set(ptr string, v any) error {
 // Remove deletes the member at ptr, with its line and any comment on the
 // same line; comments on lines of their own are kept. A missing member or
 // parent is not an error. All members with a duplicated name are removed.
-// The root pointer "" and pointers through arrays or scalars are errors.
+// The root pointer "" and pointers through arrays or scalars are errors. On
+// error the document is unchanged.
 func (d *Doc) Remove(ptr string) error {
 	toks, err := parsePointer(ptr)
 	if err != nil {
@@ -139,8 +142,17 @@ func (d *Doc) Remove(ptr string) error {
 		}
 		idx := lookup(obj, tok)
 		if i == len(toks)-1 {
-			for ; idx >= 0; idx = lookup(obj, tok) {
-				removeMember(obj, idx)
+			if idx < 0 {
+				return nil
+			}
+			err := d.edit(obj, func() error {
+				for ; idx >= 0; idx = lookup(obj, tok) {
+					d.removeMember(obj, idx, i)
+				}
+				return nil
+			})
+			if err != nil {
+				return fmt.Errorf("jsonedit: remove %q: %w", ptr, err)
 			}
 			return nil
 		}
@@ -171,6 +183,9 @@ func parsePointer(ptr string) ([]string, error) {
 	}
 	if ptr[0] != '/' {
 		return nil, fmt.Errorf("jsonedit: invalid pointer %q: must be empty or start with \"/\"", ptr)
+	}
+	if !utf8.ValidString(ptr) {
+		return nil, fmt.Errorf("jsonedit: invalid pointer %q: not valid UTF-8", ptr)
 	}
 	toks := strings.Split(ptr[1:], "/")
 	for i, t := range toks {
@@ -213,13 +228,15 @@ func asObject(v *hujson.Value, at []string) (*hujson.Object, error) {
 }
 
 // lookup returns the index of the last member of obj named name, or -1.
+// Names compare as encoding/json decodes them (escapes resolved, invalid
+// UTF-8 replaced by U+FFFD).
 func lookup(obj *hujson.Object, name string) int {
 	for i := len(obj.Members) - 1; i >= 0; i-- {
 		lit, ok := obj.Members[i].Name.Value.(hujson.Literal)
 		if !ok {
 			continue
 		}
-		if raw := []byte(lit); len(raw) >= 2 && bytes.IndexByte(raw, '\\') < 0 {
+		if raw := []byte(lit); len(raw) >= 2 && bytes.IndexByte(raw, '\\') < 0 && utf8.Valid(raw) {
 			if string(raw[1:len(raw)-1]) == name {
 				return i
 			}
@@ -410,11 +427,27 @@ func equalJSON(a, b []byte) (bool, error) {
 	return reflect.DeepEqual(va, vb), nil
 }
 
-// removeMember deletes obj.Members[i]. A member on a line of its own loses
-// that whole line (with any comment that follows it on the line); otherwise
-// it is cut out together with one separator. The object keeps a trailing
-// comma only if it had one.
-func removeMember(obj *hujson.Object, i int) {
+// edit runs fn, which may change only obj, and undoes the change if fn
+// fails or the document would no longer parse. Restoring obj's members and
+// closing extra undoes every change insert, replace and removeMember make.
+func (d *Doc) edit(obj *hujson.Object, fn func() error) error {
+	saved := hujson.Object{Members: slices.Clone(obj.Members), AfterExtra: obj.AfterExtra}
+	if err := fn(); err != nil {
+		*obj = saved
+		return err
+	}
+	if _, err := hujson.Parse(d.root.Pack()); err != nil {
+		*obj = saved
+		return fmt.Errorf("edit would make the document invalid, left unchanged: %w", err)
+	}
+	return nil
+}
+
+// removeMember deletes obj.Members[i], obj being an object at the given
+// depth. A member on a line of its own loses that whole line (with any
+// comment that follows it on the line); otherwise it is cut out together
+// with one separator. The object keeps a trailing comma only if it had one.
+func (d *Doc) removeMember(obj *hujson.Object, i, depth int) {
 	n := len(obj.Members)
 	hadTrailingComma := obj.Members[n-1].Value.AfterExtra != nil
 	lead := obj.Members[i].Name.BeforeExtra
@@ -431,6 +464,12 @@ func removeMember(obj *hujson.Object, i int) {
 		merged = concat(lead[:lb[len(lb)-1]+1], next[nb[0]+1:])
 	case i+1 < n:
 		merged = concat(lead, bytes.TrimLeft(next, " \t\r\n"))
+	case len(lb) > 0 && !isSpace(lead):
+		// The last member shares its line with the closing brace, and
+		// comments precede it on lines of their own. Keep those lines
+		// whole (trimming would cut the newline ending a line comment and
+		// let it swallow the brace) and put the brace on its own line.
+		merged = concat(lead[:lb[len(lb)-1]+1], []byte(strings.Repeat(d.indent, depth)))
 	default:
 		merged = concat(bytes.TrimRight(lead, " \t\r\n"), next)
 	}

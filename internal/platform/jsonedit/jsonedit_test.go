@@ -3,12 +3,15 @@ package jsonedit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/tailscale/hujson"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/*.golden from the current output")
@@ -430,6 +433,22 @@ func TestGet(t *testing.T) {
 	}
 }
 
+// Names follow encoding/json: pointers must be valid UTF-8, and a raw
+// invalid byte in a file's key reads as U+FFFD.
+func TestPointer_UTF8(t *testing.T) {
+	d := mustParse(t, "{\"k\xa1\": 1}")
+	if err := d.Set("/\xa1", 1); err == nil {
+		t.Error("Set with invalid UTF-8 pointer: want error")
+	}
+	var n int
+	if ok, err := d.Get("/k\ufffd", &n); err != nil || !ok || n != 1 {
+		t.Fatalf("Get /k\\ufffd = %d %v %v", n, ok, err)
+	}
+	if err := d.Remove("/k\ufffd"); err != nil || string(d.Bytes()) != "{}" {
+		t.Fatalf("Remove: %v %q", err, d.Bytes())
+	}
+}
+
 func TestGet_DuplicateKeysLastWins(t *testing.T) {
 	d := mustParse(t, `{"a": 1, "a": 2}`)
 	var n int
@@ -646,4 +665,247 @@ func TestDetectIndent(t *testing.T) {
 			t.Errorf("indent of %q = %q, want %q", in, d.indent, want)
 		}
 	}
+}
+
+// Removing a last member whose closing brace shares its line must not let a
+// line comment before it swallow the brace.
+func TestRemove_LastMemberAfterLineCommentKeepsBrace(t *testing.T) {
+	for _, tc := range []struct{ in, ptr, want string }{
+		{"{ // header\n  \"a\": 1}", "/a",
+			"{ // header\n}"},
+		{"{\n  \"env\": {\n    \"A\": \"1\",\n    // the token\n    \"B\": \"2\"}\n}\n", "/env/B",
+			"{\n  \"env\": {\n    \"A\": \"1\"\n    // the token\n  }\n}\n"},
+		{"{\n  \"a\": 1, // note\n  \"b\": 2}", "/b",
+			"{\n  \"a\": 1 // note\n}"},
+		{"{\r\n  \"a\": 1, // note\r\n  \"b\": 2}", "/b",
+			"{\r\n  \"a\": 1 // note\r\n}"},
+		{"{\r\n  \"env\": {\r\n    \"A\": \"1\",\r\n    // the token\r\n    \"B\": \"2\"}\r\n}\r\n", "/env/B",
+			"{\r\n  \"env\": {\r\n    \"A\": \"1\"\r\n    // the token\r\n  }\r\n}\r\n"},
+		{"{\n  \"a\": 1,\n  // doc\n  \"b\": 2,}", "/b",
+			"{\n  \"a\": 1,\n  // doc\n}"},
+		{"{\n  \"a\": 1,\n  /* doc */\n  \"b\": 2 /* same line */}", "/b",
+			"{\n  \"a\": 1\n  /* doc */\n}"},
+	} {
+		d := mustParse(t, tc.in)
+		if err := d.Remove(tc.ptr); err != nil {
+			t.Fatalf("Remove %s from %q: %v", tc.ptr, tc.in, err)
+		}
+		got := d.Bytes()
+		if _, err := Parse(got); err != nil {
+			t.Errorf("Remove %s from %q produced unparseable output %q: %v", tc.ptr, tc.in, got, err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("Remove %s from %q:\ngot  %q\nwant %q", tc.ptr, tc.in, got, tc.want)
+		}
+	}
+}
+
+// An edit that would leave the document unparseable is undone and reported.
+func TestEdit_InvalidResultRestoresDocument(t *testing.T) {
+	const in = "{\n  \"a\": {\n    \"x\": 1\n  },\n  \"b\": 2\n}\n"
+	d := mustParse(t, in)
+	obj := d.root.Value.(*hujson.Object).Members[0].Value.Value.(*hujson.Object)
+	err := d.edit(obj, func() error {
+		obj.Members = obj.Members[:0]
+		obj.AfterExtra = hujson.Extra(" // swallows the brace")
+		return nil
+	})
+	if err == nil {
+		t.Fatal("want error for an edit that breaks the document")
+	}
+	if got := string(d.Bytes()); got != in {
+		t.Fatalf("document not restored:\n%s", got)
+	}
+	// A failing edit function is undone too.
+	err = d.edit(obj, func() error {
+		obj.Members = append(obj.Members, obj.Members[0])
+		return errors.New("boom")
+	})
+	if err == nil || string(d.Bytes()) != in {
+		t.Fatalf("failed edit not undone: %v\n%s", err, d.Bytes())
+	}
+}
+
+// --- Fuzzing ----------------------------------------------------------------
+
+var fuzzRepros = []string{
+	"{ // header\n  \"a\": 1}",
+	"{\n  \"env\": {\n    \"A\": \"1\",\n    // the token\n    \"B\": \"2\"}\n}\n",
+	"{\n  \"a\": 1, // note\n  \"b\": 2}",
+	"{\r\n  \"a\": 1, // note\r\n  \"b\": 2}",
+	"{\n  \"a\": 1,\n  // doc\n  \"b\": 2,}",
+	"{\"a\": 1 /* x */, \"b\": [1, {\"c\": 2}],}",
+	"{}",
+}
+
+var fuzzPointers = []string{"/a", "/b", "/env/B", "/mcpServers/old", "/mcpServers/b", "/mcp/b", "/x/y", "/a~1b", "/"}
+
+func addFuzzSeeds(f *testing.F, add func(in []byte, ptr string)) {
+	files, err := filepath.Glob(filepath.Join("testdata", "*.input.json*"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	var inputs [][]byte
+	for _, p := range files {
+		b, err := os.ReadFile(p) //nolint:gosec // G304: fixed test fixtures
+		if err != nil {
+			f.Fatal(err)
+		}
+		inputs = append(inputs, b)
+	}
+	for _, s := range fuzzRepros {
+		inputs = append(inputs, []byte(s))
+	}
+	for _, in := range inputs {
+		for _, p := range fuzzPointers {
+			add(in, p)
+		}
+	}
+}
+
+// decoded returns b, a JSON or JSONC document, decoded as plain JSON.
+func decoded(t *testing.T, b []byte) any {
+	t.Helper()
+	v, err := hujson.Parse(b)
+	if err != nil {
+		t.Fatalf("parse: %v\n%q", err, b)
+	}
+	return decodeJSON(t, standard(v))
+}
+
+func decodeJSON(t *testing.T, b []byte) any {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("decode: %v\n%q", err, b)
+	}
+	return v
+}
+
+// applyPath sets (or, with v == nil and remove, deletes) toks in a decoded
+// document, creating missing objects. It reports false if a step is not an
+// object.
+func applyPath(root any, toks []string, v any, remove bool) bool {
+	cur, ok := root.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, tok := range toks[:len(toks)-1] {
+		next, exists := cur[tok]
+		if !exists {
+			if remove {
+				return true
+			}
+			next = map[string]any{}
+			cur[tok] = next
+		}
+		if cur, ok = next.(map[string]any); !ok {
+			return false
+		}
+	}
+	if remove {
+		delete(cur, toks[len(toks)-1])
+	} else {
+		cur[toks[len(toks)-1]] = v
+	}
+	return true
+}
+
+func FuzzRemove(f *testing.F) {
+	addFuzzSeeds(f, func(in []byte, ptr string) { f.Add(in, ptr) })
+	f.Fuzz(func(t *testing.T, in []byte, ptr string) {
+		d, err := Parse(in)
+		if err != nil {
+			return
+		}
+		err = d.Remove(ptr)
+		out := d.Bytes()
+		if err != nil {
+			if !bytes.Equal(out, in) {
+				t.Fatalf("failed Remove changed the document:\n%q\n%q", in, out)
+			}
+			if toks, perr := parsePointer(ptr); perr == nil && len(toks) > 0 && applyPath(decoded(t, in), toks, nil, true) {
+				t.Fatalf("Remove %q failed on a valid path: %v\nin %q", ptr, err, in)
+			}
+			return
+		}
+		if _, perr := Parse(out); perr != nil {
+			t.Fatalf("Remove %q made the document unparseable: %v\nin  %q\nout %q", ptr, perr, in, out)
+		}
+		var v any
+		if ok, gerr := d.Get(ptr, &v); ok || gerr != nil {
+			t.Fatalf("Remove %q: still present (%v, %v)\nout %q", ptr, ok, gerr, out)
+		}
+		toks, _ := parsePointer(ptr)
+		want := decoded(t, in)
+		if !applyPath(want, toks, nil, true) {
+			t.Fatalf("Remove %q succeeded through a non-object\nin %q", ptr, in)
+		}
+		if got := decoded(t, out); !reflect.DeepEqual(got, want) {
+			t.Fatalf("Remove %q changed more than the member\nin  %q\nout %q", ptr, in, out)
+		}
+	})
+}
+
+func fuzzValue(kind uint8, s string) any {
+	switch kind % 6 {
+	case 0:
+		return s
+	case 1:
+		return map[string]any{s: []any{s, 1.5, true, nil}}
+	case 2:
+		return []string{s, s}
+	case 3:
+		return map[string]any{}
+	case 4:
+		return []any{}
+	default:
+		return len(s)
+	}
+}
+
+func FuzzSet(f *testing.F) {
+	addFuzzSeeds(f, func(in []byte, ptr string) {
+		f.Add(in, ptr, uint8(0), "x&<y>é")
+		f.Add(in, ptr, uint8(1), "k")
+	})
+	f.Fuzz(func(t *testing.T, in []byte, ptr string, kind uint8, s string) {
+		d, err := Parse(in)
+		if err != nil {
+			return
+		}
+		v := fuzzValue(kind, s)
+		err = d.Set(ptr, v)
+		out := d.Bytes()
+		if err != nil {
+			if !bytes.Equal(out, in) {
+				t.Fatalf("failed Set changed the document:\n%q\n%q", in, out)
+			}
+			if toks, perr := parsePointer(ptr); perr == nil && len(toks) > 0 &&
+				applyPath(decoded(t, in), toks, nil, false) && !strings.Contains(err.Error(), "exceeded max depth") {
+				t.Fatalf("Set %q failed on a valid path: %v\nin %q", ptr, err, in)
+			}
+			return
+		}
+		if _, perr := Parse(out); perr != nil {
+			t.Fatalf("Set %q made the document unparseable: %v\nin  %q\nout %q", ptr, perr, in, out)
+		}
+		enc, merr := json.Marshal(v)
+		if merr != nil {
+			t.Fatal(merr)
+		}
+		toks, _ := parsePointer(ptr)
+		want := decoded(t, in)
+		if !applyPath(want, toks, decodeJSON(t, enc), false) {
+			t.Fatalf("Set %q succeeded through a non-object\nin %q", ptr, in)
+		}
+		if got := decoded(t, out); !reflect.DeepEqual(got, want) {
+			t.Fatalf("Set %q: wrong result\nin  %q\nout %q", ptr, in, out)
+		}
+		if err := d.Set(ptr, v); err != nil || !bytes.Equal(d.Bytes(), out) {
+			t.Fatalf("repeating Set %q is not a no-op (%v)\nfirst  %q\nsecond %q", ptr, err, out, d.Bytes())
+		}
+	})
 }
