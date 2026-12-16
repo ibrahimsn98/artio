@@ -1,0 +1,230 @@
+package claudecode
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/ibrahimsn98/artio/internal/domain"
+	"github.com/ibrahimsn98/artio/internal/platform/execx"
+)
+
+const (
+	shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+var errNoAnswer = errors.New("fake remote: no canned answer")
+
+// fakeRemote is a concurrency-safe shared.Remote. Keys: LsRemote
+// "url#ref", FetchFile "url#ref#path", HTTPGet the URL.
+type fakeRemote struct {
+	mu    sync.Mutex
+	shas  map[string]string
+	files map[string]string // content; the commit sha is shaB
+	http  map[string]string
+	calls []string
+}
+
+func (f *fakeRemote) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeRemote) LsRemote(_ context.Context, url, ref string) (string, error) {
+	f.record("ls " + url + "#" + ref)
+	if sha, ok := f.shas[url+"#"+ref]; ok {
+		return sha, nil
+	}
+	return "", errNoAnswer
+}
+
+func (f *fakeRemote) FetchFile(_ context.Context, url, ref, path string) ([]byte, string, error) {
+	key := url + "#" + ref + "#" + path
+	f.record("fetch " + key)
+	if s, ok := f.files[key]; ok {
+		return []byte(s), shaB, nil
+	}
+	return nil, "", errNoAnswer
+}
+
+func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
+	f.record("get " + url)
+	if s, ok := f.http[url]; ok {
+		return []byte(s), nil
+	}
+	return nil, errNoAnswer
+}
+
+func (f *fakeRemote) NPMLatest(_ context.Context, pkg string) (string, error) {
+	f.record("npm " + pkg)
+	return "", errNoAnswer
+}
+
+// gitRunner answers `git -C <dir> rev-parse HEAD` from heads (a missing dir
+// fails) and records every command. It is safe for concurrent use.
+type gitRunner struct {
+	mu    sync.Mutex
+	heads map[string]string
+	cmds  []execx.Cmd
+}
+
+func (g *gitRunner) Run(_ context.Context, c execx.Cmd) (execx.Result, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cmds = append(g.cmds, c)
+	if c.Path == "git" && len(c.Args) == 4 && c.Args[0] == "-C" && c.Args[2] == "rev-parse" && c.Args[3] == "HEAD" {
+		if sha, ok := g.heads[c.Args[1]]; ok {
+			return execx.Result{Stdout: sha + "\n"}, nil
+		}
+	}
+	return execx.Result{}, &execx.ExitError{Cmd: append([]string{c.Path}, c.Args...), ExitCode: 128, Stderr: "fatal: not a git repository"}
+}
+
+func (g *gitRunner) calls() []execx.Cmd {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.cmds)
+}
+
+const manifestRel = ".claude-plugin/marketplace.json"
+
+// m1Upstream is marketplace m1's manifest on GitHub.
+const m1Upstream = `{
+  "name": "m1",
+  "plugins": [
+    {"name": "p1", "version": "1.2.0", "source": "./plugins/p1"},
+    {"name": "p2", "version": "2.0.0", "source": "./plugins/p2"},
+    {"name": "p3", "source": {"source": "github", "repo": "owner/p3"}}
+  ]
+}`
+
+// checkFixture extends the fixture with a local-directory marketplace "lm"
+// and a URL marketplace "um", and returns the adapter, the home and fakes.
+func checkFixture(t *testing.T) (*Adapter, string, *fakeRemote, *gitRunner) {
+	t.Helper()
+	home := copyHome(t)
+	lm := filepath.Join(home, "dev", "lm")
+	um := filepath.Join(home, ".claude", "plugins", "marketplaces", "um")
+	m1 := filepath.Join(home, ".claude", "plugins", "marketplaces", "m1")
+	const umManifest = `{"name": "um", "plugins": []}`
+	writeFile(t, filepath.Join(lm, manifestRel), `{"name": "lm", "plugins": [{"name": "lp", "source": "./lp"}]}`)
+	writeFile(t, filepath.Join(um, manifestRel), umManifest)
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "known_marketplaces.json"), fmt.Sprintf(`{
+  "m1": {"source": {"source": "github", "repo": "owner/m1"}, "installLocation": %q},
+  "lm": {"source": {"source": "directory", "path": %q}, "installLocation": %q},
+  "um": {"source": {"source": "url", "url": "https://example.com/um.json"}, "installLocation": %q}
+}`, m1, lm, lm, um))
+
+	rem := &fakeRemote{
+		files: map[string]string{"https://github.com/owner/m1.git##" + manifestRel: m1Upstream},
+		http:  map[string]string{"https://example.com/um.json": umManifest},
+		shas: map[string]string{
+			"https://github.com/owner/p3.git#":         "3333333333333333333333333333333333333333",
+			"https://github.com/owner/skills.git#HEAD": shaB,
+		},
+	}
+	run := &gitRunner{heads: map[string]string{m1: shaA}}
+	o := testOptions(t, home, run)
+	o.Remote = rem
+	return New(o), home, rem, run
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestClaude_UpdatesCheck(t *testing.T) {
+	a, home, rem, run := checkFixture(t)
+	got, err := a.Updates().Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lmHash := sha256Hex([]byte(`{"name": "lm", "plugins": [{"name": "lp", "source": "./lp"}]}`))
+	umHash := sha256Hex([]byte(`{"name": "um", "plugins": []}`))
+	item := func(kind domain.ResourceKind, ref, cur, latest string, st domain.UpdateState) domain.UpdateStatus {
+		return domain.UpdateStatus{Tool: domain.ClaudeCode, Kind: kind, Ref: ref, Current: cur, Latest: latest, State: st}
+	}
+	want := []domain.UpdateStatus{
+		// A local directory is identified by its catalog's content hash.
+		item(domain.KindMarketplace, "lm", lmHash, lmHash, domain.StateUpToDate),
+		// A clone by its HEAD commit (git rev-parse), against upstream's.
+		item(domain.KindMarketplace, "m1", shaA, shaB, domain.StateAvailable),
+		// "team" is declared in settings only: no local copy, and here no
+		// upstream answer either.
+		{Tool: domain.ClaudeCode, Kind: domain.KindMarketplace, Ref: "team", State: domain.StateUnknown,
+			Error: "fetch marketplace manifest: " + errNoAnswer.Error()},
+		// A URL marketplace by its catalog's content hash too.
+		item(domain.KindMarketplace, "um", umHash, umHash, domain.StateUpToDate),
+		item(domain.KindPlugin, "p1@m1", "1.0.0", "1.2.0", domain.StateAvailable),
+		item(domain.KindPlugin, "p2@m1", "2.0.0", "2.0.0", domain.StateUpToDate),
+		// No version on either side: compared by commit.
+		item(domain.KindPlugin, "p3@m1", "3333333333333333333333333333333333333333", "3333333333333333333333333333333333333333", domain.StateUpToDate),
+		item(domain.KindSkill, "s2", shaA, shaB, domain.StateAvailable),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+
+	m1 := filepath.Join(home, ".claude", "plugins", "marketplaces", "m1")
+	calls := run.calls()
+	if len(calls) != 1 || calls[0].Path != "git" || !slices.Equal(calls[0].Args, []string{"-C", m1, "rev-parse", "HEAD"}) {
+		t.Fatalf("runner calls = %+v, want only git -C %s rev-parse HEAD (never git for local or url sources, never claude)", calls, m1)
+	}
+	if calls[0].Timeout <= 0 {
+		t.Fatalf("git ran without a timeout")
+	}
+	remoteCalls := rem.calls
+	slices.Sort(remoteCalls)
+	wantRemote := []string{
+		"fetch https://git.example.com/team/plugins.git##" + manifestRel,
+		"fetch https://github.com/owner/m1.git##" + manifestRel,
+		"get https://example.com/um.json",
+		"ls https://github.com/owner/p3.git#",
+		"ls https://github.com/owner/skills.git#HEAD",
+	}
+	if !slices.Equal(remoteCalls, wantRemote) {
+		t.Fatalf("remote calls = %v, want %v", remoteCalls, wantRemote)
+	}
+}
+
+func TestClaude_UpdatesCheck_LocalIdentityErrors(t *testing.T) {
+	a, home, rem, run := checkFixture(t)
+	run.heads = nil // m1's rev-parse fails
+	rem.files["https://git.example.com/team/plugins.git##"+manifestRel] = `{"name": "team"}`
+	got, err := a.Updates().Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byRef := map[string]domain.UpdateStatus{}
+	for _, st := range got {
+		byRef[string(st.Kind)+":"+st.Ref] = st
+	}
+	m1 := byRef["marketplace:m1"]
+	if m1.State != domain.StateUnknown || m1.Latest != shaB || !strings.Contains(m1.Error, "rev-parse") ||
+		!strings.Contains(m1.Error, filepath.Join(home, ".claude", "plugins", "marketplaces", "m1")) {
+		t.Errorf("m1 = %+v, want unknown with the rev-parse error", m1)
+	}
+	team := byRef["marketplace:team"]
+	if team.State != domain.StateUnknown || !strings.Contains(team.Error, "no local copy") {
+		t.Errorf("team = %+v, want unknown: declared but not added", team)
+	}
+}
+
+func TestClaude_UpdatesCheck_ReadErrorFails(t *testing.T) {
+	a, home, _, _ := checkFixture(t)
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"version": 1}`)
+	if _, err := a.Updates().Check(context.Background()); err == nil || !strings.Contains(err.Error(), "installed_plugins.json") {
+		t.Fatalf("err = %v, want an error naming installed_plugins.json", err)
+	}
+}
