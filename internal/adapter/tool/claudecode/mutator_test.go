@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -470,6 +471,65 @@ func TestClaude_MCPRemove_FailureRedactsStoredSecrets(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	assertNoSecret(t, "fixture-token", "error", err.Error())
+}
+
+// cancellingRunner cancels the caller's context while the edit's add runs
+// (a disconnect or Ctrl-C), then fails that add. Like exec.CommandContext,
+// it refuses to start a command whose context is already done.
+type cancellingRunner struct {
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	calls   []execx.Cmd
+	started []bool
+}
+
+func (r *cancellingRunner) Run(ctx context.Context, c execx.Cmd) (execx.Result, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, c)
+	if err := ctx.Err(); err != nil {
+		r.started = append(r.started, false)
+		return execx.Result{}, err
+	}
+	r.started = append(r.started, true)
+	if len(r.calls) == 2 {
+		r.cancel()
+		return execx.Result{}, &execx.ExitError{Cmd: []string{"claude"}, ExitCode: 1, Stderr: "add failed"}
+	}
+	return execx.Result{}, nil
+}
+
+func TestClaude_MCPEdit_RollbackSurvivesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := &cancellingRunner{cancel: cancel}
+	a := New(testOptions(t, copyHome(t), run))
+
+	_, err := a.MCP().Update(ctx, fsEdited())
+	if !errors.Is(err, domain.ErrCommandFailed) || !strings.Contains(err.Error(), "restored") {
+		t.Fatalf("err = %v, want the add error with the original restored", err)
+	}
+	if !slices.Equal(run.started, []bool{true, true, true}) {
+		t.Fatalf("started = %v, want remove, add and restore all to start despite the cancellation", run.started)
+	}
+	if !reflect.DeepEqual(decodeJSON(t, run.calls[2].Stdin), decodeJSON(t, fsOriginalJSON)) {
+		t.Fatalf("restore stdin = %s, want the original", run.calls[2].Stdin)
+	}
+	if run.calls[2].Timeout <= 0 {
+		t.Fatal("the restore ran without a timeout")
+	}
+}
+
+func TestClaude_MCPEdit_AlreadyCancelledChangesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a, _, run := newTestAdapter(t)
+	if _, err := a.MCP().Update(ctx, fsEdited()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if calls := run.CallLog(); len(calls) != 0 {
+		t.Fatalf("calls = %+v, want none", calls)
+	}
 }
 
 func TestClaude_MCPEdit_RemoveFailureStops(t *testing.T) {

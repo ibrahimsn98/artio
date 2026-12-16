@@ -160,6 +160,12 @@ func (p mcpPort) Add(ctx context.Context, s domain.MCPServer) (domain.OpResult, 
 // Update replaces a server. The CLI has no edit command, so this removes
 // it and adds the new config; when that add fails, the original (kept in
 // memory, unmasked) is added back and the add's error is returned.
+//
+// Once started, the three commands ignore cancellation of ctx (each still
+// has the CLI timeout): a disconnect or Ctrl-C after the remove would
+// otherwise kill the add and keep the restore from starting, losing the
+// original server and the secrets held only here. A ctx already done
+// changes nothing.
 func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResult, error) {
 	if err := checkServer(s); err != nil {
 		return domain.OpResult{}, err
@@ -168,6 +174,10 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 	if err != nil {
 		return domain.OpResult{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return domain.OpResult{}, err
+	}
+	ctx = context.WithoutCancel(ctx)
 	secrets := secretsOf(s, orig)
 	var out domain.OpResult
 	res, err := p.removeMCP(ctx, s.Name, secrets)
