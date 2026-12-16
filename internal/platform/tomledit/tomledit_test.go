@@ -331,6 +331,23 @@ func TestRemoveTable_AttachedComments(t *testing.T) {
 	}
 }
 
+func TestRemoveTable_KeepsFreeStandingComments(t *testing.T) {
+	_, out := runGolden(t, "remove_freestanding", func(d *Doc) error {
+		if err := d.RemoveTable([]string{"mcp_servers", "node_repl"}); err != nil {
+			return err
+		}
+		return d.RemoveTable([]string{"projects", project})
+	})
+	if bytes.Contains(out, []byte("Arguments follow")) {
+		t.Errorf("comment between the removed keys kept:\n%s", out)
+	}
+	for _, kept := range []string{"# args = [", "# Env for the REPL", "# ===== Projects =====", "# vim: ft=toml"} {
+		if !bytes.Contains(out, []byte(kept)) {
+			t.Errorf("free-standing comment %q removed:\n%s", kept, out)
+		}
+	}
+}
+
 func TestHeader_Normalization(t *testing.T) {
 	in, out := runGolden(t, "header_normalization", func(d *Doc) error {
 		if err := d.SetKey([]string{"plugins", browser}, "enabled", false); err != nil {
@@ -484,13 +501,41 @@ func TestReplaceTable_DottedKeysInsideTableUnsupported(t *testing.T) {
 	}
 }
 
+// A target that does not exist is absent, even under a parent defined
+// inline; one that exists without a header of its own cannot be removed.
 func TestRemoveTable_InlineParentAbsentIsNoop(t *testing.T) {
-	const in = "mcp_servers = {}\n"
-	d := mustParse(t, in)
-	if err := d.RemoveTable([]string{"mcp_servers", "foo"}); err != nil && !errors.Is(err, ErrUnsupportedLayout) {
-		t.Fatal(err)
+	for _, in := range []string{
+		"mcp_servers = {}\n",
+		"mcp_servers = { bar = { command = \"x\" } }\n",
+		"[mcp_servers]\nbar.command = \"x\"\n",
+		"[mcp_servers]\nfoo = \"x\"\n[a]\n",
+	} {
+		d := mustParse(t, in)
+		target := []string{"mcp_servers", "foo"}
+		if strings.Contains(in, "foo") {
+			target = []string{"mcp_servers", "foo", "env"} // below a string value
+		}
+		if err := d.RemoveTable(target); err != nil {
+			t.Errorf("RemoveTable %q from %q: %v, want nil", target, in, err)
+		}
+		wantUnchanged(t, d, in)
 	}
-	wantUnchanged(t, d, in)
+}
+
+func TestRemoveTable_InlineDefinedUnsupported(t *testing.T) {
+	for _, in := range []string{
+		"mcp_servers = { foo = { command = \"x\" } }\n",
+		"[mcp_servers]\nfoo = { command = \"x\" }\n",
+		"[mcp_servers]\nfoo.command = \"x\"\n",
+		"mcp_servers.foo = {}\n",
+		"[mcp_servers]\nfoo = \"a key, not a table\"\n",
+	} {
+		d := mustParse(t, in)
+		if err := d.RemoveTable([]string{"mcp_servers", "foo"}); !errors.Is(err, ErrUnsupportedLayout) {
+			t.Errorf("RemoveTable from %q: err = %v, want ErrUnsupportedLayout", in, err)
+		}
+		wantUnchanged(t, d, in)
+	}
 }
 
 // --- Behaviour tests --------------------------------------------------------
@@ -613,6 +658,8 @@ func TestSetKey_Errors(t *testing.T) {
 		"struct value":      func(d *Doc) error { return d.SetKey([]string{"t"}, "k", struct{ A int }{1}) },
 		"channel":           func(d *Doc) error { return d.SetKey([]string{"t"}, "k", make(chan int)) },
 		"huge uint":         func(d *Doc) error { return d.SetKey([]string{"t"}, "k", uint64(math.MaxUint64)) },
+		"byte slice":        func(d *Doc) error { return d.SetKey([]string{"t"}, "k", []byte("ab")) },
+		"bytes in array":    func(d *Doc) error { return d.SetKey([]string{"t"}, "k", []any{[]byte("ab")}) },
 		"invalid utf-8":     func(d *Doc) error { return d.SetKey([]string{"t"}, "k", "\xff") },
 		"invalid utf-8 key": func(d *Doc) error { return d.SetKey([]string{"t"}, "k\xff", 1) },
 		"invalid utf-8 tbl": func(d *Doc) error { return d.SetKey([]string{"t\xff"}, "k", 1) },
@@ -760,13 +807,45 @@ k = 1
 	}
 }
 
-func TestReplaceTable_NewSubtableAfterTrailingComment(t *testing.T) {
-	d := mustParse(t, "[a]\nx = 1\n# y = 2\n\n# about b\n[b]\n")
+// New subtables go right after the table's last key: a comment after it
+// (here a section divider) is free-standing and stays above what follows.
+func TestReplaceTable_NewSubtableAfterLastKey(t *testing.T) {
+	d := mustParse(t, "[a]\nx = 1\n# ===== Projects =====\n\n[projects.x]\n")
 	if err := d.ReplaceTable([]string{"a"}, map[string]any{"x": 1, "s": map[string]any{"k": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(mustBytes(t, d)), "[a]\nx = 1\n# y = 2\n\n[a.s]\nk = 1\n\n# about b\n[b]\n"; got != want {
+	if got, want := string(mustBytes(t, d)), "[a]\nx = 1\n\n[a.s]\nk = 1\n\n# ===== Projects =====\n\n[projects.x]\n"; got != want {
 		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+// Removing key lines tidies blank lines as RemoveTable does, and keeps a
+// missing final newline missing.
+func TestReplaceTable_KeyRemovalTidiesBlankLines(t *testing.T) {
+	docs := []string{"mcp_servers", "docs"}
+	const docsIn = "[mcp_servers.docs]\ncommand = \"npx\"\n\nstartup_timeout_sec = 30\n\n[projects.x]\n"
+	for _, tc := range []struct {
+		in    string
+		table []string
+		v     map[string]any
+		want  string
+	}{
+		{docsIn, docs, map[string]any{"command": "npx"},
+			"[mcp_servers.docs]\ncommand = \"npx\"\n\n[projects.x]\n"},
+		// New keys go after the last key that stays.
+		{docsIn, docs, map[string]any{"command": "npx", "enabled": true},
+			"[mcp_servers.docs]\ncommand = \"npx\"\nenabled = true\n\n[projects.x]\n"},
+		{"[a]\nx = 1\n\ny = 2", []string{"a"}, map[string]any{"x": 1}, "[a]\nx = 1"},
+		{"[a]\nx = 1\n\ny = 2\n", []string{"a"}, map[string]any{"x": 1}, "[a]\nx = 1\n"},
+		{"[a]\nx = 1\n\ny = 2\n\nz = 3\n", []string{"a"}, map[string]any{"x": 1, "z": 3}, "[a]\nx = 1\n\nz = 3\n"},
+	} {
+		d := mustParse(t, tc.in)
+		if err := d.ReplaceTable(tc.table, tc.v); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(mustBytes(t, d)); got != tc.want {
+			t.Errorf("ReplaceTable on %q:\ngot  %q\nwant %q", tc.in, got, tc.want)
+		}
 	}
 }
 
@@ -903,14 +982,26 @@ func TestRemoveTable_BlankLines(t *testing.T) {
 		{"[a]\nk = 1\n\n[x]\ny = 2\n\n[a.sub]\nz = 3\n\n[c]\n", []string{"a"}, "[x]\ny = 2\n\n[c]\n"},
 		// Root keys stay.
 		{"m = 1\n\n[a]\nx = 1\n", []string{"a"}, "m = 1\n"},
-		// A comment right below the last key belongs to the table...
-		{"[a]\nx = 1\n# y = 2\n\n[b]\nz = 1\n", []string{"a"}, "[b]\nz = 1\n"},
-		{"[a]\nx = 1\n\n[b]\nz = 1\n# w = 2\n", []string{"b"}, "[a]\nx = 1\n"},
-		{"[a]\n# nothing yet\n\n[b]\n", []string{"a"}, "[b]\n"},
-		// ...unless it runs into the next header; after a blank line it stays.
-		{"[a]\nx = 1\n# about b\n[b]\n", []string{"a"}, "# about b\n[b]\n"},
+		// Comments between the header and the last key go with the table.
+		{"[a]\n# about x\nx = 1 # same line\n# about y\ny = 2\n\n[b]\n", []string{"a"}, "[b]\n"},
+		// Comments after the last key are free-standing and stay, with or
+		// without a blank line after them: commented-out keys, section
+		// dividers, modelines.
+		{"[a]\nx = 1\n# y = 2\n\n[b]\nz = 1\n", []string{"a"}, "# y = 2\n\n[b]\nz = 1\n"},
+		{"[a]\nx = 1\n\n[b]\nz = 1\n# w = 2\n", []string{"b"}, "[a]\nx = 1\n\n# w = 2\n"},
+		{"[a]\n# nothing yet\n\n[b]\n", []string{"a"}, "# nothing yet\n\n[b]\n"},
+		{"[a]\nx = 1\n# ===== B =====\n\n[b]\n", []string{"a"}, "# ===== B =====\n\n[b]\n"},
+		{"[b]\ny = 2\n\n[a]\nx = 1\n# ===== C =====\n[c]\n", []string{"a"}, "[b]\ny = 2\n\n# ===== C =====\n[c]\n"},
 		{"[a]\nx = 1\n\n# free-standing\n", []string{"a"}, "# free-standing\n"},
 		{"m = 1\n\n[a]\nx = 1\n\n# vim: ft=toml\n", []string{"a"}, "m = 1\n\n# vim: ft=toml\n"},
+		{"m = 1\n\n[a]\nx = 1\n# vim: ft=toml\n", []string{"a"}, "m = 1\n\n# vim: ft=toml\n"},
+		// A free-standing comment between two removed blocks stays too; a
+		// comment attached to the second header goes with it.
+		{"[a]\nx = 1\n\n# free\n\n[a.sub]\ny = 2\n\n[c]\n", []string{"a"}, "# free\n\n[c]\n"},
+		{"[a]\nx = 1\n# free\n\n[a.sub]\ny = 2\n", []string{"a"}, "# free\n"},
+		{"[a]\nx = 1\n# about sub\n[a.sub]\ny = 2\n\n[c]\n", []string{"a"}, "[c]\n"},
+		// Comments touching the next header belong to it.
+		{"[a]\nx = 1\n# about b\n[b]\n", []string{"a"}, "# about b\n[b]\n"},
 	} {
 		d := mustParse(t, tc.in)
 		if err := d.RemoveTable(tc.table); err != nil {

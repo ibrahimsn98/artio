@@ -21,11 +21,12 @@
 //     table's last key.
 //   - ReplaceTable makes a table and its subtables equal to a map with the
 //     smallest change: lines whose value is unchanged stay byte-identical.
-//   - RemoveTable deletes a table's blocks. A block owns the comment lines
-//     directly above its header and those directly below its last key (no
-//     blank line between), unless the latter run straight into the next
-//     header: comments touching a header always belong to it. Comments
-//     after a blank line, and blank lines, stay.
+//   - RemoveTable deletes a table's blocks: for each, the comment lines
+//     directly above its header (no blank line between), the header, and
+//     its key/value lines with the comments between them. Comments after a
+//     block's last key are free-standing and stay (commented-out keys,
+//     section dividers, modelines), as do blank lines, tidied so that none
+//     is doubled where two regions meet.
 //
 // Comments and blank lines elsewhere are never touched. New lines use the
 // document's line ending (LF or CRLF), and a missing final newline stays
@@ -52,8 +53,8 @@ import (
 
 // ErrUnsupportedLayout reports a table that cannot be edited through
 // [header] blocks: one defined by dotted keys or an inline table, one
-// nested inside such a value or an array of tables, or (for ReplaceTable) a
-// table that holds dotted keys itself.
+// nested inside such a value or an array of tables, a path that names a
+// key, or (for ReplaceTable) a table that holds dotted keys itself.
 var ErrUnsupportedLayout = errors.New("unsupported TOML layout")
 
 // Doc is a parsed TOML document that can be edited in place. Tables are
@@ -101,9 +102,10 @@ func (d *Doc) Bytes() ([]byte, error) {
 // its value is replaced (and not at all if v equals it), keeping any
 // comment after it. A new key is added after the table's last key, so
 // before its subtables. A missing table is appended at the end of the
-// document. v must be a string, bool, number, date-time or a slice of
-// those; maps are rejected (use ReplaceTable). On error the document is
-// unchanged.
+// document. v is a string, bool, number or date-time, or a slice, written
+// as an inline array whose elements are such values, slices or maps
+// (written as inline tables). A map value is rejected (use ReplaceTable),
+// as are nil and byte slices. On error the document is unchanged.
 func (d *Doc) SetKey(table []string, key string, v any) error {
 	op := "set " + HeaderKey(key) + " in " + describe(table)
 	if err := checkNames(append(table[:len(table):len(table)], key)...); err != nil {
@@ -137,15 +139,18 @@ func (d *Doc) SetKey(table []string, key string, v any) error {
 }
 
 // ReplaceTable makes the table and its subtables equal to v, changing as
-// little as possible. Maps in v are subtables ([table.name]); other values
-// are keys. For each key line of the table: a key missing from v is
-// removed, an equal value is kept byte for byte (comments included), and a
-// changed value is replaced in place. New keys are added after the last
-// key, in key order. Subtables are handled the same way, recursively;
-// those not in v are removed and new ones are appended after the table's
-// last block. A key whose existing line holds an inline table stays
-// inline. A missing table is appended at the end of the document. The root
-// table cannot be replaced. On error the document is unchanged.
+// little as possible. A map in v is a subtable ([table.name]), unless the
+// table already has a single-part `name = ...` key line, whatever its
+// value: then the map is written inline on that line, as { k = v }. Other
+// values are keys. For each key line of the table: a key missing from v is
+// removed (blank lines are tidied as in RemoveTable), an equal value is
+// kept byte for byte (comments included), and a changed value is replaced
+// in place. New keys are added after the last remaining key, in key
+// order. Subtables are handled the same way, recursively; those not in v
+// are removed as RemoveTable does, and new ones are added after the last
+// key of the table's last block. A missing table is appended at the end
+// of the document. The root table cannot be replaced. On error the
+// document is unchanged.
 func (d *Doc) ReplaceTable(table []string, v map[string]any) error {
 	op := "replace " + describe(table)
 	if len(table) == 0 {
@@ -162,12 +167,15 @@ func (d *Doc) ReplaceTable(table []string, v map[string]any) error {
 	})
 }
 
-// RemoveTable removes the table and all its subtables, with the comments
-// they own: the lines directly above each removed header and directly
-// below its last key (see the package documentation). Other comments and
-// blank lines stay, without doubling a blank line where two regions meet.
-// A missing table is not an error. The root table cannot be removed. On
-// error the document is unchanged.
+// RemoveTable removes the table and all its subtables: for each block, the
+// comment lines directly above its header, the header, and its key/value
+// lines with the comments between them. Comments after a block's last key
+// and blank lines stay, without doubling a blank line where two regions
+// meet. A missing table is not an error, even under a parent defined
+// inline. A table that exists without a [header] of its own (defined by
+// dotted keys or an inline table), or a path naming a key, gives
+// ErrUnsupportedLayout. The root table cannot be removed. On error the
+// document is unchanged.
 func (d *Doc) RemoveTable(table []string) error {
 	op := "remove " + describe(table)
 	if len(table) == 0 {
@@ -181,8 +189,14 @@ func (d *Doc) RemoveTable(table []string) error {
 		if err != nil {
 			return "", err
 		}
-		if !ix.hasBlocksWithin(table) && !ix.definedByKeys(table) {
-			return text, nil
+		if !ix.hasBlocksWithin(table) {
+			if !pathExists(text, table) {
+				return text, nil
+			}
+			if err := ix.checkLayout(table, false); err != nil {
+				return "", err
+			}
+			return "", layoutError(table, "it is not defined by a [header]")
 		}
 		if err := ix.checkLayout(table, false); err != nil {
 			return "", err
@@ -218,6 +232,24 @@ func (d *Doc) output(text string) string {
 		return t
 	}
 	return strings.TrimSuffix(text, "\n")
+}
+
+// pathExists reports whether the decoded document has a value at path.
+func pathExists(text string, path []string) bool {
+	var cur any
+	if err := toml.Unmarshal([]byte(text), &cur); err != nil {
+		return false
+	}
+	for _, p := range path {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return false
+		}
+		if cur, ok = m[p]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func validate(b []byte) error {
@@ -266,10 +298,10 @@ func syncTable(text, eol string, table []string, v map[string]any) (string, erro
 	if err := ix.checkLayout(table, own == nil); err != nil {
 		return "", err
 	}
-	inline := ix.keyLines(own)
+	keyed := ix.keyLines(own) // maps for these keys are written inline
 	isSub := func(name string) bool {
 		_, ok := asTable(v[name])
-		return ok && !inline[name]
+		return ok && !keyed[name]
 	}
 	if err := ix.checkReplaceable(table, isSub); err != nil {
 		return "", err
@@ -321,12 +353,13 @@ func syncTable(text, eol string, table []string, v map[string]any) (string, erro
 	if len(fresh) == 0 {
 		return text, nil
 	}
-	return ix.insertBlock(ix.lastTailEnd(table)+1, strings.Join(fresh, eol)), nil
+	return ix.insertBlock(ix.lastContent(table)+1, strings.Join(fresh, eol)), nil
 }
 
 // syncKeys updates the key lines of table to match the non-table entries
-// of v: lines of keys missing from v go, changed values are replaced, and
-// new keys are added after the last key.
+// of v: lines of keys missing from v go (blank lines tidied), changed
+// values are replaced, and new keys are added after the last key that
+// stays.
 func (ix *index) syncKeys(table []string, v map[string]any, isSub func(string) bool) (string, error) {
 	own := ix.own(table)
 	var lines []string // new keys
@@ -350,6 +383,8 @@ func (ix *index) syncKeys(table []string, v map[string]any, isSub func(string) b
 		return ix.insertBlock(ix.attachedStart(ix.firstWithin(table)), body), nil
 	}
 	var edits []splice
+	drop := make([]bool, len(ix.stmts))
+	lastKept := own.header
 	for i := own.header + 1; i < own.end; i++ {
 		s := ix.stmts[i]
 		if s.kind != keyValue {
@@ -357,9 +392,10 @@ func (ix *index) syncKeys(table []string, v map[string]any, isSub func(string) b
 		}
 		x, ok := v[s.key[0]]
 		if !ok {
-			edits = append(edits, splice{start: s.start, end: s.end})
+			drop[i] = true
 			continue
 		}
+		lastKept = i
 		val, err := renderValue(x)
 		if err != nil {
 			return "", err
@@ -368,8 +404,14 @@ func (ix *index) syncKeys(table []string, v map[string]any, isSub func(string) b
 			edits = append(edits, splice{start: s.valStart, end: s.valEnd, text: val})
 		}
 	}
+	ix.tidyBlankLines(drop)
+	for i, dropped := range drop {
+		if dropped {
+			edits = append(edits, splice{start: ix.stmts[i].start, end: ix.stmts[i].end})
+		}
+	}
 	if len(lines) > 0 {
-		p := ix.keysEnd(own)
+		p := ix.stmts[lastKept].end
 		edits = append(edits, splice{start: p, end: p, text: ix.keyText(own, lines)})
 	}
 	return applySplices(ix.src, edits), nil

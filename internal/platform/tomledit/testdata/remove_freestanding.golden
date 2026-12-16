@@ -1,0 +1,9 @@
+model = "gpt-5-codex"
+
+# args = ["--inspect", "repl.js"]
+
+# Env for the REPL (kept: free-standing).
+
+# ===== Projects =====
+
+# vim: ft=toml

@@ -102,6 +102,9 @@ func renderValue(v any) (string, error) {
 		}
 		return quote(rv.String()), nil
 	case reflect.Slice, reflect.Array:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			return "", fmt.Errorf("byte slices (%T) are not supported: use a string or []int", v)
+		}
 		return renderArray(rv)
 	case reflect.Map:
 		m, ok := asTable(v)

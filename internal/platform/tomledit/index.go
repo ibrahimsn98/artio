@@ -119,7 +119,8 @@ func (ix *index) keyLines(b *block) map[string]bool {
 }
 
 // contentEnd returns the statement index of b's last key line, or of its
-// header if it has none (-1 for an empty root block).
+// header if it has none (-1 for an empty root block). Comments after it
+// are free-standing: they do not belong to b.
 func (ix *index) contentEnd(b block) int {
 	for i := b.end - 1; i > b.header; i-- {
 		if ix.stmts[i].kind == keyValue {
@@ -129,29 +130,13 @@ func (ix *index) contentEnd(b block) int {
 	return b.header
 }
 
-// tailEnd returns the statement index where b's own lines end: its
-// contentEnd plus the comment lines right below it (no blank line
-// between), such as commented-out keys. A comment run that reaches the
-// next header without a blank line is that header's, so it is not
-// included; nor is anything after a blank line.
-func (ix *index) tailEnd(b block) int {
-	last := ix.contentEnd(b)
-	j := last
-	for j+1 < b.end && ix.stmts[j+1].kind == commentLine {
-		j++
-	}
-	if j+1 == b.end && b.end < len(ix.stmts) {
-		return last
-	}
-	return j
-}
-
-// lastTailEnd returns tailEnd of the last block within table.
-func (ix *index) lastTailEnd(table []string) int {
+// lastContent returns contentEnd of the last block within table: where
+// new subtables of table go.
+func (ix *index) lastContent(table []string) int {
 	last := -1
 	for _, b := range ix.blocks {
 		if ix.within(b, table) {
-			last = ix.tailEnd(b)
+			last = ix.contentEnd(b)
 		}
 	}
 	return last
@@ -219,28 +204,6 @@ func definesParent(path, key, table []string) bool {
 	for j := 1; j < len(key); j++ {
 		if hasPrefix(table, append(slices.Clip(path), key[:j]...)) {
 			return true
-		}
-	}
-	return false
-}
-
-// definedByKeys reports whether key/value lines outside table's blocks
-// define table or something in it: dotted keys reaching into it, or an
-// inline table it may lie in.
-func (ix *index) definedByKeys(table []string) bool {
-	for _, b := range ix.blocks {
-		if ix.within(b, table) {
-			continue
-		}
-		for i := b.header + 1; i < b.end; i++ {
-			s := ix.stmts[i]
-			if s.kind != keyValue {
-				continue
-			}
-			full := append(slices.Clip(b.path), s.key...)
-			if hasPrefix(full, table) || (hasPrefix(table, full) && ix.src[s.valStart] == '{') {
-				return true
-			}
 		}
 	}
 	return false
@@ -349,24 +312,25 @@ func (ix *index) appendBlock(body string) string {
 }
 
 // removeBlocks removes the blocks for which match is true. Each goes from
-// the comment lines attached above its header to its tailEnd; what lies
-// between two removed blocks goes too. Blank lines are then tidied so
-// that no removal leaves a blank line doubled, a blank line at the top of
-// the file, or more blank lines at its end than there were.
+// the comment lines attached above its header to its last key line, so
+// comments between its keys go too, while comments after its last key
+// stay. Blank lines are then tidied (see tidyBlankLines).
 func (ix *index) removeBlocks(match func(block) bool) string {
 	drop := make([]bool, len(ix.stmts))
-	for i, b := range ix.blocks {
+	for _, b := range ix.blocks {
 		if b.header < 0 || !match(b) {
 			continue
 		}
-		to := ix.tailEnd(b)
-		if i+1 < len(ix.blocks) && match(ix.blocks[i+1]) {
-			to = ix.attachedStart(ix.blocks[i+1]) - 1
-		}
-		for j := ix.attachedStart(b); j <= to; j++ {
+		for j := ix.attachedStart(b); j <= ix.contentEnd(b); j++ {
 			drop[j] = true
 		}
 	}
+	return ix.without(drop)
+}
+
+// without returns the text without the dropped statements, after tidying
+// the blank lines around them.
+func (ix *index) without(drop []bool) string {
 	ix.tidyBlankLines(drop)
 	var out strings.Builder
 	for i, s := range ix.stmts {
@@ -377,6 +341,9 @@ func (ix *index) removeBlocks(match func(block) bool) string {
 	return out.String()
 }
 
+// tidyBlankLines extends drop so that removing the dropped statements
+// leaves no blank line doubled where two regions meet, no blank line at
+// the top of the file, and no more blank lines at its end than there were.
 func (ix *index) tidyBlankLines(drop []bool) {
 	blank := func(i int) bool { return ix.stmts[i].kind == blankLine }
 	n := len(ix.stmts)
