@@ -37,7 +37,7 @@ func TestLsRemote_ParsesSHA(t *testing.T) {
 	if len(calls) != 1 || calls[0].Path != "git" || !slices.Equal(calls[0].Args, want) {
 		t.Fatalf("calls = %+v", calls)
 	}
-	if !slices.Contains(calls[0].Env, "GIT_TERMINAL_PROMPT=0") {
+	if !slices.Contains(calls[0].Env, "GIT_TERMINAL_PROMPT=0") || !slices.Contains(calls[0].Env, "LC_ALL=C") {
 		t.Fatalf("env = %v", calls[0].Env)
 	}
 }
@@ -75,6 +75,12 @@ func TestURLAllowlist(t *testing.T) {
 		{"/abs/path", false},
 		{"relative", false},
 		{"", false},
+		{"EXT::sh -c id", false},
+		{"file::x", false},
+		{"ssh://-oProxyCommand=x/y", false},
+		{"ssh:///nohost", false},
+		{"git@-oProxy:x", false},
+		{"HTTPS://x/y.git", false},
 	}
 	for _, tc := range cases {
 		f := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: sha40 + "\tHEAD\n"}}}}
@@ -94,7 +100,7 @@ func TestURLAllowlist(t *testing.T) {
 }
 
 func TestBadRefRejected(t *testing.T) {
-	for _, ref := range []string{"-x", "a b", "a\nb", "a\x00b", "a\tb"} {
+	for _, ref := range []string{"-x", "a:b", "+x", "*", "a?", "a[b", "a\\b", "a^", "a~1", "a..b", "a b", "a\nb", "a\x00b", "a\tb"} {
 		f := &execxtest.Fake{}
 		_, err := fakeClient(f).LsRemote(context.Background(), "https://example.com/r.git", ref)
 		if !errors.Is(err, domain.ErrInvalidArgument) {
@@ -306,5 +312,62 @@ func TestHTTPGet_Timeout(t *testing.T) {
 func TestGitHubURL(t *testing.T) {
 	if got := remote.GitHubURL("a/b"); got != "https://github.com/a/b.git" {
 		t.Fatal(got)
+	}
+}
+
+func TestErrors_RedactCredentials(t *testing.T) {
+	const u = "https://user:s3cr3t@example.com/r.git" //nolint:gosec // fake credential for redaction test
+	exitErr := &execx.ExitError{
+		Cmd: []string{"git", "ls-remote", u, "HEAD"}, ExitCode: 128,
+		Stderr: "fatal: unable to access '" + u + "': denied\n",
+	}
+	for name, call := range map[string]func(*remote.Client) error{
+		"ls-remote": func(c *remote.Client) error { _, err := c.LsRemote(context.Background(), u, ""); return err },
+		"fetch": func(c *remote.Client) error {
+			_, _, err := c.FetchFile(context.Background(), u, "", "a.json")
+			return err
+		},
+	} {
+		f := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Err: exitErr}, {Err: exitErr}, {Err: exitErr}}}
+		c := &remote.Client{Runner: f, CacheDir: t.TempDir()}
+		err := call(c)
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	// invalid URL errors and HTTP errors are redacted too
+	_, err := fakeClient(&execxtest.Fake{}).LsRemote(context.Background(), "ftp://user:s3cr3t@h/x", "")
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+		t.Errorf("invalid url err = %v", err)
+	}
+	_, err = (&remote.Client{Timeout: time.Second}).HTTPGet(context.Background(), "http://user:s3cr3t@127.0.0.1:1/x")
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+		t.Errorf("http err = %v", err)
+	}
+}
+
+func TestFetchFile_MissingRefNotFound(t *testing.T) {
+	url, _ := localRepo(t)
+	_, _, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFetchFile_DirectoryNotFound(t *testing.T) {
+	url, _ := localRepo(t)
+	_, _, err := osClient(t).FetchFile(context.Background(), url, "", ".claude-plugin")
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMisconfigured(t *testing.T) {
+	if _, err := (&remote.Client{}).LsRemote(context.Background(), "https://h/r", ""); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Errorf("nil runner: %v", err)
+	}
+	c := &remote.Client{Runner: &execxtest.Fake{}}
+	if _, _, err := c.FetchFile(context.Background(), "https://h/r", "", "a"); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Errorf("empty cache dir: %v", err)
 	}
 }

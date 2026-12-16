@@ -34,11 +34,15 @@ const (
 )
 
 var (
-	scpLike  = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^:\s]\S*$`)
+	scpLike  = regexp.MustCompile(`^[A-Za-z0-9._-]+@([A-Za-z0-9._-]+):[^:\s]\S*$`)
 	hexSHA   = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	npmName  = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`)
 	dirLocks sync.Map // dir -> *sync.Mutex
+
+	userinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@`)
 )
+
+const maxStderr = 300
 
 // Client talks to git remotes, HTTP endpoints and the npm registry.
 type Client struct {
@@ -48,6 +52,53 @@ type Client struct {
 	NPMRegistry string        // "https://registry.npmjs.org" when empty
 	CacheDir    string        // parent of per-repo fetch directories
 	Timeout     time.Duration // per call; 15s when zero
+
+	httpOnce sync.Once
+	httpDef  *http.Client
+}
+
+// redactURL strips userinfo (user:password@) from every URL in s.
+func redactURL(s string) string {
+	return userinfo.ReplaceAllString(s, "$1")
+}
+
+// safeError carries a redacted message; the cause stays reachable through
+// Unwrap for errors.Is without leaking into Error().
+type safeError struct {
+	msg   string
+	cause error
+}
+
+func (e *safeError) Error() string { return e.msg }
+func (e *safeError) Unwrap() error { return e.cause }
+
+// gitError reports a failed git invocation with redacted, tail-limited stderr.
+type gitError struct {
+	code   int
+	stderr string
+}
+
+func (e *gitError) Error() string {
+	if e.stderr == "" {
+		return fmt.Sprintf("git exited %d", e.code)
+	}
+	return fmt.Sprintf("git exited %d: %s", e.code, e.stderr)
+}
+
+func tail(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxStderr {
+		s = "..." + s[len(s)-maxStderr:]
+	}
+	return s
+}
+
+// scrub removes credentials from text, including a raw echo of repoURL.
+func scrub(text, repoURL string) string {
+	if repoURL != "" {
+		text = strings.ReplaceAll(text, repoURL, redactURL(repoURL))
+	}
+	return redactURL(text)
 }
 
 // GitHubURL returns the clone URL for an "owner/repo" shorthand.
@@ -85,22 +136,28 @@ func hasSpaceOrControl(s string) bool {
 // validateURL accepts only transports that cannot execute commands.
 func validateURL(u string) error {
 	if u == "" || strings.HasPrefix(u, "-") || hasSpaceOrControl(u) {
-		return invalid("repository url %q", u)
+		return invalid("repository url %q", redactURL(u))
 	}
-	lower := strings.ToLower(u)
-	for _, p := range []string{"https://", "http://", "ssh://", "git://", "file://"} {
-		if strings.HasPrefix(lower, p) {
+	for _, p := range []string{"https://", "http://", "ssh://", "git://"} {
+		if strings.HasPrefix(u, p) {
+			parsed, err := url.Parse(u)
+			if err != nil || parsed.Hostname() == "" || strings.HasPrefix(parsed.Hostname(), "-") {
+				return invalid("repository url %q has no valid host", redactURL(u))
+			}
 			return nil
 		}
 	}
-	if scpLike.MatchString(u) {
+	if strings.HasPrefix(u, "file://") {
 		return nil
 	}
-	return invalid("unsupported repository url %q", u)
+	if m := scpLike.FindStringSubmatch(u); m != nil && !strings.HasPrefix(m[1], "-") {
+		return nil
+	}
+	return invalid("unsupported repository url %q", redactURL(u))
 }
 
 func validateRef(ref string) error {
-	if strings.HasPrefix(ref, "-") || hasSpaceOrControl(ref) {
+	if strings.HasPrefix(ref, "-") || hasSpaceOrControl(ref) || strings.ContainsAny(ref, ":+*?[\\^~") || strings.Contains(ref, "..") {
 		return invalid("ref %q", ref)
 	}
 	return nil
@@ -128,12 +185,22 @@ func refOrHead(ref string) string {
 	return ref
 }
 
-func (c *Client) git(ctx context.Context, args ...string) (string, error) {
+func (c *Client) git(ctx context.Context, repoURL string, args ...string) (string, error) {
+	if c.Runner == nil {
+		return "", invalid("no command runner configured")
+	}
 	full := append([]string{"-c", "protocol.ext.allow=never"}, args...)
 	res, err := c.Runner.Run(ctx, execx.Cmd{
-		Path: c.gitBin(), Args: full, Env: []string{"GIT_TERMINAL_PROMPT=0"}, Timeout: c.timeout(),
+		Path: c.gitBin(), Args: full, Env: []string{"GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}, Timeout: c.timeout(),
 	})
-	return res.Stdout, err
+	if err != nil {
+		var ee *execx.ExitError
+		if errors.As(err, &ee) {
+			return res.Stdout, &gitError{code: ee.ExitCode, stderr: tail(scrub(ee.Stderr, repoURL))}
+		}
+		return res.Stdout, &safeError{msg: scrub(err.Error(), repoURL), cause: err}
+	}
+	return res.Stdout, nil
 }
 
 // LsRemote returns the commit sha that ref (HEAD when empty) points to.
@@ -146,27 +213,28 @@ func (c *Client) LsRemote(ctx context.Context, repoURL, ref string) (string, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
-	out, err := c.git(ctx, "ls-remote", repoURL, refOrHead(ref))
+	out, err := c.git(ctx, repoURL, "ls-remote", repoURL, refOrHead(ref))
 	if err != nil {
-		return "", fmt.Errorf("git ls-remote %s: %w", repoURL, err)
+		return "", fmt.Errorf("git ls-remote %s: %w", redactURL(repoURL), err)
 	}
 	fields := strings.Fields(out)
 	if len(fields) == 0 {
-		return "", fmt.Errorf("%w: ref %q not found in %s", domain.ErrNotFound, refOrHead(ref), repoURL)
+		return "", fmt.Errorf("%w: ref %q not found in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 	}
 	if !hexSHA.MatchString(fields[0]) {
-		return "", fmt.Errorf("git ls-remote %s: unexpected output %q", repoURL, fields[0])
+		return "", fmt.Errorf("git ls-remote %s: unexpected output %q", redactURL(repoURL), tail(fields[0]))
 	}
 	return fields[0], nil
 }
 
 func notFoundStderr(err error) bool {
-	var ee *execx.ExitError
-	if !errors.As(err, &ee) {
+	var ge *gitError
+	if !errors.As(err, &ge) {
 		return false
 	}
-	s := ee.Stderr
-	return strings.Contains(s, "does not exist in") || strings.Contains(s, "exists on disk, but not in") ||
+	s := ge.stderr
+	return strings.Contains(s, "Not a valid object name") || strings.Contains(s, "bad file") ||
+		strings.Contains(s, "does not exist in") || strings.Contains(s, "exists on disk, but not in") ||
 		strings.Contains(s, "couldn't find remote ref")
 }
 
@@ -181,6 +249,9 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	}
 	if err := validatePath(p); err != nil {
 		return nil, "", err
+	}
+	if c.CacheDir == "" {
+		return nil, "", invalid("no cache directory configured")
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
@@ -209,17 +280,17 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	defer func() { _ = fl.Unlock() }()
 
 	if !exists(filepath.Join(dir, ".git")) && !exists(filepath.Join(dir, "HEAD")) {
-		if _, err := c.git(ctx, "init", "--quiet", dir); err != nil {
+		if _, err := c.git(ctx, repoURL, "init", "--quiet", dir); err != nil {
 			return nil, "", fmt.Errorf("git init: %w", err)
 		}
 	}
-	if _, err := c.git(ctx, "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags", repoURL, refOrHead(ref)); err != nil {
+	if _, err := c.git(ctx, repoURL, "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags", repoURL, refOrHead(ref)); err != nil {
 		if notFoundStderr(err) {
-			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), repoURL)
+			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 		}
-		return nil, "", fmt.Errorf("git fetch %s: %w", repoURL, err)
+		return nil, "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
 	}
-	out, err := c.git(ctx, "-C", dir, "rev-parse", "FETCH_HEAD")
+	out, err := c.git(ctx, repoURL, "-C", dir, "rev-parse", "FETCH_HEAD")
 	if err != nil {
 		return nil, "", fmt.Errorf("git rev-parse: %w", err)
 	}
@@ -227,12 +298,12 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if !hexSHA.MatchString(sha) {
 		return nil, "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
-	content, err := c.git(ctx, "-C", dir, "show", "FETCH_HEAD:"+p)
+	content, err := c.git(ctx, repoURL, "-C", dir, "cat-file", "blob", "FETCH_HEAD:"+p)
 	if err != nil {
 		if notFoundStderr(err) {
-			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, repoURL)
+			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
 		}
-		return nil, "", fmt.Errorf("git show %s: %w", p, err)
+		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}
 	return []byte(content), sha, nil
 }
@@ -246,7 +317,10 @@ func (c *Client) httpClient() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	c.httpOnce.Do(func() {
+		c.httpDef = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	})
+	return c.httpDef
 }
 
 func (c *Client) get(ctx context.Context, u, accept string) ([]byte, error) {
@@ -254,7 +328,7 @@ func (c *Client) get(ctx context.Context, u, accept string) ([]byte, error) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, err
+		return nil, &safeError{msg: redactURL(err.Error()), cause: err}
 	}
 	req.Header.Set("User-Agent", "artio")
 	if accept != "" {
@@ -262,18 +336,18 @@ func (c *Client) get(ctx context.Context, u, accept string) ([]byte, error) {
 	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &safeError{msg: redactURL(err.Error()), cause: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: status %d", u, resp.StatusCode)
+		return nil, fmt.Errorf("GET %s: status %d", redactURL(u), resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(body) > maxBody {
-		return nil, fmt.Errorf("GET %s: body exceeds %d bytes", u, maxBody)
+		return nil, fmt.Errorf("GET %s: body exceeds %d bytes", redactURL(u), maxBody)
 	}
 	return body, nil
 }
@@ -283,7 +357,7 @@ func (c *Client) get(ctx context.Context, u, accept string) ([]byte, error) {
 func (c *Client) HTTPGet(ctx context.Context, u string) ([]byte, error) {
 	lower := strings.ToLower(u)
 	if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
-		return nil, invalid("unsupported url %q", u)
+		return nil, invalid("unsupported url %q", redactURL(u))
 	}
 	return c.get(ctx, u, "")
 }
