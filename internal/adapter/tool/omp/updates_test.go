@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -117,8 +116,17 @@ func updateFixture(t *testing.T, upstreamManifest string) (*Adapter, string, *fa
 	return New(o), home, rem, run
 }
 
+// officialDir is OMP's clone of marketplace "official"; its catalogPath is
+// the marketplace.json at the clone root.
 func officialDir(home string) string {
-	return filepath.Join(home, ".omp", "plugins", "marketplaces", "official")
+	return filepath.Join(home, ".omp", "plugins", "cache", "marketplaces", "official")
+}
+
+func makeClone(t *testing.T, home string) string {
+	t.Helper()
+	dir := officialDir(home)
+	writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	return dir
 }
 
 func statuses(t *testing.T, a *Adapter) []domain.UpdateStatus {
@@ -134,17 +142,16 @@ func item(kind domain.ResourceKind, ref, cur, latest string, st domain.UpdateSta
 	return domain.UpdateStatus{Tool: domain.OMP, Kind: kind, Ref: ref, Current: cur, Latest: latest, State: st}
 }
 
-// A marketplace without a .git directory is identified by the sha256 of its
-// catalog file, and compared with the hash of the upstream manifest.
+// A github marketplace without a .git directory has no identity to compare:
+// the root marketplace.json is re-serialized by OMP, so it is never hashed.
 func TestOMP_UpdatesCheck(t *testing.T) {
-	a, home, rem, run := updateFixture(t, upstream)
-	local, err := os.ReadFile(filepath.Join(officialDir(home), manifestRel)) //nolint:gosec // G304: a test file under t.TempDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a, _, rem, run := updateFixture(t, upstream)
 	got := statuses(t, a)
 	want := []domain.UpdateStatus{
-		item(domain.KindMarketplace, "official", sha256Hex(local), sha256Hex([]byte(upstream)), domain.StateAvailable),
+		{
+			Tool: domain.OMP, Kind: domain.KindMarketplace, Ref: "official", Latest: shaB, State: domain.StateUnknown,
+			Error: `marketplace "official": no git checkout to compare`,
+		},
 		item(domain.KindPlugin, "gopls-lsp@official", "1.0.0", "1.1.0", domain.StateAvailable),
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -159,59 +166,39 @@ func TestOMP_UpdatesCheck(t *testing.T) {
 	}
 }
 
-func TestOMP_UpdatesCheck_UpToDateByCatalogHash(t *testing.T) {
-	a, home, _, _ := updateFixture(t, "")
-	local := `{"name": "official", "plugins": []}`
-	writeFile(t, filepath.Join(officialDir(home), manifestRel), local)
-	a.o.Remote.(*fakeRemote).files[officialURL+"##"+manifestRel] = local
-	got := statuses(t, a)
-	if want := item(domain.KindMarketplace, "official", sha256Hex([]byte(local)), sha256Hex([]byte(local)), domain.StateUpToDate); got[0] != want {
-		t.Fatalf("got %+v, want %+v", got[0], want)
-	}
-}
-
-// A marketplace that is a git clone is identified by its HEAD commit.
+// A github marketplace that is a git clone is identified by its HEAD commit.
 func TestOMP_UpdatesCheck_GitClone(t *testing.T) {
 	a, home, _, run := updateFixture(t, upstream)
-	dir := officialDir(home)
-	writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	dir := makeClone(t, home)
 	run.heads[dir] = shaA
 	got := statuses(t, a)
-	want := item(domain.KindMarketplace, "official", shaA, shaB, domain.StateAvailable)
-	if got[0] != want {
+	if want := item(domain.KindMarketplace, "official", shaA, shaB, domain.StateAvailable); got[0] != want {
 		t.Fatalf("got %+v, want %+v", got[0], want)
 	}
 	calls := run.calls()
 	if len(calls) != 1 || calls[0].Path != "git" || !slices.Equal(calls[0].Args, []string{"-C", dir, "rev-parse", "HEAD"}) || calls[0].Timeout <= 0 {
 		t.Fatalf("runner calls = %+v, want only git -C %s rev-parse HEAD, with a timeout", calls, dir)
 	}
-}
 
-// The clone root is found when catalogPath sits in a .omp-plugin directory.
-func TestOMP_UpdatesCheck_GitCloneWithOMPCatalog(t *testing.T) {
-	a, home, _, run := updateFixture(t, upstream)
-	dir := officialDir(home)
-	writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
-	cat := filepath.Join(dir, ".omp-plugin", "marketplace.json")
-	writeFile(t, cat, `{"name": "official", "plugins": []}`)
-	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"),
-		`{"version": 1, "marketplaces": {"official": {"source": {"source": "github", "repo": "owner/official"}, "catalogPath": "`+cat+`"}}}`)
 	run.heads[dir] = shaB
 	if got := statuses(t, a)[0]; got.State != domain.StateUpToDate || got.Current != shaB {
 		t.Fatalf("got %+v, want up to date at %s", got, shaB)
 	}
 }
 
-// A local-directory marketplace is compared by catalog hash even when it is
-// itself a git checkout: its upstream identity is the file, not a commit.
+// A local-directory marketplace is compared by catalog hash, even when it
+// is itself a git checkout: its upstream identity is the file, not a commit.
 func TestOMP_UpdatesCheck_LocalSourceUsesHash(t *testing.T) {
 	a, home, _, run := updateFixture(t, upstream)
 	src := filepath.Join(home, "dev", "lm")
 	const lm = `{"name": "lm", "plugins": []}`
 	writeFile(t, filepath.Join(src, manifestRel), lm)
 	writeFile(t, filepath.Join(src, ".git", "HEAD"), "ref: refs/heads/main\n")
-	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"),
-		`{"version": 1, "marketplaces": {"lm": {"source": {"source": "directory", "path": "`+src+`"}, "catalogPath": "`+filepath.Join(src, manifestRel)+`"}}}`)
+	catalog := filepath.Join(home, ".omp", "plugins", "cache", "marketplaces", "lm", "marketplace.json")
+	writeFile(t, catalog, lm)
+	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"), `{"version": 1, "marketplaces": [
+  {"name": "lm", "sourceType": "local", "sourceUri": "`+src+`", "catalogPath": "`+catalog+`"}
+]}`)
 	got := statuses(t, a)
 	if want := item(domain.KindMarketplace, "lm", sha256Hex([]byte(lm)), sha256Hex([]byte(lm)), domain.StateUpToDate); got[0] != want {
 		t.Fatalf("got %+v, want %+v", got[0], want)
@@ -223,8 +210,7 @@ func TestOMP_UpdatesCheck_LocalSourceUsesHash(t *testing.T) {
 
 func TestOMP_UpdatesCheck_LocalIdentityErrors(t *testing.T) {
 	a, home, _, run := updateFixture(t, upstream)
-	dir := officialDir(home)
-	writeFile(t, filepath.Join(dir, ".git", "HEAD"), "x") // rev-parse fails: no head known
+	dir := makeClone(t, home) // rev-parse fails: no head known
 	got := statuses(t, a)[0]
 	if got.State != domain.StateUnknown || got.Latest != shaB || !strings.Contains(got.Error, "rev-parse") || !strings.Contains(got.Error, dir) {
 		t.Fatalf("got %+v, want unknown with the rev-parse error", got)
@@ -233,14 +219,13 @@ func TestOMP_UpdatesCheck_LocalIdentityErrors(t *testing.T) {
 		t.Fatalf("calls = %+v", run.calls())
 	}
 
-	// A marketplace whose catalog file is gone has no local copy.
-	b, _, _, _ := updateFixture(t, upstream)
-	if err := os.Remove(filepath.Join(officialDir(b.o.Home), manifestRel)); err != nil {
-		t.Fatal(err)
-	}
+	// A marketplace entry without a catalogPath has no local copy.
+	b, bhome, _, _ := updateFixture(t, upstream)
+	writeFile(t, filepath.Join(bhome, ".omp", "marketplaces.json"),
+		`{"version": 1, "marketplaces": [{"name": "official", "sourceType": "github", "sourceUri": "owner/official"}]}`)
 	got = statuses(t, b)[0]
-	if got.State != domain.StateUnknown || got.Error == "" {
-		t.Fatalf("got %+v, want unknown with an error", got)
+	if got.State != domain.StateUnknown || !strings.Contains(got.Error, "no local copy") {
+		t.Fatalf("got %+v, want unknown with no local copy", got)
 	}
 }
 

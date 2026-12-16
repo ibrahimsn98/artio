@@ -1,7 +1,8 @@
 {
   "plugins": {
-    "@scope/pkg": {"enabled": false},
-    "gopls-lsp": {"enabled": true},
-    "superpowers": {"enabled": true}
-  }
+    "@scope/pkg": {"version": "1.2.3", "enabledFeatures": null, "enabled": false},
+    "gopls-lsp": {"version": "1.0.0", "enabledFeatures": null, "enabled": true},
+    "superpowers": {"version": "7.0.2", "enabledFeatures": null, "enabled": true}
+  },
+  "settings": {}
 }

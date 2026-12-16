@@ -33,7 +33,7 @@ func TestOMP_Marketplaces(t *testing.T) {
 	want := []domain.Marketplace{{
 		Name:        "official",
 		Source:      domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/official"},
-		Location:    filepath.Join(home, ".omp", "plugins", "marketplaces", "official", ".claude-plugin"),
+		Location:    filepath.Join(home, ".omp", "plugins", "cache", "marketplaces", "official"),
 		LastUpdated: mustTime(t, "2026-12-15T19:14:23.983Z"),
 		Scope:       domain.ScopeUser,
 	}}
@@ -42,19 +42,43 @@ func TestOMP_Marketplaces(t *testing.T) {
 	}
 }
 
-func TestOMP_Marketplaces_ListAndStringSources(t *testing.T) {
+func TestOMP_Marketplaces_SourceTypes(t *testing.T) {
 	a, home, _ := newTestAdapter(t)
 	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"), `{"version": 1, "marketplaces": [
-  {"name": "b", "source": "owner/b", "catalogPath": "/x/b/marketplace.json"},
-  {"name": "a", "source": "/srv/a"}
+  {"name": "d", "sourceType": "local", "sourceUri": "/srv/d", "catalogPath": "/x/d/marketplace.json"},
+  {"name": "c", "sourceType": "url", "sourceUri": "https://example.com/c.json"},
+  {"name": "b", "sourceType": "git", "sourceUri": "https://git.example.com/b.git"},
+  {"name": "a", "sourceType": "github", "sourceUri": "owner/a"}
 ]}`)
 	got, err := a.Marketplaces().List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []domain.Marketplace{
-		{Name: "a", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/a"}, Scope: domain.ScopeUser},
-		{Name: "b", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/b"}, Location: "/x/b", Scope: domain.ScopeUser},
+		{Name: "a", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/a"}, Scope: domain.ScopeUser},
+		{Name: "b", Source: domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/b.git"}, Scope: domain.ScopeUser},
+		{Name: "c", Source: domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://example.com/c.json"}, Scope: domain.ScopeUser},
+		{Name: "d", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/d"}, Location: "/x/d", Scope: domain.ScopeUser},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// The map form and the "source" key are tolerated fallbacks.
+func TestOMP_Marketplaces_TolerantFallbacks(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"), `{"version": 1, "marketplaces": {
+  "m": {"source": {"source": "github", "repo": "owner/m"}, "catalogPath": "/x/m/marketplace.json"},
+  "n": {"source": "/srv/n"}
+}}`)
+	got, err := a.Marketplaces().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.Marketplace{
+		{Name: "m", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m"}, Location: "/x/m", Scope: domain.ScopeUser},
+		{Name: "n", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/n"}, Scope: domain.ScopeUser},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", got, want)

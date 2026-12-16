@@ -18,22 +18,27 @@ import (
 	"github.com/ibrahimsn98/artio/internal/platform/jsonedit"
 )
 
-// marketplaceDTO is one entry of marketplaces.json.
+// marketplaceDTO is one entry of marketplaces.json: sourceType is github,
+// git, url or local, and sourceUri the repository, URL or path. The older
+// guessed "source" object is still read when sourceType is absent.
 type marketplaceDTO struct {
 	Name        string          `json:"name"`
+	SourceType  string          `json:"sourceType"`
+	SourceURI   string          `json:"sourceUri"`
 	Source      json.RawMessage `json:"source"`
 	CatalogPath string          `json:"catalogPath"`
 	UpdatedAt   string          `json:"updatedAt"`
 }
 
-// marketplacesFile is marketplaces.json (v1). The marketplaces are keyed by
-// name; a list of entries carrying their own name is accepted too.
+// marketplacesFile is marketplaces.json (v1): an array of entries. A map of
+// entries keyed by name is tolerated.
 type marketplacesFile struct {
 	Marketplaces json.RawMessage `json:"marketplaces"`
 }
 
 // lockFile is plugins/omp-plugins.lock.json: per bare plugin name, its
-// enabled flag.
+// enabled flag. The key of a scoped npm package ("@scope/pkg") is assumed to
+// be the full package name; that is unverified (no real lock had one).
 type lockFile struct {
 	Plugins map[string]struct {
 		Enabled *bool `json:"enabled"`
@@ -97,61 +102,72 @@ func parseSource(raw json.RawMessage) domain.MarketplaceSource {
 	return domain.MarketplaceSource{}
 }
 
-// listMarketplaces returns the marketplaces in marketplaces.json, sorted by
-// name. Location is the directory of the catalog file.
-func (a *Adapter) listMarketplaces() ([]domain.Marketplace, error) {
+// marketplaceEntries returns the entries of marketplaces.json, sorted by name.
+func (a *Adapter) marketplaceEntries() ([]marketplaceDTO, error) {
 	p := filepath.Join(a.configDir, "marketplaces.json")
 	var f marketplacesFile
 	if err := readJSON(p, &f); err != nil {
 		return nil, err
 	}
-	entries := map[string]marketplaceDTO{}
-	if len(f.Marketplaces) > 0 {
-		var asMap map[string]marketplaceDTO
-		var asList []marketplaceDTO
-		switch err := json.Unmarshal(f.Marketplaces, &asMap); {
-		case err == nil:
-			entries = asMap
-		case json.Unmarshal(f.Marketplaces, &asList) == nil:
-			for _, e := range asList {
-				entries[e.Name] = e
-			}
-		default:
+	if len(f.Marketplaces) == 0 {
+		return nil, nil
+	}
+	var list []marketplaceDTO
+	err := json.Unmarshal(f.Marketplaces, &list)
+	if err != nil {
+		var byName map[string]marketplaceDTO
+		if json.Unmarshal(f.Marketplaces, &byName) != nil {
 			return nil, &fsx.ParseError{Path: p, Err: err}
 		}
+		for name, e := range byName {
+			e.Name = name
+			list = append(list, e)
+		}
+	}
+	slices.SortFunc(list, func(x, y marketplaceDTO) int { return strings.Compare(x.Name, y.Name) })
+	return list, nil
+}
+
+// entrySource maps sourceType and sourceUri to a MarketplaceSource.
+func entrySource(e marketplaceDTO) domain.MarketplaceSource {
+	types := map[string]domain.SourceType{
+		"github": domain.SourceGitHub, "git": domain.SourceGit, "url": domain.SourceURL, "local": domain.SourceLocal,
+	}
+	if t, ok := types[e.SourceType]; ok {
+		return domain.MarketplaceSource{Type: t, Value: e.SourceURI}
+	}
+	return parseSource(e.Source)
+}
+
+// listMarketplaces returns the marketplaces in marketplaces.json, sorted by
+// name. Location is the directory of the catalog file: OMP's clone.
+func (a *Adapter) listMarketplaces() ([]domain.Marketplace, error) {
+	entries, err := a.marketplaceEntries()
+	if err != nil {
+		return nil, err
 	}
 	out := make([]domain.Marketplace, 0, len(entries))
-	for name, e := range entries {
+	for _, e := range entries {
 		m := domain.Marketplace{
-			Name: name, Source: parseSource(e.Source), LastUpdated: parseTime(e.UpdatedAt), Scope: domain.ScopeUser,
+			Name: e.Name, Source: entrySource(e), LastUpdated: parseTime(e.UpdatedAt), Scope: domain.ScopeUser,
 		}
 		if e.CatalogPath != "" {
 			m.Location = filepath.Dir(e.CatalogPath)
 		}
 		out = append(out, m)
 	}
-	slices.SortFunc(out, func(x, y domain.Marketplace) int { return strings.Compare(x.Name, y.Name) })
 	return out, nil
 }
 
 // catalogPaths maps marketplace name to its catalogPath.
 func (a *Adapter) catalogPaths() (map[string]string, error) {
-	p := filepath.Join(a.configDir, "marketplaces.json")
-	var f marketplacesFile
-	if err := readJSON(p, &f); err != nil {
+	entries, err := a.marketplaceEntries()
+	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
-	var asMap map[string]marketplaceDTO
-	var asList []marketplaceDTO
-	if json.Unmarshal(f.Marketplaces, &asMap) == nil {
-		for name, e := range asMap {
-			out[name] = e.CatalogPath
-		}
-	} else if json.Unmarshal(f.Marketplaces, &asList) == nil {
-		for _, e := range asList {
-			out[e.Name] = e.CatalogPath
-		}
+	out := make(map[string]string, len(entries))
+	for _, e := range entries {
+		out[e.Name] = e.CatalogPath
 	}
 	return out, nil
 }

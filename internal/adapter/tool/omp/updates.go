@@ -64,17 +64,21 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 
 // localIdentity identifies a marketplace's local copy the way
 // CheckClaudeFormat identifies its upstream. OMP clones github and git
-// marketplaces: a clone (a .git directory in its root) is identified by its
-// HEAD commit. Anything else, including local and url sources, is identified
-// by the sha256 of the catalog file.
+// marketplaces into the catalog's directory: the identity is the clone's
+// HEAD commit, and without a .git directory there is none (the root
+// marketplace.json is re-serialized by OMP, so hashing it would never match
+// upstream). Local and url sources are identified by the sha256 of the
+// catalog file.
 func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace, catalogPath string) (string, error) {
 	if catalogPath == "" {
 		return "", fmt.Errorf("marketplace %q has no local copy", m.Name)
 	}
 	if m.Source.Type == domain.SourceGitHub || m.Source.Type == domain.SourceGit {
-		if root := cloneRoot(catalogPath); root != "" {
-			return a.gitHead(ctx, root)
+		dir := filepath.Dir(catalogPath)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+			return "", fmt.Errorf("marketplace %q: no git checkout to compare", m.Name)
 		}
+		return a.gitHead(ctx, dir)
 	}
 	b, err := os.ReadFile(catalogPath) //nolint:gosec // G304: a marketplace copy OMP manages
 	if err != nil {
@@ -82,27 +86,6 @@ func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace, catal
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:]), nil
-}
-
-// cloneRoot returns the git clone holding catalogPath: its directory, or that
-// directory's parent when the catalog sits in .omp-plugin or .claude-plugin.
-// It is "" when neither holds a .git entry.
-func cloneRoot(catalogPath string) string {
-	dir := filepath.Dir(catalogPath)
-	if base := filepath.Base(dir); base == ".omp-plugin" || base == ".claude-plugin" {
-		if hasGit(filepath.Dir(dir)) {
-			return filepath.Dir(dir)
-		}
-	}
-	if hasGit(dir) {
-		return dir
-	}
-	return ""
-}
-
-func hasGit(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
 }
 
 // gitHead runs `git -C <dir> rev-parse HEAD` through the Runner.
