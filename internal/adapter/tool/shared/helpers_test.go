@@ -2,6 +2,7 @@ package shared
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -77,4 +78,77 @@ func (r *recorder) calls() []execx.Cmd {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]execx.Cmd(nil), r.cmds...)
+}
+
+// fakeRemote is a concurrency-safe Remote. Keys: LsRemote "url#ref",
+// FetchFile "url#ref#path", HTTPGet the URL. Unknown keys give errNoFake.
+type fakeRemote struct {
+	mu    sync.Mutex
+	shas  map[string]string
+	files map[string]fakeFile
+	http  map[string][]byte
+	errs  map[string]error // checked first, by the same keys
+	calls []string
+}
+
+type fakeFile struct {
+	data []byte
+	sha  string
+}
+
+var errNoFake = errors.New("fake remote: no canned answer")
+
+func (f *fakeRemote) record(key string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, key)
+	if err, ok := f.errs[key]; ok {
+		return err
+	}
+	return nil
+}
+
+func (f *fakeRemote) LsRemote(_ context.Context, repoURL, ref string) (string, error) {
+	key := repoURL + "#" + ref
+	if err := f.record("ls " + key); err != nil {
+		return "", err
+	}
+	if sha, ok := f.shas[key]; ok {
+		return sha, nil
+	}
+	return "", errNoFake
+}
+
+func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]byte, string, error) {
+	key := repoURL + "#" + ref + "#" + path
+	if err := f.record("fetch " + key); err != nil {
+		return nil, "", err
+	}
+	if ff, ok := f.files[key]; ok {
+		return ff.data, ff.sha, nil
+	}
+	return nil, "", errNoFake
+}
+
+func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
+	if err := f.record("get " + url); err != nil {
+		return nil, err
+	}
+	if b, ok := f.http[url]; ok {
+		return b, nil
+	}
+	return nil, errNoFake
+}
+
+func (f *fakeRemote) NPMLatest(_ context.Context, pkg string) (string, error) {
+	if err := f.record("npm " + pkg); err != nil {
+		return "", err
+	}
+	return "", errNoFake
+}
+
+func (f *fakeRemote) callLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
 }

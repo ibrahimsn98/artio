@@ -1,13 +1,17 @@
 package shared
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
+	"github.com/ibrahimsn98/artio/internal/platform/execx"
+	"github.com/ibrahimsn98/artio/internal/platform/execx/execxtest"
 	"github.com/ibrahimsn98/artio/internal/platform/fsx"
 )
 
@@ -122,5 +126,76 @@ func TestAnnotateShared_ResolvesSymlinkedDirs(t *testing.T) {
 	got := AnnotateShared(skills, lock, filepath.Join(alias, ".agents", "skills"))
 	if got[0].Origin != domain.OriginShared || got[0].Source == nil {
 		t.Fatalf("got %+v, want shared", got[0])
+	}
+}
+
+func TestUpdateSharedSkill_Argv(t *testing.T) {
+	fake := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: "Updated b\n"}}}}
+	o := Options{
+		Home:   "/home/u",
+		Binary: "/opt/claude/bin/claude", // the tool's override must not be taken for npx
+		Runner: fake,
+		LookPath: func(name string) (string, error) {
+			if name == "npx" {
+				return "/usr/local/bin/npx", nil
+			}
+			return "", errors.New("not found")
+		},
+	}
+	res, err := UpdateSharedSkill(context.Background(), o, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.CallLog()
+	if len(calls) != 1 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	c := calls[0]
+	wantArgs := []string{"--yes", "skills@1", "update", "-g", "b"}
+	if c.Path != "/usr/local/bin/npx" || !slices.Equal(c.Args, wantArgs) || c.Dir != "/home/u" || c.Stdin != "" {
+		t.Fatalf("call = %+v, want npx %v in /home/u", c, wantArgs)
+	}
+	if slices.Contains(c.Args, "-y") {
+		t.Fatal("the skills CLI's -y must never be passed")
+	}
+	want := append([]string{"/usr/local/bin/npx"}, wantArgs...)
+	if len(res.Commands) != 1 || !slices.Equal(res.Commands[0], want) || res.Output != "Updated b\n" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestUpdateSharedSkill_RejectsOptionLikeAndTraversal(t *testing.T) {
+	fake := &execxtest.Fake{}
+	o := Options{Runner: fake, LookPath: func(string) (string, error) { return "/usr/bin/npx", nil }}
+	for _, name := range []string{"", "-g", "--yes", "-y", "../b", "a/b", ".hidden"} {
+		if _, err := UpdateSharedSkill(context.Background(), o, name); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Fatalf("UpdateSharedSkill(%q) err = %v, want ErrInvalidArgument", name, err)
+		}
+	}
+	if n := len(fake.CallLog()); n != 0 {
+		t.Fatalf("ran %d commands for invalid names", n)
+	}
+}
+
+func TestUpdateSharedSkill_NoNpx(t *testing.T) {
+	fake := &execxtest.Fake{}
+	o := Options{Runner: fake, LookPath: func(string) (string, error) { return "", errors.New("not found") }}
+	if _, err := UpdateSharedSkill(context.Background(), o, "b"); !errors.Is(err, domain.ErrBinaryNotFound) {
+		t.Fatalf("err = %v, want ErrBinaryNotFound", err)
+	}
+	if n := len(fake.CallLog()); n != 0 {
+		t.Fatalf("ran %d commands", n)
+	}
+}
+
+func TestUpdateSharedSkill_CommandFailure(t *testing.T) {
+	fake := &execxtest.Fake{Responses: []execxtest.FakeResponse{{
+		Err: &execx.ExitError{Cmd: []string{"/usr/bin/npx", "--yes", "skills@1", "update", "-g", "b"}, ExitCode: 1, Stderr: "no such skill\n"},
+	}}}
+	o := Options{Runner: fake, LookPath: func(string) (string, error) { return "/usr/bin/npx", nil }}
+	_, err := UpdateSharedSkill(context.Background(), o, "b")
+	var ce *domain.CommandError
+	if !errors.As(err, &ce) || ce.ExitCode != 1 {
+		t.Fatalf("err = %v, want *domain.CommandError", err)
 	}
 }

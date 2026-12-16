@@ -1,14 +1,17 @@
 package shared
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
+	"github.com/ibrahimsn98/artio/internal/platform/execx"
 	"github.com/ibrahimsn98/artio/internal/platform/fsx"
 )
 
@@ -123,4 +126,31 @@ func firstElem(dir, p string) (string, bool) {
 	}
 	first, _, _ := strings.Cut(rel, string(filepath.Separator))
 	return first, true
+}
+
+// UpdateSharedSkill updates a shared-installer skill with the skills CLI
+// (vercel-labs/skills; syntax checked against skills 1.9.1, whose
+// docs/commands.md documents `skills update [names...] -g|-p|-y`):
+//
+//	npx --yes skills@1 update -g <name>
+//
+// npx's own --yes only skips npx's package-install prompt. The skills CLI's
+// -y is never passed: it auto-detects the project scope instead of -g. The
+// command runs in o.Home with empty stdin. npx is looked up on PATH; the
+// tool's Binary override does not apply to it.
+func UpdateSharedSkill(ctx context.Context, o Options, name string) (domain.OpResult, error) {
+	if err := domain.ValidateSkillName(name); err != nil {
+		return domain.OpResult{}, err
+	}
+	if strings.HasPrefix(name, "-") {
+		return domain.OpResult{}, fmt.Errorf("%w: skill name %q must not start with '-'", domain.ErrInvalidArgument, name)
+	}
+	npx := o
+	npx.Binary = ""
+	bin := ResolveBinary(npx, []string{"npx"}, nil)
+	return run(ctx, o, execx.Cmd{
+		Path: bin,
+		Args: []string{"--yes", "skills@1", "update", "-g", name},
+		Dir:  o.Home,
+	})
 }
