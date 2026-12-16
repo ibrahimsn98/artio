@@ -3,8 +3,10 @@ package shared
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -77,5 +79,288 @@ func TestCheckSharedSkills_NoCommitIsUnknown(t *testing.T) {
 	got := CheckSharedSkills(context.Background(), Options{Remote: rem}, []domain.Skill{sharedSkill("s1", "https://x/r.git", "")}, domain.Pi)
 	if len(got) != 1 || got[0].State != domain.StateUnknown || got[0].Latest != shaA {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+const (
+	shaC        = "cccccccccccccccccccccccccccccccccccccccc"
+	manifestRel = ".claude-plugin/marketplace.json"
+	m1URL       = "https://github.com/owner/m1.git"
+)
+
+// m1Manifest is the upstream manifest of marketplace m1 used by the
+// CheckClaudeFormat tests.
+const m1Manifest = `{
+  "name": "m1",
+  "plugins": [
+    {"name": "new", "version": "1.3.0", "source": "./plugins/new"},
+    {"name": "same", "version": "v1.3.0", "source": "./plugins/same"},
+    {"name": "urlsrc", "version": null, "source": {"source": "url", "url": "https://example.com/urlsrc.git"}},
+    {"name": "ghsrc", "source": {"source": "github", "repo": "o/ghsrc", "ref": "v1"}},
+    {"name": "pinned", "version": "unknown", "source": {"source": "url", "url": "https://example.com/pinned.git", "sha": "aaaaaaa"}},
+    {"name": "rel", "source": "./plugins/rel"},
+    {"name": "lsfail", "source": {"source": "git", "url": "https://example.com/lsfail.git"}}
+  ]
+}`
+
+func plugin(id, version, commit string) domain.Plugin {
+	name, mkt := SplitPluginID(id)
+	return domain.Plugin{ID: id, Name: name, Marketplace: mkt, Version: version, CommitSHA: commit}
+}
+
+func localSHAs(shas map[string]string) func(string) (MarketplaceManifest, string, error) {
+	return func(mkt string) (MarketplaceManifest, string, error) {
+		return MarketplaceManifest{Name: mkt}, shas[mkt], nil
+	}
+}
+
+// statusByRef indexes statuses by kind and ref, failing on duplicates.
+func statusByRef(t *testing.T, items []domain.UpdateStatus) map[string]domain.UpdateStatus {
+	t.Helper()
+	out := map[string]domain.UpdateStatus{}
+	for _, it := range items {
+		key := string(it.Kind) + ":" + it.Ref
+		if _, dup := out[key]; dup {
+			t.Fatalf("duplicate status %s", key)
+		}
+		out[key] = it
+	}
+	return out
+}
+
+func m1Input(plugins ...domain.Plugin) ClaudeFormatInput {
+	return ClaudeFormatInput{
+		Tool:          domain.ClaudeCode,
+		Marketplaces:  []domain.Marketplace{{Name: "m1", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1"}}},
+		Plugins:       plugins,
+		LocalManifest: localSHAs(map[string]string{"m1": shaA}),
+	}
+}
+
+func m1Remote() *fakeRemote {
+	return &fakeRemote{
+		files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(m1Manifest), sha: shaB}},
+		shas: map[string]string{
+			"https://example.com/urlsrc.git#":   shaB,
+			"https://github.com/o/ghsrc.git#v1": shaC,
+		},
+		errs: map[string]error{"ls https://example.com/lsfail.git#": errors.New("repository not found")},
+	}
+}
+
+func TestCheckClaudeFormat_SemverNewerAvailable(t *testing.T) {
+	got := CheckClaudeFormat(context.Background(), Options{Remote: m1Remote()}, m1Input(plugin("new@m1", "1.2.0", shaA)))
+	st := statusByRef(t, got)["plugin:new@m1"]
+	want := domain.UpdateStatus{
+		Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "new@m1",
+		Current: "1.2.0", Latest: "1.3.0", State: domain.StateAvailable,
+	}
+	if st != want {
+		t.Fatalf("status = %+v, want %+v", st, want)
+	}
+}
+
+func TestCheckClaudeFormat_EqualUpToDate(t *testing.T) {
+	got := CheckClaudeFormat(context.Background(), Options{Remote: m1Remote()}, m1Input(plugin("same@m1", "1.3.0", "")))
+	st := statusByRef(t, got)["plugin:same@m1"]
+	if st.State != domain.StateUpToDate || st.Current != "1.3.0" || st.Latest != "v1.3.0" || st.Error != "" {
+		t.Fatalf("status = %+v, want up to date", st)
+	}
+}
+
+func TestCheckClaudeFormat_UnknownVersionComparesCommit(t *testing.T) {
+	rem := m1Remote()
+	in := m1Input(
+		plugin("urlsrc@m1", "unknown", shaA), // url source moved on: available
+		plugin("ghsrc@m1", "", shaC),         // github source at the same commit
+		plugin("pinned@m1", "0.0.0", shaA),   // pinned sha (abbreviated) wins, no ls-remote
+		plugin("rel@m1", "unknown", shaA),    // relative source: nothing to compare
+		plugin("nosha@m1", "unknown", ""),    // no commit recorded
+	)
+	in.Plugins[4].Name = "lsfail" // git source, but no CommitSHA: no ls-remote
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	check := func(ref, cur, latest string, state domain.UpdateState) {
+		t.Helper()
+		st := got["plugin:"+ref]
+		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != "" {
+			t.Errorf("%s = %+v, want current %q latest %q state %s", ref, st, cur, latest, state)
+		}
+	}
+	check("urlsrc@m1", shaA, shaB, domain.StateAvailable)
+	check("ghsrc@m1", shaC, shaC, domain.StateUpToDate)
+	check("pinned@m1", shaA, "aaaaaaa", domain.StateUpToDate)
+	check("rel@m1", "unknown", "", domain.StateUnknown)
+	check("nosha@m1", "unknown", "", domain.StateUnknown)
+
+	calls := rem.callLog()
+	slices.Sort(calls)
+	want := []string{
+		"fetch " + m1URL + "##" + manifestRel,
+		"ls https://example.com/urlsrc.git#",
+		"ls https://github.com/o/ghsrc.git#v1",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("remote calls = %v, want %v", calls, want)
+	}
+}
+
+func TestCheckClaudeFormat_RemoteErrorIsUnknown(t *testing.T) {
+	rem := m1Remote()
+	rem.errs["fetch https://git.example.com/m2.git#stable#"+manifestRel] = errors.New("authentication failed")
+	in := m1Input(
+		plugin("new@m1", "1.2.0", ""),
+		plugin("x@m2", "1.0.0", ""),
+		plugin("lsfail@m1", "unknown", shaA),
+		plugin("gone@m1", "1.0.0", ""),
+		plugin("y@nomkt", "1.0.0", ""),
+	)
+	in.Marketplaces = append(in.Marketplaces, domain.Marketplace{
+		Name: "m2", Source: domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/m2.git", Ref: "stable"},
+	})
+	in.LocalManifest = localSHAs(map[string]string{"m1": shaA, "m2": shaC})
+	items := CheckClaudeFormat(context.Background(), Options{Remote: rem}, in)
+	if len(items) != 7 {
+		t.Fatalf("got %d items, want 2 marketplaces + 5 plugins: %+v", len(items), items)
+	}
+	got := statusByRef(t, items)
+
+	unknownWith := func(key, msg string) {
+		t.Helper()
+		st := got[key]
+		if st.State != domain.StateUnknown || !strings.Contains(st.Error, msg) {
+			t.Errorf("%s = %+v, want unknown with error containing %q", key, st, msg)
+		}
+	}
+	unknownWith("marketplace:m2", "authentication failed")
+	if m2 := got["marketplace:m2"]; m2.Current != shaC {
+		t.Errorf("m2 current = %q, want the local sha kept", m2.Current)
+	}
+	unknownWith("plugin:x@m2", `marketplace "m2": fetch marketplace manifest: authentication failed`)
+	unknownWith("plugin:lsfail@m1", "repository not found")
+	unknownWith("plugin:gone@m1", `not listed in marketplace "m1"`)
+	unknownWith("plugin:y@nomkt", `marketplace "nomkt" is not registered`)
+	if st := got["plugin:new@m1"]; st.State != domain.StateAvailable {
+		t.Errorf("new@m1 = %+v, want available despite the other failures", st)
+	}
+	if st := got["marketplace:m1"]; st.State != domain.StateAvailable || st.Current != shaA || st.Latest != shaB {
+		t.Errorf("m1 = %+v, want available %s -> %s", st, shaA, shaB)
+	}
+}
+
+func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
+	const m3 = `{"name":"m3","plugins":[{"name":"@scope/z","version":"2.0.0","source":"./z"}]}`
+	dir := t.TempDir()
+	m4Path := filepath.Join(dir, manifestRel)
+	writeFile(t, m4Path, `{"name":"m4","plugins":[]}`)
+	m3Hash, m4Hash := sha256Hex([]byte(m3)), sha256Hex([]byte(`{"name":"m4","plugins":[]}`))
+
+	rem := &fakeRemote{
+		files: map[string]fakeFile{
+			m1URL + "##" + manifestRel:                                  {data: []byte(m1Manifest), sha: shaB},
+			"git@example.com:o/m5.git#main#" + manifestRel:              {data: []byte(`{"name":"m5"}`), sha: shaC},
+			"https://github.com/owner/m6.git#v2#" + manifestRel:         {data: []byte(`{"name":"m6"}`), sha: shaB},
+			"https://github.com/owner/m7.git##" + manifestRel:           {data: []byte(`{"name":"m7"}`), sha: shaA},
+			"https://github.com/owner/badjson.git##" + manifestRel:      {data: []byte(`{"name":`), sha: shaA},
+			"https://github.com/owner/localerr.git##" + manifestRel:     {data: []byte(`{"name":"le"}`), sha: shaA},
+			"https://github.com/owner/filehash.git##" + manifestRel:     {data: []byte(`{"name":"fh"}`), sha: shaA},
+			"https://github.com/owner/filehash-old.git##" + manifestRel: {data: []byte(`{"name":"fh2"}`), sha: shaA},
+		},
+		http: map[string][]byte{"https://example.com/m3.json": []byte(m3)},
+	}
+	src := func(typ domain.SourceType, v, ref string) domain.MarketplaceSource {
+		return domain.MarketplaceSource{Type: typ, Value: v, Ref: ref}
+	}
+	in := ClaudeFormatInput{
+		Tool: domain.OMP,
+		Marketplaces: []domain.Marketplace{
+			{Name: "m1", Source: src(domain.SourceGitHub, "owner/m1", "")},
+			{Name: "m3", Source: src(domain.SourceURL, "https://example.com/m3.json", "")},
+			{Name: "m4", Source: src(domain.SourceLocal, dir, "")},
+			{Name: "m4file", Source: src(domain.SourceLocal, m4Path, "")},
+			{Name: "m5", Source: src(domain.SourceGit, "git@example.com:o/m5.git", "main")},
+			{Name: "m6", Source: src(domain.SourceGitHub, "owner/m6", "v2")},
+			{Name: "m7", Source: src(domain.SourceGitHub, "owner/m7", "")},
+			{Name: "badjson", Source: src(domain.SourceGitHub, "owner/badjson", "")},
+			{Name: "localerr", Source: src(domain.SourceGitHub, "owner/localerr", "")},
+			{Name: "nosrc"},
+			{Name: "relative", Source: src(domain.SourceLocal, "relative/dir", "")},
+			{Name: "filehash", Source: src(domain.SourceGitHub, "owner/filehash", "")},
+			{Name: "filehash-old", Source: src(domain.SourceGitHub, "owner/filehash-old", "")},
+		},
+		Plugins: []domain.Plugin{{ID: "@scope/z@m3", Version: "2.0.0"}},
+		LocalManifest: func(mkt string) (MarketplaceManifest, string, error) {
+			switch mkt {
+			case "m1":
+				return MarketplaceManifest{}, shaA, nil
+			case "m3":
+				return MarketplaceManifest{}, m3Hash, nil
+			case "m4", "m4file":
+				return MarketplaceManifest{}, m4Hash, nil
+			case "m5":
+				return MarketplaceManifest{}, shaC[:12], nil
+			case "m6":
+				return MarketplaceManifest{}, shaA, nil
+			case "localerr":
+				return MarketplaceManifest{}, "", errors.New("rev-parse failed")
+			case "filehash": // OMP-style local hash of the catalog file
+				return MarketplaceManifest{}, sha256Hex([]byte(`{"name":"fh"}`)), nil
+			case "filehash-old":
+				return MarketplaceManifest{}, sha256Hex([]byte(`{"name":"older"}`)), nil
+			}
+			return MarketplaceManifest{}, "", nil
+		},
+	}
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	check := func(name, cur, latest string, state domain.UpdateState, errPart string) {
+		t.Helper()
+		st := got["marketplace:"+name]
+		if st.Tool != domain.OMP || st.Current != cur || st.Latest != latest || st.State != state ||
+			(errPart == "") != (st.Error == "") || !strings.Contains(st.Error, errPart) {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error ~%q", name, st, cur, latest, state, errPart)
+		}
+	}
+	check("m1", shaA, shaB, domain.StateAvailable, "")
+	check("m3", m3Hash, m3Hash, domain.StateUpToDate, "")
+	check("m4", m4Hash, m4Hash, domain.StateUpToDate, "")
+	check("m4file", m4Hash, m4Hash, domain.StateUpToDate, "")
+	check("m5", shaC[:12], shaC, domain.StateUpToDate, "")
+	check("m6", shaA, shaB, domain.StateAvailable, "")
+	check("m7", "", shaA, domain.StateUnknown, "")
+	check("badjson", "", "", domain.StateUnknown, "parse marketplace manifest")
+	check("localerr", "", shaA, domain.StateUnknown, "rev-parse failed")
+	check("nosrc", "", "", domain.StateUnknown, "unsupported marketplace source")
+	check("relative", "", "", domain.StateUnknown, "is not absolute")
+	check("filehash", sha256Hex([]byte(`{"name":"fh"}`)), sha256Hex([]byte(`{"name":"fh"}`)), domain.StateUpToDate, "")
+	check("filehash-old", sha256Hex([]byte(`{"name":"older"}`)), sha256Hex([]byte(`{"name":"fh2"}`)), domain.StateAvailable, "")
+
+	if st := got["plugin:@scope/z@m3"]; st.State != domain.StateUpToDate || st.Latest != "2.0.0" {
+		t.Errorf("@scope/z@m3 = %+v, want up to date from the HTTP manifest", st)
+	}
+}
+
+func TestCheckClaudeFormat_NoRemote(t *testing.T) {
+	got := CheckClaudeFormat(context.Background(), Options{}, m1Input(plugin("new@m1", "1.2.0", "")))
+	for _, st := range got {
+		if st.State != domain.StateUnknown || st.Error == "" {
+			t.Fatalf("status = %+v, want unknown with an error", st)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestCheckClaudeFormat_Order(t *testing.T) {
+	in := m1Input(plugin("same@m1", "1.3.0", ""), plugin("new@m1", "1.2.0", ""))
+	got := CheckClaudeFormat(context.Background(), Options{Remote: m1Remote()}, in)
+	var refs []string
+	for _, st := range got {
+		refs = append(refs, string(st.Kind)+":"+st.Ref)
+	}
+	want := []string{"marketplace:m1", "plugin:same@m1", "plugin:new@m1"}
+	if !slices.Equal(refs, want) {
+		t.Fatalf("order = %v, want %v", refs, want)
 	}
 }

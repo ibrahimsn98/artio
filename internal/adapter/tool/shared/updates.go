@@ -1,8 +1,16 @@
 package shared
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sync/errgroup"
@@ -116,4 +124,243 @@ func CheckSharedSkills(ctx context.Context, o Options, skills []domain.Skill, to
 		out[i].State = commitState(out[i].Current, res.sha)
 	}
 	return out
+}
+
+// claudeManifestPath is where a Claude-format marketplace keeps its catalog.
+const claudeManifestPath = ".claude-plugin/marketplace.json"
+
+// ClaudeFormatInput is what CheckClaudeFormat checks.
+type ClaudeFormatInput struct {
+	Tool         domain.ToolID
+	Marketplaces []domain.Marketplace
+	Plugins      []domain.Plugin
+	// LocalManifest returns a marketplace's local copy and its identity: the
+	// commit sha of a clone, or the sha256 (hex) of the catalog file. Only
+	// the identity is used. It is called once per marketplace, concurrently.
+	// nil means no local identity is known.
+	LocalManifest func(mkt string) (MarketplaceManifest, string, error)
+}
+
+// remoteManifest is the upstream state of one marketplace.
+type remoteManifest struct {
+	manifest MarketplaceManifest
+	sha      string // commit sha, or the content hash for url and local sources
+	hash     string // sha256 (hex) of the manifest bytes
+	err      error
+}
+
+// CheckClaudeFormat checks Claude-format marketplaces and plugins (Claude
+// Code, OMP) against their upstream manifests, fetched once per marketplace
+// with bounded parallelism: github and git sources through
+// Remote.FetchFile, url sources through Remote.HTTPGet, local ones from
+// disk.
+//
+// A marketplace is available when its local identity differs from the
+// upstream one: the commit sha, or the manifest hash when the local identity
+// is a file hash. A plugin compares its Version with the upstream manifest's
+// (compareVersions). When that is StateUnknown and the plugin has a
+// CommitSHA, a git source in the manifest (github, git, git-subdir or url)
+// is compared by commit: its pinned "sha", else LsRemote of its ref.
+// Anything that cannot be decided is StateUnknown, with Error when a source
+// failed; the check itself never fails. Items keep the input order,
+// marketplaces first.
+func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []domain.UpdateStatus {
+	n := len(in.Marketplaces)
+	remotes := make([]remoteManifest, n)
+	locals := make([]string, n)
+	localErrs := make([]error, n)
+	var g errgroup.Group
+	g.SetLimit(updateParallelism)
+	for i, m := range in.Marketplaces {
+		g.Go(func() error {
+			remotes[i] = fetchClaudeManifest(ctx, o, m.Source)
+			if in.LocalManifest != nil {
+				_, locals[i], localErrs[i] = in.LocalManifest(m.Name)
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+
+	out := make([]domain.UpdateStatus, 0, n+len(in.Plugins))
+	byName := make(map[string]int, n)
+	for i, m := range in.Marketplaces {
+		if _, dup := byName[m.Name]; !dup {
+			byName[m.Name] = i
+		}
+		out = append(out, marketplaceStatus(in.Tool, m.Name, locals[i], localErrs[i], remotes[i]))
+	}
+
+	var pending []int // indexes into out awaiting LsRemote
+	var refs []gitRef
+	for _, p := range in.Plugins {
+		st, ref := pluginStatus(in.Tool, p, byName, remotes)
+		if ref != nil {
+			if o.Remote == nil {
+				st.Error = errNoRemote.Error()
+			} else {
+				pending = append(pending, len(out))
+				refs = append(refs, *ref)
+			}
+		}
+		out = append(out, st)
+	}
+	if len(refs) > 0 {
+		heads := lsRemoteAll(ctx, o.Remote, refs)
+		for j, i := range pending {
+			res := heads[refs[j]]
+			if res.err != nil {
+				out[i].Error = res.err.Error()
+				continue
+			}
+			out[i].Latest = res.sha
+			out[i].State = commitState(out[i].Current, res.sha)
+		}
+	}
+	return out
+}
+
+// fetchClaudeManifest reads a marketplace's upstream manifest.
+func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceSource) remoteManifest {
+	var (
+		data []byte
+		sha  string
+		err  error
+	)
+	switch src.Type {
+	case domain.SourceGitHub, domain.SourceGit:
+		if o.Remote == nil {
+			return remoteManifest{err: errNoRemote}
+		}
+		data, sha, err = o.Remote.FetchFile(ctx, gitURL(src), src.Ref, claudeManifestPath)
+	case domain.SourceURL:
+		if o.Remote == nil {
+			return remoteManifest{err: errNoRemote}
+		}
+		data, err = o.Remote.HTTPGet(ctx, src.Value)
+	case domain.SourceLocal:
+		if !filepath.IsAbs(src.Value) {
+			return remoteManifest{err: fmt.Errorf("local marketplace path %q is not absolute", src.Value)}
+		}
+		data, err = readLocalManifest(src.Value)
+	default:
+		return remoteManifest{err: fmt.Errorf("unsupported marketplace source %q", src.Type)}
+	}
+	if err != nil {
+		return remoteManifest{err: fmt.Errorf("fetch marketplace manifest: %w", err)}
+	}
+	m, err := ParseMarketplaceManifest(data)
+	if err != nil {
+		return remoteManifest{err: err}
+	}
+	hash := sha256Hex(data)
+	if sha == "" {
+		sha = hash
+	}
+	return remoteManifest{manifest: m, sha: sha, hash: hash}
+}
+
+// readLocalManifest reads a local marketplace: a directory holding
+// .claude-plugin/marketplace.json, or the manifest file itself.
+func readLocalManifest(p string) ([]byte, error) {
+	if st, err := os.Stat(p); err == nil && st.IsDir() {
+		p = filepath.Join(p, claudeManifestPath)
+	}
+	return os.ReadFile(p) //nolint:gosec // G304: the marketplace's own configured path
+}
+
+func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r remoteManifest) domain.UpdateStatus {
+	st := domain.UpdateStatus{
+		Tool: tool, Kind: domain.KindMarketplace, Ref: name, Current: local, State: domain.StateUnknown,
+	}
+	switch {
+	case r.err != nil:
+		st.Error = r.err.Error()
+		return st
+	case localErr != nil:
+		st.Latest, st.Error = r.sha, localErr.Error()
+		return st
+	}
+	st.Latest = r.sha
+	// A local file hash (OMP) is compared with the manifest hash, not with
+	// the commit sha of a git source.
+	if sameCommit(local, r.hash) || (len(local) == len(r.hash) && len(r.sha) != len(r.hash)) {
+		st.Latest = r.hash
+	}
+	st.State = commitState(local, st.Latest)
+	return st
+}
+
+// pluginStatus decides a plugin's state from its marketplace's upstream
+// manifest. A non-nil ref means the state hangs on LsRemote of that ref,
+// with Current already set to the plugin's commit.
+func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *gitRef) {
+	st := domain.UpdateStatus{Tool: tool, Kind: domain.KindPlugin, Ref: p.ID, Current: p.Version, State: domain.StateUnknown}
+	name, mkt := p.Name, p.Marketplace
+	if name == "" || mkt == "" {
+		idName, idMkt := SplitPluginID(p.ID)
+		name, mkt = cmp.Or(name, idName), cmp.Or(mkt, idMkt)
+	}
+	i, ok := byName[mkt]
+	if !ok {
+		st.Error = fmt.Sprintf("marketplace %q is not registered", mkt)
+		return st, nil
+	}
+	r := remotes[i]
+	if r.err != nil {
+		st.Error = fmt.Sprintf("marketplace %q: %v", mkt, r.err)
+		return st, nil
+	}
+	idx := slices.IndexFunc(r.manifest.Plugins, func(e ManifestPlugin) bool { return e.Name == name })
+	if idx < 0 {
+		st.Error = fmt.Sprintf("not listed in marketplace %q", mkt)
+		return st, nil
+	}
+	entry := r.manifest.Plugins[idx]
+	st.Latest = entry.Version
+	st.State = compareVersions(p.Version, entry.Version)
+	if st.State != domain.StateUnknown || p.CommitSHA == "" {
+		return st, nil
+	}
+	src, ok := pluginGitSource(entry.Source)
+	if !ok {
+		return st, nil
+	}
+	st.Current, st.Latest = p.CommitSHA, ""
+	if src.SHA != "" {
+		st.Latest = src.SHA
+		st.State = commitState(st.Current, st.Latest)
+		return st, nil
+	}
+	return st, &gitRef{url: src.URL, ref: src.Ref}
+}
+
+// pluginGitSource returns a plugin entry's source when it is a git
+// repository, with URL resolved for github sources.
+func pluginGitSource(raw json.RawMessage) (claudeSourceObject, bool) {
+	src, ok := parseClaudeSource(raw)
+	if !ok {
+		return claudeSourceObject{}, false
+	}
+	switch src.Source {
+	case "github":
+		src.URL = gitURL(domain.MarketplaceSource{Type: domain.SourceGitHub, Value: src.Repo})
+	case "git", "git-subdir", "url":
+	default:
+		return claudeSourceObject{}, false
+	}
+	return src, src.URL != ""
+}
+
+// gitURL returns the clone URL of a github or git source.
+func gitURL(src domain.MarketplaceSource) string {
+	if src.Type == domain.SourceGitHub {
+		return "https://github.com/" + src.Value + ".git"
+	}
+	return src.Value
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }

@@ -122,6 +122,7 @@ type claudeSourceObject struct {
 	URL    string `json:"url"`
 	Path   string `json:"path"`
 	Ref    string `json:"ref"`
+	SHA    string `json:"sha"` // a pinned commit (plugin sources)
 }
 
 func parseClaudeSource(raw json.RawMessage) (claudeSourceObject, bool) {
