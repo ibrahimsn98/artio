@@ -3,6 +3,7 @@ package shared
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -62,10 +63,25 @@ func TestMCPFromClaudeJSON(t *testing.T) {
 		},
 		{
 			name: "unknown keys and mistyped known keys go to Extra",
-			raw:  `{"type":"stdio","command":"x","alwaysLoad":true,"timeout":30,"args":"not-a-list","env":{"N":1}}`,
+			raw:  `{"type":"stdio","command":"x","alwaysLoad":true,"timeout":30,"args":"not-a-list"}`,
 			want: domain.MCPServer{
 				Name: "s", Transport: domain.TransportStdio, Command: "x", Scope: domain.ScopeUser,
-				Extra: map[string]any{"alwaysLoad": true, "timeout": float64(30), "args": "not-a-list", "env": map[string]any{"N": float64(1)}},
+				Extra: map[string]any{"alwaysLoad": true, "timeout": float64(30), "args": "not-a-list"},
+			},
+		},
+		{
+			name: "non-string env and header values are stringified, never parked in Extra",
+			raw: `{"command":"x",
+				"env":{"API_KEY":"sk-env","PORT":8080,"RATIO":0.5,"DEBUG":true,"UNSET":null,
+					"NESTED":{"token":"sk-nested"},"LIST":["sk-list",1]},
+				"headers":{"Authorization":"Bearer sk-header","X-Retry":3}}`,
+			want: domain.MCPServer{
+				Name: "s", Transport: domain.TransportStdio, Command: "x", Scope: domain.ScopeUser,
+				Env: map[string]string{
+					"API_KEY": "sk-env", "PORT": "8080", "RATIO": "0.5", "DEBUG": "true", "UNSET": "",
+					"NESTED": `{"token":"sk-nested"}`, "LIST": `["sk-list",1]`,
+				},
+				Headers: map[string]string{"Authorization": "Bearer sk-header", "X-Retry": "3"},
 			},
 		},
 	}
@@ -76,6 +92,45 @@ func TestMCPFromClaudeJSON(t *testing.T) {
 				t.Fatalf("got  %#v\nwant %#v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestMCPFromClaudeJSON_NonStringEnvStaysMaskable pins Review Focus #6: a
+// non-string value in env or headers never leaves another value of the same
+// map (or itself) outside what domain masking covers.
+func TestMCPFromClaudeJSON_NonStringEnvStaysMaskable(t *testing.T) {
+	raw := decode(t, `{"command":"x",
+		"env":{"API_KEY":"sk-env","PORT":8080,"DEBUG":false,"NESTED":{"token":"sk-nested"},"LIST":["sk-list"]},
+		"headers":{"Authorization":"Bearer sk-header","X-Retry":3,"X-Obj":{"k":"sk-hobj"}}}`)
+	s := MCPFromClaudeJSON("s", raw)
+	if _, ok := s.Extra["env"]; ok {
+		t.Fatalf("env parked in Extra: %#v", s.Extra)
+	}
+	if _, ok := s.Extra["headers"]; ok {
+		t.Fatalf("headers parked in Extra: %#v", s.Extra)
+	}
+	masked, err := json.Marshal(s.Masked())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(masked), "sk-") {
+		t.Fatalf("secret survives masking: %s", masked)
+	}
+	// Written back, the scalars are strings: the tools read env as strings.
+	out := viaJSON(t, MCPToClaudeJSON(s))
+	env, _ := out["env"].(map[string]any)
+	if env["PORT"] != "8080" || env["DEBUG"] != "false" || env["API_KEY"] != "sk-env" {
+		t.Fatalf("env written back as %#v", env)
+	}
+}
+
+func TestMCPFromClaudeJSON_InMemoryNumbers(t *testing.T) {
+	// Callers may decode with UseNumber or build maps in memory.
+	raw := map[string]any{"command": "x", "env": map[string]any{"N": json.Number("42"), "I": 7, "F": 1e21}}
+	got := MCPFromClaudeJSON("s", raw).Env
+	want := map[string]string{"N": "42", "I": "7", "F": "1000000000000000000000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Env = %#v, want %#v", got, want)
 	}
 }
 

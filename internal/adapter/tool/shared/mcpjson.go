@@ -1,7 +1,10 @@
 package shared
 
 import (
+	"encoding/json"
+	"fmt"
 	"maps"
+	"strconv"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
@@ -10,8 +13,10 @@ import (
 // object (Claude Code's ~/.claude.json, OMP's mcp.json). A missing "type"
 // means stdio when there is a command and http when there is only a url.
 // Unknown keys, and known keys whose value has an unexpected JSON type, are
-// kept in Extra so that MCPToClaudeJSON writes them back unchanged. Claude
-// has no enabled flag, so Enabled stays nil.
+// kept in Extra so that MCPToClaudeJSON writes them back unchanged. The
+// members of an "env" or "headers" object always land in the typed maps,
+// stringified when needed (see stringMap), so that domain masking covers
+// every value. Claude has no enabled flag, so Enabled stays nil.
 func MCPFromClaudeJSON(name string, raw map[string]any) domain.MCPServer {
 	s := domain.MCPServer{Name: name, Scope: domain.ScopeUser}
 	extra := map[string]any{}
@@ -101,8 +106,13 @@ func stringList(v any) ([]string, bool) {
 	return nil, false
 }
 
-// stringMap accepts a JSON object of strings (map[string]any after
-// decoding, or map[string]string); ok is false for anything else.
+// stringMap converts an "env" or "headers" JSON object (map[string]any
+// after decoding, or map[string]string); ok is false only when v is not an
+// object. Every member is kept in the result, never split off into Extra:
+// MCPServer.Masked covers the typed maps only, so a value parked in Extra
+// would be shown unmasked. Non-string members are stringified (see
+// envValue) and are written back by MCPToClaudeJSON as JSON strings, which
+// is how the tools read env values and headers anyway.
 func stringMap(v any) (map[string]string, bool) {
 	switch m := v.(type) {
 	case map[string]string:
@@ -110,13 +120,33 @@ func stringMap(v any) (map[string]string, bool) {
 	case map[string]any:
 		out := make(map[string]string, len(m))
 		for k, e := range m {
-			s, ok := e.(string)
-			if !ok {
-				return nil, false
-			}
-			out[k] = s
+			out[k] = envValue(e)
 		}
 		return out, true
 	}
 	return nil, false
+}
+
+// envValue renders a decoded JSON value as an env or header string: strings
+// as is, numbers and booleans in their JSON spelling, null as "", and
+// arrays or objects (never valid values) as their compact JSON text, so any
+// secret inside them is still masked with the member.
+func envValue(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case nil:
+		return ""
+	case bool:
+		return strconv.FormatBool(x)
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case json.Number:
+		return x.String()
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
 }
