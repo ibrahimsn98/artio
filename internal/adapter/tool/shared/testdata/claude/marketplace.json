@@ -1,0 +1,28 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "m1",
+  "description": "Test marketplace",
+  "owner": {"name": "Test"},
+  "plugins": [
+    {
+      "name": "local-plugin",
+      "description": "Lives in the marketplace repo.",
+      "version": "1.2.0",
+      "category": "development",
+      "source": "./plugins/local-plugin",
+      "strict": false
+    },
+    {
+      "name": "gh-plugin",
+      "description": "Lives on GitHub.",
+      "version": "2.0.0",
+      "source": {"source": "github", "repo": "owner/gh-plugin", "ref": "main"}
+    },
+    {
+      "name": "url-plugin",
+      "description": "No version; pinned by sha.",
+      "version": null,
+      "source": {"source": "url", "url": "https://example.com/url-plugin.git", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    }
+  ]
+}
