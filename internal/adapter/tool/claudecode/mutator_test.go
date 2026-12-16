@@ -126,6 +126,9 @@ func TestClaude_MutationArgv(t *testing.T) {
 				if c.Path != a.o.Binary || !slices.Equal(c.Args, w.args) {
 					t.Errorf("call %d = %s %q, want %s %q", i, c.Path, c.Args, a.o.Binary, w.args)
 				}
+				if len(c.Env) != 0 {
+					t.Errorf("call %d env = %q, want none without a config dir override", i, c.Env)
+				}
 				switch {
 				case w.stdin == "" && c.Stdin != "":
 					t.Errorf("call %d stdin = %q, want empty", i, c.Stdin)
@@ -140,6 +143,51 @@ func TestClaude_MutationArgv(t *testing.T) {
 				t.Errorf("Commands = %q, want one per call", res.Commands)
 			}
 		})
+	}
+}
+
+func TestClaude_MutationUnderOverrideCarriesConfigDir(t *testing.T) {
+	home := copyHome(t)
+	profile := filepath.Join(t.TempDir(), "profile")
+	writeFile(t, filepath.Join(profile, ".claude.json"),
+		`{"mcpServers": {"alt": {"command": "alt-server", "env": {"ALT_KEY": "alt-secret"}}}}`)
+	run := &execxtest.Fake{}
+	o := testOptions(t, home, run)
+	o.ConfigDir = profile
+	a := New(o)
+	ctx := context.Background()
+
+	// MCP servers are read from the overridden profile, not ~/.claude.json.
+	servers, err := a.MCP().List(ctx)
+	if err != nil || !reflect.DeepEqual(mcpNames(servers), []string{"alt"}) {
+		t.Fatalf("servers = %v, %v, want the profile's", mcpNames(servers), err)
+	}
+	if _, err := a.Plugins().SetEnabled(ctx, "p1@m1", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.MCP().Add(ctx, domain.MCPServer{
+		Name: "gh", Transport: domain.TransportStdio, Command: "gh-mcp", Env: map[string]string{"TOKEN": "s3cret"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.MCP().Update(ctx, domain.MCPServer{
+		Name: "alt", Transport: domain.TransportStdio, Command: "alt-server", Env: map[string]string{"ALT_KEY": "alt-rotated"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := run.CallLog()
+	if len(calls) != 4 {
+		t.Fatalf("calls = %+v, want disable, add, remove, add", calls)
+	}
+	wantEnv := []string{"CLAUDE_CONFIG_DIR=" + profile}
+	for i, c := range calls {
+		if !slices.Equal(c.Env, wantEnv) {
+			t.Errorf("call %d (%q) env = %q, want %q", i, c.Args, c.Env, wantEnv)
+		}
+		for _, secret := range []string{"s3cret", "alt-secret", "alt-rotated"} {
+			assertNoSecret(t, secret, "env", c.Env...)
+		}
 	}
 }
 

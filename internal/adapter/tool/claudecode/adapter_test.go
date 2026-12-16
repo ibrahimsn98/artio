@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
@@ -231,21 +232,27 @@ func TestClaude_Paths(t *testing.T) {
 			return ""
 		}
 	}
+	// With an override, the CLI must be told the same directory, or it
+	// would change the profile in CLAUDE_CONFIG_DIR or ~/.claude instead.
 	tests := []struct {
 		name              string
 		configDir, envDir string
 		wantDir, wantJSON string
+		wantEnv           []string
 	}{
-		{"default", "", "", "/home/u/.claude", "/home/u/.claude.json"},
-		{"env", "", "/cfg/claude", "/cfg/claude", "/cfg/claude/.claude.json"},
-		{"override", "/opt/claude", "", "/opt/claude", "/home/u/.claude.json"},
-		{"override wins over env", "/opt/claude", "/cfg/claude", "/opt/claude", "/opt/claude/.claude.json"},
+		{"default", "", "", "/home/u/.claude", "/home/u/.claude.json", nil},
+		{"env", "", "/cfg/claude", "/cfg/claude", "/cfg/claude/.claude.json", nil},
+		{"override", "/opt/claude", "", "/opt/claude", "/opt/claude/.claude.json", []string{"CLAUDE_CONFIG_DIR=/opt/claude"}},
+		{"override wins over env", "/opt/claude", "/cfg/claude", "/opt/claude", "/opt/claude/.claude.json", []string{"CLAUDE_CONFIG_DIR=/opt/claude"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := New(shared.Options{Home: home, ConfigDir: tt.configDir, Getenv: env(tt.envDir)})
 			if a.configDir != tt.wantDir || a.claudeJSON != tt.wantJSON {
 				t.Fatalf("configDir = %q, claudeJSON = %q, want %q, %q", a.configDir, a.claudeJSON, tt.wantDir, tt.wantJSON)
+			}
+			if !slices.Equal(a.o.Env, tt.wantEnv) {
+				t.Fatalf("CLI env = %q, want %q", a.o.Env, tt.wantEnv)
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
@@ -28,7 +29,10 @@ type Adapter struct {
 
 // New builds the adapter. The config directory is o.ConfigDir, else
 // $CLAUDE_CONFIG_DIR, else <Home>/.claude. .claude.json lives in the config
-// directory when $CLAUDE_CONFIG_DIR is set, and in Home otherwise.
+// directory when either is set, and in Home otherwise. With an o.ConfigDir
+// override, every claude CLI run gets CLAUDE_CONFIG_DIR=<that dir>, so the
+// CLI changes the profile artio reads; without one, the CLI inherits the
+// environment unchanged.
 func New(o shared.Options) *Adapter {
 	env := ""
 	if o.Getenv != nil {
@@ -42,8 +46,11 @@ func New(o shared.Options) *Adapter {
 		a.configDir = filepath.Join(o.Home, ".claude")
 	}
 	a.claudeJSON = filepath.Join(o.Home, ".claude.json")
-	if env != "" {
+	if o.ConfigDir != "" || env != "" {
 		a.claudeJSON = filepath.Join(a.configDir, ".claude.json")
+	}
+	if o.ConfigDir != "" {
+		a.o.Env = append(slices.Clone(o.Env), configDirEnv+"="+a.configDir)
 	}
 	return a
 }
