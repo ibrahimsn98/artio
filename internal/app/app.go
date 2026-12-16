@@ -10,13 +10,15 @@ import (
 
 // App bundles the application services the CLI and HTTP API call.
 type App struct {
-	Tools *ToolService
+	Tools        *ToolService
+	Marketplaces *MarketplaceService
 }
 
 // New wires the services together.
 func New(reg *Registry, _ port.SettingsStore, _ port.UpdateCache, _ port.Clock) *App {
 	return &App{
-		Tools: &ToolService{reg: reg},
+		Tools:        &ToolService{reg: reg},
+		Marketplaces: &MarketplaceService{reg: reg},
 	}
 }
 
