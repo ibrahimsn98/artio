@@ -11,13 +11,14 @@ import (
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
 
-// RunCLI runs bin with args under the Options timeout, feeding it stdin
-// (an empty reader when stdin is ""). The result records the command (never
-// stdin, which is where secrets go) and the last 4 KiB of its combined
-// output, also when the command fails. An empty or vanished bin gives
-// domain.ErrBinaryNotFound and a non-zero exit a *domain.CommandError.
+// RunCLI runs bin with args under the Options timeout and with Options.Env
+// added to the environment, feeding it stdin (an empty reader when stdin is
+// ""). The result records the command (never stdin, which is where secrets
+// go) and the last 4 KiB of its combined output, also when the command
+// fails. An empty or vanished bin gives domain.ErrBinaryNotFound and a
+// non-zero exit a *domain.CommandError.
 func RunCLI(ctx context.Context, o Options, bin string, args []string, stdin string) (domain.OpResult, error) {
-	return run(ctx, o, execx.Cmd{Path: bin, Args: args, Stdin: stdin})
+	return run(ctx, o, execx.Cmd{Path: bin, Args: args, Stdin: stdin, Env: o.Env})
 }
 
 // run is RunCLI for a prepared command; it fills in the timeout.

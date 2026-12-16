@@ -41,6 +41,10 @@ type Options struct {
 	Timeout time.Duration
 	// LookPath finds executables on PATH; nil means exec.LookPath.
 	LookPath func(string) (string, error)
+	// Env holds extra KEY=VALUE pairs for the tool CLI that RunCLI runs,
+	// added to the inherited environment (e.g. CLAUDE_CONFIG_DIR). Never
+	// put secrets here.
+	Env []string
 }
 
 func (o Options) runner() execx.Runner {

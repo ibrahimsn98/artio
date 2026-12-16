@@ -57,6 +57,25 @@ func TestRunCLI_DefaultTimeout(t *testing.T) {
 	}
 }
 
+func TestRunCLI_ForwardsEnv(t *testing.T) {
+	rec := &recorder{}
+	o := Options{Runner: rec, Env: []string{"CLAUDE_CONFIG_DIR=/opt/claude"}}
+	if _, err := RunCLI(context.Background(), o, "/bin/claude", []string{"plugin", "list"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.calls()[0].Env; !slices.Equal(got, []string{"CLAUDE_CONFIG_DIR=/opt/claude"}) {
+		t.Fatalf("Env = %q, want the Options env", got)
+	}
+
+	rec = &recorder{}
+	if _, err := RunCLI(context.Background(), Options{Runner: rec}, "/bin/claude", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.calls()[0].Env; len(got) != 0 {
+		t.Fatalf("Env = %q, want none (the inherited environment only)", got)
+	}
+}
+
 func TestRunCLI_TailsOutput(t *testing.T) {
 	long := strings.Repeat("a", domain.MaxOutputBytes) + "END"
 	fake := &execxtest.Fake{Responses: []execxtest.FakeResponse{{Result: execx.Result{Stdout: long}}}}
