@@ -12,13 +12,15 @@ import (
 type App struct {
 	Tools        *ToolService
 	Marketplaces *MarketplaceService
+	Plugins      *PluginService
 }
 
 // New wires the services together.
-func New(reg *Registry, _ port.SettingsStore, _ port.UpdateCache, _ port.Clock) *App {
+func New(reg *Registry, _ port.SettingsStore, cache port.UpdateCache, _ port.Clock) *App {
 	return &App{
 		Tools:        &ToolService{reg: reg},
 		Marketplaces: &MarketplaceService{reg: reg},
+		Plugins:      &PluginService{reg: reg, cache: cache},
 	}
 }
 
@@ -49,4 +51,20 @@ func withRestartHint(res domain.OpResult, err error) (domain.OpResult, error) {
 	}
 	res.RestartHint = true
 	return res, nil
+}
+
+// availableRefs returns the Refs of kind items for tool id that the cached
+// update report marks as StateAvailable.
+func availableRefs(ctx context.Context, cache port.UpdateCache, id domain.ToolID, kind domain.ResourceKind) ([]string, error) {
+	report, err := cache.Load(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load update report: %w", err)
+	}
+	var refs []string
+	for _, it := range report.Items {
+		if it.Tool == id && it.Kind == kind && it.State == domain.StateAvailable {
+			refs = append(refs, it.Ref)
+		}
+	}
+	return refs, nil
 }
