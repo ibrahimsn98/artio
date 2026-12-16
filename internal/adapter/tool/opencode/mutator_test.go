@@ -3,6 +3,7 @@ package opencode
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -283,6 +284,66 @@ func TestOpenCode_PluginInstall_NewFileShapeByVersion(t *testing.T) {
 	}
 }
 
+// An existing config file with no shape markers (no plugin or plugins key,
+// and no mcp or an empty one) gets the shape a new file would: V1 below
+// opencode 2, else V2 (also with no binary). A file with markers keeps its
+// shape and never asks for the version (see assertFileEdit).
+func TestOpenCode_PluginInstall_MarkerlessFileShapeByVersion(t *testing.T) {
+	docs := []string{
+		`{"$schema": "https://opencode.ai/config.json"}`,
+		"{\n  // my settings\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"theme\": \"dark\",\n  \"mcp\": {}\n}\n",
+		`{}`,
+	}
+	for _, tt := range []struct {
+		name    string
+		bin     bool
+		version string
+		key     string
+	}{
+		{"v2", true, "opencode 2.1.0\n", "plugins"},
+		{"v1", true, "1.19.0\n", "plugin"},
+		{"no binary", false, "", "plugins"},
+	} {
+		for i, doc := range docs {
+			t.Run(fmt.Sprintf("%s/%d", tt.name, i), func(t *testing.T) {
+				home := t.TempDir()
+				a, run := versionAdapter(t, home, tt.bin, tt.version)
+				p := v2File(home)
+				writeFile(t, p, doc)
+				res, err := a.Plugins().Install(context.Background(), "opencode-new")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.File != p || !res.RestartHint {
+					t.Errorf("res = %+v, want File %s and a restart hint", res, p)
+				}
+				other := map[string]string{"plugin": "plugins", "plugins": "plugin"}[tt.key]
+				if got := rawAt(t, p, tt.key); !reflect.DeepEqual(got, []any{"opencode-new"}) {
+					t.Fatalf("%s = %v in\n%s", tt.key, got, readFile(t, p))
+				}
+				if got := rawAt(t, p, other); got != nil {
+					t.Fatalf("%s = %v, want none", other, got)
+				}
+				if got := rawAt(t, p, "$schema"); doc != `{}` && got != "https://opencode.ai/config.json" {
+					t.Errorf("$schema = %v", got)
+				}
+				for _, c := range run.CallLog() {
+					if !slices.Equal(c.Args, []string{"--version"}) {
+						t.Errorf("ran %+v; only the version probe may run", c)
+					}
+				}
+				// The file now has a marker: the next edit keeps its shape.
+				if _, err := a.Plugins().Install(context.Background(), "opencode-two"); err != nil {
+					t.Fatal(err)
+				}
+				if got := rawAt(t, p, tt.key); !reflect.DeepEqual(got, []any{"opencode-new", "opencode-two"}) {
+					t.Fatalf("%s = %v", tt.key, got)
+				}
+			})
+		}
+	}
+}
+
 func TestOpenCode_PluginUninstall(t *testing.T) {
 	ctx := context.Background()
 	a, home, run := newTestAdapter(t, homeV1)
@@ -463,7 +524,9 @@ func TestOpenCode_PluginUpdate_Failures(t *testing.T) {
 }
 
 // When npm's latest is not newer than the pin (the same version, an older
-// one, or a pre-release over a stable pin), nothing is written.
+// one, or a pre-release over a stable pin), nothing is written: the result
+// says the pin is already the latest version, names no file and asks for
+// no restart.
 func TestOpenCode_PluginUpdate_NotNewerWritesNothing(t *testing.T) {
 	for _, latest := range []string{"1.2.0", "1.1.0", "1.3.0-rc.1"} {
 		a, home, _, _ := remoteAdapter(t, homeV1, map[string]string{"@scope/bar": latest}, nil)
@@ -472,8 +535,12 @@ func TestOpenCode_PluginUpdate_NotNewerWritesNothing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", latest, err)
 		}
-		if res.File != "" || readFile(t, v1File(home)) != orig {
-			t.Errorf("%s: res = %+v; the file changed or the result names it", latest, res)
+		want := domain.OpResult{Output: "@scope/bar@1.2.0 is already at the latest version 1.2.0"}
+		if !reflect.DeepEqual(res, want) {
+			t.Errorf("%s: res = %+v, want %+v", latest, res, want)
+		}
+		if readFile(t, v1File(home)) != orig {
+			t.Errorf("%s: the file changed", latest)
 		}
 		assertNoBackup(t, v1File(home))
 	}
@@ -647,6 +714,44 @@ func TestOpenCode_MCPAdd_NewFileShapeByVersion(t *testing.T) {
 				t.Fatalf("mcp = %+v", list)
 			}
 		})
+	}
+}
+
+// Adding a server to an existing file with no shape markers writes it in
+// the shape of the installed OpenCode: mcp.<name> below 2, else
+// mcp.servers.<name>.
+func TestOpenCode_MCPAdd_MarkerlessFileShapeByVersion(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		bin     bool
+		version string
+		toks    []string
+	}{
+		{"v2", true, "2.0.0\n", []string{"mcp", "servers", "new"}},
+		{"v1", true, "opencode 1.19.0\n", []string{"mcp", "new"}},
+		{"no binary", false, "", []string{"mcp", "servers", "new"}},
+	} {
+		for i, doc := range []string{
+			`{"$schema": "https://opencode.ai/config.json"}`,
+			`{"$schema": "https://opencode.ai/config.json", "mcp": {}}`,
+		} {
+			t.Run(fmt.Sprintf("%s/%d", tt.name, i), func(t *testing.T) {
+				home := t.TempDir()
+				a, _ := versionAdapter(t, home, tt.bin, tt.version)
+				p := v2File(home)
+				writeFile(t, p, doc)
+				if _, err := a.MCP().Add(context.Background(), newServer("new")); err != nil {
+					t.Fatal(err)
+				}
+				got, ok := rawAt(t, p, tt.toks...).(map[string]any)
+				if !ok || got["type"] != "local" {
+					t.Fatalf("%v = %v in\n%s", tt.toks, got, readFile(t, p))
+				}
+				if list := listMCP(t, a); len(list) != 1 || list[0].Name != "new" || list[0].Enabled == nil || !*list[0].Enabled {
+					t.Fatalf("mcp = %+v", list)
+				}
+			})
+		}
 	}
 }
 

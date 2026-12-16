@@ -24,7 +24,8 @@ import (
 // timeout object.
 //
 // Each file is read in the shape detectShape finds, and every write keeps
-// it.
+// it. A file with no shape marker is written in the shape of the installed
+// opencode, as a new file is (see newFileShape).
 type shape int
 
 const (
@@ -45,23 +46,35 @@ func (s shape) String() string {
 // detectShape finds a config file's shape: V2 when it has a top-level
 // "plugins" key, or when mcp.servers is an object without a string "type"
 // (a V1 server may be called "servers", but it then has a string type);
-// otherwise V1. A document whose root is not an object is an error.
-func detectShape(d *jsonedit.Doc) (shape, error) {
+// otherwise V1. marked reports whether the file shows its shape at all: it
+// is false when the file has no "plugin" or "plugins" key and no "mcp" (or
+// an empty or null one), and such a file is read as V1 (there is nothing to
+// read) while an edit gives it the shape of a new file (see editConfig). A
+// document whose root is not an object is an error.
+func detectShape(d *jsonedit.Doc) (sh shape, marked bool, err error) {
 	var top map[string]json.RawMessage
 	if _, err := d.Get("", &top); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if _, ok := top["plugins"]; ok {
-		return shapeV2, nil
+		return shapeV2, true, nil
 	}
+	_, marked = top["plugin"]
 	var mcp, servers map[string]json.RawMessage
-	if json.Unmarshal(top["mcp"], &mcp) == nil && json.Unmarshal(mcp["servers"], &servers) == nil && servers != nil {
-		var typ string
-		if raw, ok := servers["type"]; !ok || json.Unmarshal(raw, &typ) != nil {
-			return shapeV2, nil
+	if raw, ok := top["mcp"]; ok {
+		// An empty or null mcp says nothing; any other value is a marker,
+		// even a malformed one (reading it then fails).
+		if json.Unmarshal(raw, &mcp) != nil || len(mcp) > 0 {
+			marked = true
 		}
 	}
-	return shapeV1, nil
+	if json.Unmarshal(mcp["servers"], &servers) == nil && servers != nil {
+		var typ string
+		if raw, ok := servers["type"]; !ok || json.Unmarshal(raw, &typ) != nil {
+			return shapeV2, true, nil
+		}
+	}
+	return shapeV1, marked, nil
 }
 
 // newFileShape is the shape of a config file artio creates: V1 when the

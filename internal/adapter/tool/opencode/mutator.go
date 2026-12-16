@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -35,27 +34,24 @@ var newFileTemplate = []byte("{\n  \"$schema\": \"https://opencode.ai/config.jso
 
 // editConfig edits the config file in place, in its detected shape; fn gets
 // the document, the shape and the file's path. With create, a missing file
-// is created as opencode.json in the shape of the installed opencode (see
-// newFileShape); without, a missing file gives domain.ErrNotFound. The
-// result names the file.
+// is created as opencode.json from newFileTemplate; without, a missing file
+// gives domain.ErrNotFound. A file with no shape marker (a new one, or one
+// with no plugin array and no servers yet) gets the shape of the installed
+// opencode (see newFileShape); only then is opencode asked for its version.
+// The result names the file.
 func (a *Adapter) editConfig(ctx context.Context, create bool, fn func(d *jsonedit.Doc, sh shape, path string) error) (domain.OpResult, error) {
 	path := a.configPath()
 	var opts fsx.EditOptions
-	var fresh shape
 	if create {
 		opts.CreateIfMissing = newFileTemplate
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-			fresh = newFileShape(shared.ToolVersion(ctx, a.o, a.binary(), parseVersion))
-		}
 	}
 	err := shared.EditJSON(path, opts, func(d *jsonedit.Doc) error {
-		sh, err := detectShape(d)
+		sh, marked, err := detectShape(d)
 		if err != nil {
 			return &fsx.ParseError{Path: path, Err: err}
 		}
-		// The template, unless the file appeared after the check above.
-		if fresh != 0 && bytes.Equal(d.Bytes(), newFileTemplate) {
-			sh = fresh
+		if !marked {
+			sh = newFileShape(shared.ToolVersion(ctx, a.o, a.binary(), parseVersion))
 		}
 		return fn(d, sh, path)
 	})
@@ -233,7 +229,9 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 		return domain.OpResult{}, fmt.Errorf("latest version of %s: %w", name, err)
 	}
 	if versionState(pin, latest) != domain.StateAvailable {
-		return domain.OpResult{}, nil
+		// Nothing newer to move to (npm's latest is the pin, older, or a
+		// pre-release over a release): no edit, so no file and no restart.
+		return domain.OpResult{Output: id + " is already at the latest version " + pin}, nil
 	}
 	next := name + "@" + latest
 	return p.editConfig(ctx, false, func(d *jsonedit.Doc, sh shape, path string) error {

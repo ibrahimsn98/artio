@@ -40,7 +40,9 @@ func (a *Adapter) loadConfig() (config, error) {
 	if err != nil {
 		return config{}, &fsx.ParseError{Path: p, Err: err}
 	}
-	sh, err := detectShape(d)
+	// A file with no shape marker has nothing to list: V1 reads it as well
+	// as V2 would, without asking opencode for its version.
+	sh, _, err := detectShape(d)
 	if err != nil {
 		return config{}, &fsx.ParseError{Path: p, Err: err}
 	}

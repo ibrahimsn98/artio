@@ -129,36 +129,47 @@ func TestOpenCode_V2Read(t *testing.T) {
 
 func TestOpenCode_ShapeDetection(t *testing.T) {
 	for _, tt := range []struct {
-		name string
-		doc  string
-		want shape
+		name   string
+		doc    string
+		want   shape
+		marked bool
 	}{
-		{"empty", `{}`, shapeV1},
-		{"v1 plugin", `{"plugin": ["a"]}`, shapeV1},
-		{"v1 flat mcp", `{"mcp": {"fs": {"type": "local", "command": ["x"]}}}`, shapeV1},
-		{"v2 plugins", `{"plugins": []}`, shapeV2},
-		{"v2 plugins null", `{"plugins": null}`, shapeV2},
-		{"v2 plugins beside a v1 server", `{"plugins": [], "mcp": {"fs": {"type": "local"}}}`, shapeV2},
-		{"v2 servers", `{"mcp": {"servers": {"pw": {"type": "local", "command": ["x"]}}}}`, shapeV2},
-		{"v2 empty servers", `{"mcp": {"servers": {}}}`, shapeV2},
+		// No shape markers (no plugin or plugins key, and no mcp or an
+		// empty one): read as V1; an edit picks the shape by version.
+		{"empty", `{}`, shapeV1, false},
+		{"schema only", `{"$schema": "https://opencode.ai/config.json"}`, shapeV1, false},
+		{"other keys only", `{"theme": "dark", "model": "x/y", "share": "manual"}`, shapeV1, false},
+		{"empty mcp", `{"mcp": {}}`, shapeV1, false},
+		{"null mcp", `{"mcp": null}`, shapeV1, false},
+		{"comments only", "{\n  // nothing yet\n}", shapeV1, false},
+		{"v1 plugin", `{"plugin": ["a"]}`, shapeV1, true},
+		{"v1 empty plugin", `{"plugin": []}`, shapeV1, true},
+		{"v1 flat mcp", `{"mcp": {"fs": {"type": "local", "command": ["x"]}}}`, shapeV1, true},
+		{"v1 plugin beside an empty mcp", `{"plugin": [], "mcp": {}}`, shapeV1, true},
+		{"v2 plugins", `{"plugins": []}`, shapeV2, true},
+		{"v2 plugins null", `{"plugins": null}`, shapeV2, true},
+		{"v2 plugins beside a v1 server", `{"plugins": [], "mcp": {"fs": {"type": "local"}}}`, shapeV2, true},
+		{"v2 plugins beside an empty mcp", `{"plugins": [], "mcp": {}}`, shapeV2, true},
+		{"v2 servers", `{"mcp": {"servers": {"pw": {"type": "local", "command": ["x"]}}}}`, shapeV2, true},
+		{"v2 empty servers", `{"mcp": {"servers": {}}}`, shapeV2, true},
 		// In V1 a server may be called "servers"; it then has a string type.
-		{"v1 server named servers", `{"mcp": {"servers": {"type": "local", "command": ["x"]}}}`, shapeV1},
-		{"v1 remote server named servers", `{"mcp": {"servers": {"type": "remote", "url": "https://x"}}}`, shapeV1},
+		{"v1 server named servers", `{"mcp": {"servers": {"type": "local", "command": ["x"]}}}`, shapeV1, true},
+		{"v1 remote server named servers", `{"mcp": {"servers": {"type": "remote", "url": "https://x"}}}`, shapeV1, true},
 		// A V2 server may be called "type"; its value is an object.
-		{"v2 server named type", `{"mcp": {"servers": {"type": {"type": "local"}}}}`, shapeV2},
-		{"servers not an object", `{"mcp": {"servers": "x"}}`, shapeV1},
-		{"servers null", `{"mcp": {"servers": null}}`, shapeV1},
-		{"mcp not an object", `{"mcp": []}`, shapeV1},
-		{"jsonc", "{\n  // comment\n  \"mcp\": {\"servers\": {},},\n}", shapeV2},
+		{"v2 server named type", `{"mcp": {"servers": {"type": {"type": "local"}}}}`, shapeV2, true},
+		{"servers not an object", `{"mcp": {"servers": "x"}}`, shapeV1, true},
+		{"servers null", `{"mcp": {"servers": null}}`, shapeV1, true},
+		{"mcp not an object", `{"mcp": []}`, shapeV1, true},
+		{"jsonc", "{\n  // comment\n  \"mcp\": {\"servers\": {},},\n}", shapeV2, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d, err := jsonedit.Parse([]byte(tt.doc))
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := detectShape(d)
-			if err != nil || got != tt.want {
-				t.Fatalf("detectShape = %v, %v; want %v", got, err, tt.want)
+			got, marked, err := detectShape(d)
+			if err != nil || got != tt.want || marked != tt.marked {
+				t.Fatalf("detectShape = %v, %v, %v; want %v, %v", got, marked, err, tt.want, tt.marked)
 			}
 		})
 	}
@@ -166,7 +177,7 @@ func TestOpenCode_ShapeDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := detectShape(d); err == nil {
+	if _, _, err := detectShape(d); err == nil {
 		t.Fatal("detectShape of an array: want an error")
 	}
 }
@@ -337,15 +348,29 @@ func TestOpenCode_MissingConfig(t *testing.T) {
 	}
 }
 
+// A config file with no shape markers lists no config plugins and no
+// servers, and reading it does not ask opencode for its version.
 func TestOpenCode_ConfigFileWithoutKeys(t *testing.T) {
-	a, home, _ := newTestAdapter(t, homeV2)
-	writeFile(t, v2File(home), `{"$schema": "https://opencode.ai/config.json"}`)
-	if m := listMCP(t, a); len(m) != 0 {
-		t.Fatalf("mcp = %+v", m)
-	}
-	for _, p := range listPlugins(t, a) {
-		if !p.ReadOnly {
-			t.Fatalf("plugin %+v did not come from a local file", p)
+	for _, doc := range []string{
+		`{"$schema": "https://opencode.ai/config.json"}`,
+		`{"$schema": "https://opencode.ai/config.json", "mcp": {}}`,
+		`{}`,
+	} {
+		a, home, run := newTestAdapter(t, homeV2)
+		writeFile(t, v2File(home), doc)
+		if m := listMCP(t, a); len(m) != 0 {
+			t.Fatalf("%s: mcp = %+v", doc, m)
+		}
+		for _, p := range listPlugins(t, a) {
+			if !p.ReadOnly {
+				t.Fatalf("%s: plugin %+v did not come from a local file", doc, p)
+			}
+		}
+		if _, err := a.MCP().Get(context.Background(), "fs"); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("%s: get err = %v, want ErrNotFound", doc, err)
+		}
+		if calls := run.CallLog(); len(calls) != 0 {
+			t.Fatalf("%s: reads ran %+v", doc, calls)
 		}
 	}
 }
