@@ -15,16 +15,20 @@ type App struct {
 	Plugins      *PluginService
 	Skills       *SkillService
 	MCP          *MCPService
+	Updates      *UpdateService
+	Settings     *SettingsService
 }
 
 // New wires the services together.
-func New(reg *Registry, _ port.SettingsStore, cache port.UpdateCache, _ port.Clock) *App {
+func New(reg *Registry, settings port.SettingsStore, cache port.UpdateCache, clock port.Clock) *App {
 	return &App{
 		Tools:        &ToolService{reg: reg},
 		Marketplaces: &MarketplaceService{reg: reg},
 		Plugins:      &PluginService{reg: reg, cache: cache},
 		Skills:       &SkillService{reg: reg, cache: cache},
 		MCP:          &MCPService{reg: reg},
+		Updates:      &UpdateService{reg: reg, settings: settings, cache: cache, clock: clock},
+		Settings:     &SettingsService{store: settings},
 	}
 }
 
