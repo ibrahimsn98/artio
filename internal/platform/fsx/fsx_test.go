@@ -302,3 +302,77 @@ func TestParseError(t *testing.T) {
 		t.Fatal(e.Error())
 	}
 }
+
+func TestWriteFileAtomic_DanglingSymlink(t *testing.T) {
+	for _, rel := range []bool{false, true} {
+		d := t.TempDir()
+		target := filepath.Join(d, "cfg.json")
+		dest := target
+		if rel {
+			dest = "cfg.json"
+		}
+		link := filepath.Join(d, "link")
+		if err := os.Symlink(dest, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFileAtomic(link, []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("rel=%v link replaced: %v", rel, err)
+		}
+		if string(read(t, target)) != "new" {
+			t.Fatalf("rel=%v target not written", rel)
+		}
+	}
+}
+
+func TestEditFile_CreatesThroughDanglingSymlink(t *testing.T) {
+	for _, rel := range []bool{false, true} {
+		d := t.TempDir()
+		target := filepath.Join(d, "dotfiles", "cfg.json")
+		dest := target
+		if rel {
+			dest = filepath.Join("dotfiles", "cfg.json")
+		}
+		link := filepath.Join(d, "link")
+		if err := os.Symlink(dest, link); err != nil {
+			t.Fatal(err)
+		}
+		err := EditFile(link, EditOptions{CreateIfMissing: []byte("{}")}, func([]byte) ([]byte, error) { return []byte(`{"a":1}`), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("rel=%v link replaced: %v", rel, err)
+		}
+		if string(read(t, target)) != `{"a":1}` {
+			t.Fatalf("rel=%v target content", rel)
+		}
+	}
+}
+
+func TestWriteFileAtomic_SymlinkLoop(t *testing.T) {
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a"), filepath.Join(d, "b")
+	_ = os.Symlink(b, a)
+	_ = os.Symlink(a, b)
+	if err := WriteFileAtomic(a, []byte("x"), 0o600); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestEditFile_NoopCreateWritesNothing(t *testing.T) {
+	d := t.TempDir()
+	p := filepath.Join(d, "f")
+	lock := filepath.Join(d, "f.lock")
+	err := EditFile(p, EditOptions{CreateIfMissing: []byte("{}"), LockPath: lock}, func(o []byte) ([]byte, error) { return o, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []string{p, lock} {
+		if _, err := os.Stat(x); err == nil {
+			t.Fatalf("%s created", x)
+		}
+	}
+}

@@ -63,7 +63,7 @@ func EditFile(path string, opts EditOptions, edit func(old []byte) ([]byte, erro
 	if err != nil {
 		return err
 	}
-	if first.exists && bytes.Equal(out, old) {
+	if bytes.Equal(out, old) {
 		return nil
 	}
 
@@ -94,8 +94,14 @@ func EditFile(path string, opts EditOptions, edit func(old []byte) ([]byte, erro
 		if _, err := Backup(path); err != nil {
 			return err
 		}
-	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // G301: config dirs are conventionally 0755
-		return err
+	} else {
+		target, err := resolve(path)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: config dirs are conventionally 0755
+			return err
+		}
 	}
 	return WriteFileAtomic(path, out, perm)
 }

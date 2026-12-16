@@ -24,8 +24,11 @@ func (e *ParseError) Error() string { return fmt.Sprintf("parse %s: %v", e.Path,
 // Unwrap returns the underlying parse error.
 func (e *ParseError) Unwrap() error { return e.Err }
 
-// resolve follows symlinks. If the path does not exist yet, its parent
-// directory is resolved instead.
+// maxSymlinkHops bounds manual symlink following.
+const maxSymlinkHops = 40
+
+// resolve follows symlinks, including dangling ones. If the final target does
+// not exist yet, its parent directory is resolved instead (when that exists).
 func resolve(path string) (string, error) {
 	p, err := filepath.EvalSymlinks(path)
 	if err == nil {
@@ -34,11 +37,32 @@ func resolve(path string) (string, error) {
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	dir, derr := filepath.EvalSymlinks(filepath.Dir(path))
+	cur := path
+	for hops := 0; ; hops++ {
+		if hops > maxSymlinkHops {
+			return "", fmt.Errorf("resolve %s: too many symlinks", path)
+		}
+		st, lerr := os.Lstat(cur)
+		if lerr != nil || st.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		dest, rerr := os.Readlink(cur)
+		if rerr != nil {
+			return "", rerr
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(cur), dest)
+		}
+		cur = dest
+	}
+	dir, derr := filepath.EvalSymlinks(filepath.Dir(cur))
 	if derr != nil {
+		if os.IsNotExist(derr) {
+			return filepath.Clean(cur), nil
+		}
 		return "", derr
 	}
-	return filepath.Join(dir, filepath.Base(path)), nil
+	return filepath.Join(dir, filepath.Base(cur)), nil
 }
 
 // WriteFileAtomic writes data to path via a temp file and rename. Symlinks
