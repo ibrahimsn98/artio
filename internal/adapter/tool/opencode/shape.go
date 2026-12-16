@@ -3,6 +3,7 @@ package opencode
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -136,6 +137,16 @@ func splitSpec(spec string) (name, version string) {
 		return spec[:i], spec[i+1:]
 	}
 	return spec, ""
+}
+
+// exactVersion matches an exact npm version (x.y.z, with an optional
+// pre-release and build); anything else after "@" is a range or a tag.
+var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+
+// exactPin reports whether a plugin's pin is an exact version, which
+// OpenCode keeps; it updates a range or tag pin ("^1.2.0", "latest") itself.
+func exactPin(pin string) bool {
+	return exactVersion.MatchString(pin)
 }
 
 // pluginEntry is what one element of the plugin array names.

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "anthropic/claude-sonnet-4-5",
+  "plugins": [
+    "opencode-acme-plugin",
+    "opencode-wakatime@2.0.1",
+    {
+      "package": "@acme/opencode-plugin@1.0.0",
+      "options": {
+        "region": "eu",
+        "apiBase": "https://acme.example.com"
+      }
+    },
+    "./plugins/local",
+    "-opencode-unwanted"
+  ],
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "@playwright/mcp"],
+        "environment": {
+          "PW_TOKEN": "fixture-pw"
+        },
+        "disabled": true,
+        "timeout": {
+          "catalog": 30000,
+          "execution": 30000
+        }
+      },
+      "search": {
+        "type": "remote",
+        "url": "https://search.example.com/mcp",
+        "headers": {
+          "X-Api-Key": "fixture-search"
+        },
+        "disabled": true
+      }
+    }
+  },
+  "share": "manual"
+}

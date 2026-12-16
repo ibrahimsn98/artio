@@ -1,0 +1,33 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // npm plugins OpenCode installs at startup
+  "plugin": [
+    "opencode-foo",
+    "@scope/bar@1.2.0",
+    "opencode-new"
+  ],
+  "theme": "opencode",
+  "mcp": {
+    // a local server started by OpenCode
+    "fs": {
+      "type": "local",
+      "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "environment": {
+        "API_KEY": "fixture-key"
+      },
+      "cwd": "/srv",
+      "enabled": true
+    },
+    "docs": {
+      "type": "remote",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer fixture-token"
+      },
+      "oauth": false,
+      "enabled": false,
+      "timeout": 10000
+    }
+  },
+  "autoupdate": true
+}
