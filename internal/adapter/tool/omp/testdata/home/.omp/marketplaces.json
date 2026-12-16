@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "marketplaces": {
+    "official": {
+      "name": "official",
+      "source": {"source": "github", "repo": "owner/official"},
+      "catalogPath": "@HOME@/.omp/plugins/marketplaces/official/.claude-plugin/marketplace.json",
+      "updatedAt": "2026-12-15T19:14:23.983Z"
+    }
+  }
+}

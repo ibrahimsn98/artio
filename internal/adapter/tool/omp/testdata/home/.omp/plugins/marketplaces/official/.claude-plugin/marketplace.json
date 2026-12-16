@@ -1,0 +1,7 @@
+{
+  "name": "official",
+  "plugins": [
+    {"name": "gopls-lsp", "description": "Go language server.", "version": "1.1.0", "category": "development", "source": "./plugins/gopls-lsp"},
+    {"name": "other", "description": "Not installed.", "version": "0.1.0", "source": "./plugins/other"}
+  ]
+}

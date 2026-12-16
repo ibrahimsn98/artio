@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "plugins": {
+    "gopls-lsp@official": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.omp/plugins/cache/official/gopls-lsp/1.0.0",
+        "version": "1.0.0",
+        "installedAt": "2026-11-01T10:00:00.000Z",
+        "lastUpdated": "2026-12-01T10:00:00.000Z",
+        "gitCommitSha": "1111111111111111111111111111111111111111"
+      }
+    ]
+  }
+}

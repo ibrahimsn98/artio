@@ -1,0 +1,7 @@
+{
+  "plugins": {
+    "@scope/pkg": {"enabled": false},
+    "gopls-lsp": {"enabled": true},
+    "superpowers": {"enabled": true}
+  }
+}
