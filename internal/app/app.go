@@ -13,6 +13,7 @@ type App struct {
 	Tools        *ToolService
 	Marketplaces *MarketplaceService
 	Plugins      *PluginService
+	Skills       *SkillService
 }
 
 // New wires the services together.
@@ -21,6 +22,7 @@ func New(reg *Registry, _ port.SettingsStore, cache port.UpdateCache, _ port.Clo
 		Tools:        &ToolService{reg: reg},
 		Marketplaces: &MarketplaceService{reg: reg},
 		Plugins:      &PluginService{reg: reg, cache: cache},
+		Skills:       &SkillService{reg: reg, cache: cache},
 	}
 }
 
