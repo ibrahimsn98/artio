@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "a": { "command": "w" }, // note on a
+    // b is deprecated
+    "c": { "command": "y" }
+
+    // d: last one
+  }
+}

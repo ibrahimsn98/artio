@@ -1,0 +1,142 @@
+{
+  "numStartups": 184,
+  "installMethod": "native",
+  "autoUpdates": false,
+  "theme": "dark",
+  "verbose": false,
+  "editorMode": "normal",
+  "tipsHistory": {
+    "new-user-warmup": 7,
+    "memory-command": 152,
+    "theme-command": 160,
+    "prompt-queue": 171,
+    "enter-to-steer-in-relatime": 175,
+    "todo-list": 177,
+    "# for memory": 180,
+    "install-github-app": 182,
+    "permissions": 183,
+    "drag-and-drop-images": 184
+  },
+  "promptQueueUseCount": 11,
+  "userID": "0f3c5b7e9a1d2c4b6e8f0a2c4e6b8d0f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b",
+  "firstStartTime": "2026-03-02T09:14:51.402Z",
+  "projects": {
+    "/Users/me/code/app": {
+      "allowedTools": [],
+      "history": [
+        {
+          "display": "fix the failing test in auth_test.go",
+          "pastedContents": {}
+        },
+        {
+          "display": "explain the <Router> & <Route> setup — café",
+          "pastedContents": {}
+        }
+      ],
+      "mcpContextUris": [],
+      "mcpServers": {
+        "github": {
+          "type": "stdio",
+          "command": "npx",
+          "args": [
+            "-y",
+            "@modelcontextprotocol/server-github"
+          ],
+          "env": {
+            "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      },
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": false,
+      "projectOnboardingSeenCount": 2,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false,
+      "lastCost": 0.42181275,
+      "lastAPIDuration": 81234,
+      "lastDuration": 412987,
+      "lastLinesAdded": 37,
+      "lastLinesRemoved": 12,
+      "lastTotalInputTokens": 18234,
+      "lastTotalOutputTokens": 4021,
+      "lastTotalCacheCreationInputTokens": 0,
+      "lastTotalCacheReadInputTokens": 120394,
+      "lastSessionId": "6f1d2e3c-4b5a-4c7d-8e9f-0a1b2c3d4e5f",
+      "exampleFiles": [
+        "auth.go",
+        "server.go",
+        "router.go",
+        "config.go",
+        "main.go"
+      ],
+      "exampleFilesGeneratedAt": 1765000000000
+    },
+    "/Users/me/code/other": {
+      "allowedTools": [],
+      "history": [],
+      "mcpContextUris": [],
+      "mcpServers": {
+        "sentry": {
+          "type": "sse",
+          "url": "https://mcp.sentry.dev/sse"
+        },
+        "context7": {
+          "type": "http",
+          "url": "https://mcp.context7.com/mcp"
+        }
+      },
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "projectOnboardingSeenCount": 4,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false
+    },
+    "/Users/me/日本/プロジェクト": {
+      "allowedTools": [],
+      "history": [],
+      "mcpContextUris": [],
+      "mcpServers": {},
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": false,
+      "projectOnboardingSeenCount": 0
+    }
+  },
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest"
+      ],
+      "env": {}
+    }
+  },
+  "oauthAccount": {
+    "accountUuid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "emailAddress": "me@example.com",
+    "organizationUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+    "displayName": "Me",
+    "organizationRole": "admin",
+    "workspaceRole": null,
+    "organizationName": "Example & Co <dev>"
+  },
+  "hasCompletedOnboarding": true,
+  "lastOnboardingVersion": "2.0.14",
+  "hasAvailableSubscription": false,
+  "subscriptionNoticeCount": 0,
+  "cachedChangelog": "# Changelog\n\n## 2.0.14\n\n- Fixed `&` handling in <paths>\n- Ünïcode ✓\n",
+  "changelogLastFetched": 1765800000000,
+  "fallbackAvailableWarningThreshold": 0.5,
+  "isQualifiedForDataSharing": false,
+  "s1mAccessCache": {
+    "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e": {
+      "hasAccess": false,
+      "timestamp": 1765800000123
+    }
+  },
+  "bypassPermissionsModeAccepted": true,
+  "lastReleaseNotesSeen": "2.0.14"
+}

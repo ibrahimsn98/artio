@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/gofrs/flock v0.13.2
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	golang.org/x/sync v0.25.0
 )
 

@@ -1,0 +1,10 @@
+{
+  // artio test fixture: user settings
+  "theme": "dark",
+  "mcpServers": {
+    "old": {
+      "command": "y"
+    }
+  },
+  "model": "opus"
+}

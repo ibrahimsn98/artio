@@ -1,0 +1,15 @@
+// OpenCode config
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "a": {
+      "type": "local",
+      "command": ["x"],
+    },
+    "b": {
+      "type": "remote",
+      "url": "https://b.example",
+    },
+  },
+  "theme": "dark",
+}

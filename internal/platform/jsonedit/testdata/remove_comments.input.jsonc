@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "a": { "command": "w" }, // note on a
+    // b is deprecated
+    "b": { "command": "x" }, // note on b
+    "c": { "command": "y" },
+
+    // d: last one
+    "d": { "command": "z" } // note on d
+  }
+}
