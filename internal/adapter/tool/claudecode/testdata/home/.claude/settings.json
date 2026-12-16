@@ -1,0 +1,20 @@
+{
+  "model": "opus",
+  "enabledPlugins": {
+    "p1@m1": true,
+    "p2@m1": false,
+    "p4@m1": true
+  },
+  "extraKnownMarketplaces": {
+    "m1": {
+      "source": {"source": "github", "repo": "owner/m1"}
+    },
+    "team": {
+      "source": {"source": "git", "url": "https://git.example.com/team/plugins.git"}
+    }
+  },
+  "skillOverrides": {
+    "s1": "off",
+    "s2": "on"
+  }
+}
