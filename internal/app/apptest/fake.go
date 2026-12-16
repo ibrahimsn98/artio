@@ -2,7 +2,10 @@
 // service, CLI and HTTP tests.
 //
 // Every fake is safe for concurrent use, records calls as "<Method> <arg>"
-// strings in Calls, and returns Err[method] when set.
+// strings, and returns Err[method] when set. Tests must read recorded calls
+// through CallLog() when goroutines may still be running; the exported Calls
+// field is only safe to read in sequential tests. Values handed out and taken
+// in are deep-copied, so callers never share mutable state with a fake.
 package apptest
 
 import (
@@ -37,6 +40,49 @@ func record(calls *[]string, errs map[string]error, method, arg string) error {
 		*calls = append(*calls, method+" "+arg)
 	}
 	return errs[method]
+}
+
+func cloneBool(b *bool) *bool {
+	if b == nil {
+		return nil
+	}
+	v := *b
+	return &v
+}
+
+func cloneMap[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]V, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneServer(s domain.MCPServer) domain.MCPServer {
+	s.Args = slices.Clone(s.Args)
+	s.Env = cloneMap(s.Env)
+	s.Headers = cloneMap(s.Headers)
+	s.Extra = cloneMap(s.Extra)
+	s.Enabled = cloneBool(s.Enabled)
+	return s
+}
+
+func clonePlugin(p domain.Plugin) domain.Plugin {
+	p.Enabled = cloneBool(p.Enabled)
+	return p
+}
+
+func cloneSkill(s domain.SkillDetail) domain.SkillDetail {
+	s.Enabled = cloneBool(s.Enabled)
+	if s.Source != nil {
+		src := *s.Source
+		s.Source = &src
+	}
+	s.Frontmatter = cloneMap(s.Frontmatter)
+	return s
 }
 
 func okResult(method, arg string) domain.OpResult {
@@ -113,7 +159,7 @@ func (a *FakeAdapter) Updates() port.UpdatePort {
 // FakeMarketplaces is an in-memory port.MarketplacePort.
 type FakeMarketplaces struct {
 	mu          sync.Mutex
-	Marketplace []domain.Marketplace
+	Marketplaces []domain.Marketplace
 	Calls       []string
 	Err         map[string]error
 }
@@ -125,7 +171,7 @@ func (f *FakeMarketplaces) List(context.Context) ([]domain.Marketplace, error) {
 	if err := record(&f.Calls, f.Err, "List", ""); err != nil {
 		return nil, err
 	}
-	return slices.Clone(f.Marketplace), nil
+	return slices.Clone(f.Marketplaces), nil
 }
 
 // Add registers a marketplace named after the source value.
@@ -135,7 +181,7 @@ func (f *FakeMarketplaces) Add(_ context.Context, src domain.MarketplaceSource) 
 	if err := record(&f.Calls, f.Err, "Add", src.Value); err != nil {
 		return domain.OpResult{}, err
 	}
-	f.Marketplace = append(f.Marketplace, domain.Marketplace{Name: src.Value, Source: src})
+	f.Marketplaces = append(f.Marketplaces, domain.Marketplace{Name: src.Value, Source: src})
 	return okResult("Add", src.Value), nil
 }
 
@@ -146,11 +192,11 @@ func (f *FakeMarketplaces) Remove(_ context.Context, name string) (domain.OpResu
 	if err := record(&f.Calls, f.Err, "Remove", name); err != nil {
 		return domain.OpResult{}, err
 	}
-	i := slices.IndexFunc(f.Marketplace, func(m domain.Marketplace) bool { return m.Name == name })
+	i := slices.IndexFunc(f.Marketplaces, func(m domain.Marketplace) bool { return m.Name == name })
 	if i < 0 {
 		return domain.OpResult{}, notFound("marketplace", name)
 	}
-	f.Marketplace = slices.Delete(f.Marketplace, i, i+1)
+	f.Marketplaces = slices.Delete(f.Marketplaces, i, i+1)
 	return okResult("Remove", name), nil
 }
 
@@ -161,6 +207,9 @@ func (f *FakeMarketplaces) Update(_ context.Context, name string) (domain.OpResu
 	if err := record(&f.Calls, f.Err, "Update", name); err != nil {
 		return domain.OpResult{}, err
 	}
+	if !slices.ContainsFunc(f.Marketplaces, func(m domain.Marketplace) bool { return m.Name == name }) {
+		return domain.OpResult{}, notFound("marketplace", name)
+	}
 	return okResult("Update", name), nil
 }
 
@@ -168,7 +217,7 @@ func (f *FakeMarketplaces) Update(_ context.Context, name string) (domain.OpResu
 type FakePlugins struct {
 	mu        sync.Mutex
 	Plugins   []domain.Plugin
-	CatalogIn []domain.CatalogEntry
+	CatalogEntries []domain.CatalogEntry
 	Calls     []string
 	Err       map[string]error
 }
@@ -180,17 +229,21 @@ func (f *FakePlugins) List(context.Context) ([]domain.Plugin, error) {
 	if err := record(&f.Calls, f.Err, "List", ""); err != nil {
 		return nil, err
 	}
-	return slices.Clone(f.Plugins), nil
+	out := make([]domain.Plugin, len(f.Plugins))
+	for i, p := range f.Plugins {
+		out[i] = clonePlugin(p)
+	}
+	return out, nil
 }
 
-// Catalog returns a copy of CatalogIn.
+// Catalog returns a copy of CatalogEntries.
 func (f *FakePlugins) Catalog(context.Context) ([]domain.CatalogEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := record(&f.Calls, f.Err, "Catalog", ""); err != nil {
 		return nil, err
 	}
-	return slices.Clone(f.CatalogIn), nil
+	return slices.Clone(f.CatalogEntries), nil
 }
 
 // Install adds a plugin with the given id.
@@ -234,7 +287,7 @@ func (f *FakePlugins) SetEnabled(_ context.Context, id string, enabled bool) (do
 	if i < 0 {
 		return domain.OpResult{}, notFound("plugin", id)
 	}
-	f.Plugins[i].Enabled = &enabled
+	f.Plugins[i].Enabled = cloneBool(&enabled)
 	return okResult("SetEnabled", id), nil
 }
 
@@ -244,6 +297,9 @@ func (f *FakePlugins) Update(_ context.Context, id string) (domain.OpResult, err
 	defer f.mu.Unlock()
 	if err := record(&f.Calls, f.Err, "Update", id); err != nil {
 		return domain.OpResult{}, err
+	}
+	if !slices.ContainsFunc(f.Plugins, func(p domain.Plugin) bool { return p.ID == id }) {
+		return domain.OpResult{}, notFound("plugin", id)
 	}
 	return okResult("Update", id), nil
 }
@@ -265,7 +321,7 @@ func (f *FakeSkills) List(context.Context) ([]domain.Skill, error) {
 	}
 	out := make([]domain.Skill, 0, len(f.Skills))
 	for _, s := range f.Skills {
-		out = append(out, s.Skill)
+		out = append(out, cloneSkill(s).Skill)
 	}
 	return out, nil
 }
@@ -279,7 +335,7 @@ func (f *FakeSkills) Get(_ context.Context, name string) (domain.SkillDetail, er
 	}
 	for _, s := range f.Skills {
 		if s.Name == name {
-			return s, nil
+			return cloneSkill(s), nil
 		}
 	}
 	return domain.SkillDetail{}, notFound("skill", name)
@@ -307,6 +363,9 @@ func (f *FakeSkills) Update(_ context.Context, name string) (domain.OpResult, er
 	if err := record(&f.Calls, f.Err, "Update", name); err != nil {
 		return domain.OpResult{}, err
 	}
+	if !slices.ContainsFunc(f.Skills, func(s domain.SkillDetail) bool { return s.Name == name }) {
+		return domain.OpResult{}, notFound("skill", name)
+	}
 	return okResult("Update", name), nil
 }
 
@@ -329,7 +388,7 @@ func (f *FakeMCP) List(context.Context) ([]domain.MCPServer, error) {
 	if err := record(&f.Calls, f.Err, "List", ""); err != nil {
 		return nil, err
 	}
-	return slices.Clone(f.Servers), nil
+	return cloneServers(f.Servers), nil
 }
 
 // Get returns a server by name.
@@ -343,7 +402,7 @@ func (f *FakeMCP) Get(_ context.Context, name string) (domain.MCPServer, error) 
 	if i < 0 {
 		return domain.MCPServer{}, notFound("mcp server", name)
 	}
-	return f.Servers[i], nil
+	return cloneServer(f.Servers[i]), nil
 }
 
 // Add stores a new server; an existing name is ErrConflict.
@@ -356,7 +415,7 @@ func (f *FakeMCP) Add(_ context.Context, s domain.MCPServer) (domain.OpResult, e
 	if f.index(s.Name) >= 0 {
 		return domain.OpResult{}, fmt.Errorf("mcp server %q: %w", s.Name, domain.ErrConflict)
 	}
-	f.Servers = append(f.Servers, s)
+	f.Servers = append(f.Servers, cloneServer(s))
 	return okResult("Add", s.Name), nil
 }
 
@@ -371,7 +430,7 @@ func (f *FakeMCP) Update(_ context.Context, s domain.MCPServer) (domain.OpResult
 	if i < 0 {
 		return domain.OpResult{}, notFound("mcp server", s.Name)
 	}
-	f.Servers[i] = s
+	f.Servers[i] = cloneServer(s)
 	return okResult("Update", s.Name), nil
 }
 
@@ -401,7 +460,7 @@ func (f *FakeMCP) SetEnabled(_ context.Context, name string, enabled bool) (doma
 	if i < 0 {
 		return domain.OpResult{}, notFound("mcp server", name)
 	}
-	f.Servers[i].Enabled = &enabled
+	f.Servers[i].Enabled = cloneBool(&enabled)
 	return okResult("SetEnabled", name), nil
 }
 
@@ -490,3 +549,60 @@ type FixedClock struct{ T time.Time }
 
 // Now returns T.
 func (c FixedClock) Now() time.Time { return c.T }
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeMarketplaces) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakePlugins) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeSkills) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeMCP) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeUpdates) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeSettingsStore) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+// CallLog returns a copy of the recorded calls.
+func (f *FakeUpdateCache) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+func cloneServers(in []domain.MCPServer) []domain.MCPServer {
+	out := make([]domain.MCPServer, len(in))
+	for i, s := range in {
+		out[i] = cloneServer(s)
+	}
+	return out
+}
