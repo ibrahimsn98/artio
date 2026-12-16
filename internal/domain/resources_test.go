@@ -112,6 +112,14 @@ func TestMarketplaceSource_Validate(t *testing.T) {
 		{"local rel", MarketplaceSource{Type: SourceLocal, Value: "rel/path"}, false},
 		{"unknown", MarketplaceSource{Type: "zip", Value: "x"}, false},
 		{"empty", MarketplaceSource{Type: SourceGitHub}, false},
+		{"github dotdot", MarketplaceSource{Type: SourceGitHub, Value: "../.."}, false},
+		{"github dot owner", MarketplaceSource{Type: SourceGitHub, Value: "./repo"}, false},
+		{"github dotdot repo", MarketplaceSource{Type: SourceGitHub, Value: "owner/.."}, false},
+		{"github dash owner", MarketplaceSource{Type: SourceGitHub, Value: "-x/y"}, false},
+		{"github dash repo", MarketplaceSource{Type: SourceGitHub, Value: "x/-y"}, false},
+		{"git dash", MarketplaceSource{Type: SourceGit, Value: "--upload-pack=x"}, false},
+		{"url dash", MarketplaceSource{Type: SourceURL, Value: "-http://x"}, false},
+		{"local dash", MarketplaceSource{Type: SourceLocal, Value: "-/abs"}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

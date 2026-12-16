@@ -30,6 +30,9 @@ func (s MarketplaceSource) Validate() error {
 	bad := func(msg string) error {
 		return fmt.Errorf("%w: marketplace source %s %q: %s", ErrInvalidArgument, s.Type, s.Value, msg)
 	}
+	if strings.HasPrefix(s.Value, "-") {
+		return bad("must not start with '-'")
+	}
 	switch s.Type {
 	case SourceGitHub:
 		owner, repo, ok := strings.Cut(s.Value, "/")
@@ -55,7 +58,7 @@ func (s MarketplaceSource) Validate() error {
 }
 
 func githubSegment(s string) bool {
-	if s == "" {
+	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
 		return false
 	}
 	for _, r := range s {
