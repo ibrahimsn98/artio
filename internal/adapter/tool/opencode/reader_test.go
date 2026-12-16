@@ -414,7 +414,8 @@ func TestOpenCode_WrongTypes(t *testing.T) {
 func TestOpenCode_MCPUnknownAndMistypedKeys(t *testing.T) {
 	a, home, _ := newTestAdapter(t, homeV2)
 	writeFile(t, v2File(home), `{"plugins": [], "mcp": {"servers": {
-  "a": {"type": "local", "command": "not-an-array", "enabled": false, "disabled": "yes", "environment": {"N": 1}},
+  "a": {"type": "local", "command": "not-an-array", "enabled": false, "disabled": "yes",
+        "environment": {"N": 1, "B": true, "Z": null, "O": {"k": "v"}}},
   "b": {"url": "https://b"},
   "c": {"command": ["c"]},
   "d": {"type": "sse", "url": "https://d"}
@@ -424,7 +425,10 @@ func TestOpenCode_MCPUnknownAndMistypedKeys(t *testing.T) {
 		t.Fatalf("mcp = %+v", got)
 	}
 	want := domain.MCPServer{
-		Name: "a", Transport: domain.TransportStdio, Env: map[string]string{"N": "1"}, Enabled: ptr(true),
+		Name: "a", Transport: domain.TransportStdio, Enabled: ptr(true),
+		// Every environment member is kept, stringified, so that masking
+		// covers it.
+		Env:   map[string]string{"N": "1", "B": "true", "Z": "", "O": `{"k":"v"}`},
 		Extra: map[string]any{"command": "not-an-array", "enabled": false, "disabled": "yes"}, Scope: domain.ScopeUser,
 	}
 	if !reflect.DeepEqual(got[0], want) {

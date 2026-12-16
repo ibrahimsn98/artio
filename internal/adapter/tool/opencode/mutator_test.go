@@ -856,6 +856,22 @@ func TestOpenCode_MCPEdit_KeepsUnchangedMembers(t *testing.T) {
 	}
 }
 
+// A server whose value is null is written whole.
+func TestOpenCode_MCPEdit_NullServer(t *testing.T) {
+	a, home, _ := newTestAdapter(t, homeV1)
+	writeFile(t, v1File(home), `{"mcp": {"fs": null}}`)
+	if _, err := a.MCP().Update(context.Background(), newServer("fs")); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"type": "local", "command": []any{"npx", "-y", "new-server"},
+		"environment": map[string]any{"NEW_TOKEN": "s3cret-value"},
+	}
+	if got := rawAt(t, v1File(home), "mcp", "fs"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("fs = %v, want %v", got, want)
+	}
+}
+
 // Switching a server's transport drops the old transport's keys.
 func TestOpenCode_MCPEdit_TransportSwitch(t *testing.T) {
 	a, home, _ := newTestAdapter(t, homeV1)
