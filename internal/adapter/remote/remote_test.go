@@ -491,11 +491,15 @@ func TestFetchFile_MissingRefNotFound(t *testing.T) {
 	}
 }
 
-func TestFetchFile_DirectoryNotFound(t *testing.T) {
-	url, _ := localRepo(t)
-	_, _, err := osClient(t).FetchFile(context.Background(), url, "", ".claude-plugin")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v", err)
+// Only a regular file is read: a directory or a symlink is not found, at
+// the commit returned.
+func TestFetchFile_NotARegularFileNotFound(t *testing.T) {
+	url, sha := pluginsRepo(t)
+	for _, p := range []string{".claude-plugin", "plugins/link.json"} {
+		got, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", p)
+		if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha || got != nil {
+			t.Errorf("%s: got %q at %q, %v; want not found at %s", p, got, gotSHA, err, sha)
+		}
 	}
 }
 
@@ -588,6 +592,9 @@ func TestFetchFiles_ReadsFilesWithOneDownload(t *testing.T) {
 	if commits, files := fetches(run.cmds); commits != 1 || files != 1 {
 		t.Errorf("fetched the commit %d times and file content %d times, want once each", commits, files)
 	}
+	if n := contentReads(run.cmds); n != 1 {
+		t.Errorf("read file content with %d git processes, want one", n)
+	}
 	assertForegroundMaintenance(t, run.cmds)
 	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
 	if len(gitDirs) != 1 {
@@ -625,6 +632,50 @@ func TestFetchFiles_ReusesACachedCommit(t *testing.T) {
 			t.Errorf("call %d fetched the commit %d times and file content %d times, want %d and %d", i+2, commits, files, want[0], want[1])
 		}
 		assertForegroundMaintenance(t, run.cmds)
+	}
+}
+
+// contentReads counts the recorded git commands that read file content.
+func contentReads(cmds []execx.Cmd) int {
+	n := 0
+	for _, c := range cmds {
+		if slices.Contains(c.Args, "cat-file") && (slices.Contains(c.Args, "blob") || slices.Contains(c.Args, "--batch")) {
+			n++
+		}
+	}
+	return n
+}
+
+// tamperRunner runs git, then lets tamper change the output of the command
+// that reads file content.
+type tamperRunner struct {
+	tamper func(stdout string) string
+}
+
+func (r tamperRunner) Run(ctx context.Context, c execx.Cmd) (execx.Result, error) {
+	res, err := execx.OSRunner{}.Run(ctx, c)
+	if err == nil && slices.Contains(c.Args, "--batch") {
+		res.Stdout = r.tamper(res.Stdout)
+	}
+	return res, err
+}
+
+// Content git reports with the wrong size, or without the newline after
+// it, is refused rather than read short or long.
+func TestFetchFiles_RefusesGarbledContent(t *testing.T) {
+	url, _ := pluginsRepo(t)
+	a := "plugins/a/.claude-plugin/plugin.json" // 19 bytes
+	for name, tamper := range map[string]func(string) string{
+		"size off by one": func(out string) string { return strings.Replace(out, " blob 19\n", " blob 20\n", 1) },
+		"no newline":      func(out string) string { return strings.TrimSuffix(out, "\n") + "x" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &remote.Client{Runner: tamperRunner{tamper}, Git: "git", CacheDir: t.TempDir()}
+			files, _, err := c.FetchFiles(context.Background(), url, "", []string{a})
+			if err == nil || !strings.Contains(err.Error(), "unexpected output") || files != nil {
+				t.Fatalf("got %q, %v; want an unexpected-output error", files, err)
+			}
+		})
 	}
 }
 
