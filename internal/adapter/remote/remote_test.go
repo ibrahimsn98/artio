@@ -183,6 +183,27 @@ func TestFetchFile_LocalRepo(t *testing.T) {
 	}
 }
 
+// A git killed mid-fetch, as at the timeout, leaves its lock files in the
+// cache repository. FetchFile holds its own lock on that repository, so any
+// git lock it finds is stale: it clears them instead of failing every call.
+func TestFetchFile_ClearsStaleGitLocks(t *testing.T) {
+	url, _ := localRepo(t)
+	c := osClient(t)
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatal(err)
+	}
+	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
+	if len(gitDirs) != 1 {
+		t.Fatalf("cache repositories = %v, want one", gitDirs)
+	}
+	if err := os.WriteFile(filepath.Join(gitDirs[0], "shallow.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatalf("fetch after a stale lock: %v", err)
+	}
+}
+
 func TestFetchFile_MissingPathNotFound(t *testing.T) {
 	url, _ := localRepo(t)
 	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")

@@ -284,6 +284,9 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 			return nil, "", fmt.Errorf("git init: %w", err)
 		}
 	}
+	if err := clearStaleLocks(dir); err != nil {
+		return nil, "", err
+	}
 	if _, err := c.git(ctx, repoURL, "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags", repoURL, refOrHead(ref)); err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
@@ -306,6 +309,27 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}
 	return []byte(content), sha, nil
+}
+
+// clearStaleLocks removes the lock files a git killed mid-command, as at the
+// timeout, leaves in a cache repository's git directory; git refuses to run
+// there while they exist. The caller holds the repository's own lock, so no
+// git is running there and every such file is stale.
+func clearStaleLocks(dir string) error {
+	gitDir := filepath.Join(dir, ".git")
+	if !exists(gitDir) {
+		gitDir = dir // a bare repository
+	}
+	locks, err := filepath.Glob(filepath.Join(gitDir, "*.lock"))
+	if err != nil {
+		return err
+	}
+	for _, l := range locks {
+		if err := os.Remove(l); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("clear stale git lock: %w", err)
+		}
+	}
+	return nil
 }
 
 func exists(p string) bool {
