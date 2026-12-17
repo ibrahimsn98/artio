@@ -40,6 +40,13 @@ const status = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+// The badge holds one Revision per side, so match on its whole text.
+const badges = (text: string) =>
+  screen.queryAllByText(
+    (_, el) =>
+      el?.getAttribute("data-slot") === "badge" && el.textContent === text,
+  );
+
 async function openActions(
   user: ReturnType<typeof userEvent.setup>,
   name: string,
@@ -131,7 +138,7 @@ it("update action unless the report says up to date", async () => {
   expect(await hasUpdate(user, "qux")).toBe(true);
   expect(await hasUpdate(user, "new")).toBe(true);
   // The badge is for an available update only.
-  expect(screen.getAllByText("1.0.0 → 1.1.0")).toHaveLength(1);
+  expect(badges("1.0.0 → 1.1.0")).toHaveLength(1);
 });
 
 it("report items of another tool or kind do not count", async () => {
@@ -146,7 +153,7 @@ it("report items of another tool or kind do not count", async () => {
   const user = userEvent.setup();
   renderTab(PluginsTable, "claude-code");
   expect(await hasUpdate(user, "foo")).toBe(true);
-  expect(screen.queryByText("1.0.0 → 1.1.0")).toBeNull();
+  expect(badges("1.0.0 → 1.1.0")).toHaveLength(0);
 });
 
 it("a codex plugin, always unknown, can be updated", async () => {
@@ -366,4 +373,20 @@ it("claude-code keeps the catalog picker", async () => {
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByRole("searchbox")).toBeTruthy();
   expect(within(dialog).queryByLabelText("Package")).toBeNull();
+});
+
+it("the update badge shortens hashes and keeps the full value in the title", async () => {
+  const cur = "0123456789abcdef0123456789abcdef01234567";
+  const next = "fedcba9876543210fedcba9876543210fedcba98";
+  usePlugins(
+    [plugin({ version: "1.0.0" })],
+    [status({ current: cur, latest: next })],
+  );
+  renderTab(PluginsTable, "claude-code");
+  const short = await screen.findByText("0123456789ab");
+  expect(short.getAttribute("title")).toBe(cur);
+  expect(short.className).toContain("font-mono");
+  expect(screen.getByText("fedcba987654").getAttribute("title")).toBe(next);
+  // Semver stays in the normal font.
+  expect(screen.getByText("1.0.0").className).not.toContain("font-mono");
 });

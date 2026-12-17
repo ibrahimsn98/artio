@@ -4,7 +4,6 @@ import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { shortRevision } from "@/lib/revision";
 
 export type Plugin = components["schemas"]["Plugin"];
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
@@ -57,7 +56,11 @@ export function pluginColumns({
       cell: ({ row }) => {
         const u = updateFor(row.original);
         return u ? (
-          <Badge variant="secondary">{`${shortRevision(u.current)} → ${shortRevision(u.latest)}`}</Badge>
+          <Badge variant="secondary">
+            <Revision value={u.current} />
+            {" → "}
+            <Revision value={u.latest} />
+          </Badge>
         ) : null;
       },
     },
