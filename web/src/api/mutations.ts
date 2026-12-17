@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Tab } from "@/lib/capabilities";
+import { outputTail } from "@/lib/output";
 import type { ApiError } from "./client";
 import type { components } from "./schema";
 
@@ -29,10 +30,19 @@ export function useOpMutation<TVars>(opts: {
           qc.invalidateQueries({ queryKey: ["tool", opts.toolId, "catalog"] }),
         );
       }
-      if (res.restartHint) {
-        toast.success(`Restart ${opts.toolName} to apply.`);
+      const title = res.restartHint
+        ? `Restart ${opts.toolName} to apply.`
+        : "Done.";
+      // What the command said ("already up to date", a warning), as the CLI
+      // prints it.
+      const tail = outputTail(res.output);
+      if (tail) {
+        toast.success(title, {
+          description: tail,
+          classNames: { description: "whitespace-pre-line break-words" },
+        });
       } else {
-        toast.success("Done.");
+        toast.success(title);
       }
       await Promise.all(invalidations);
     },
