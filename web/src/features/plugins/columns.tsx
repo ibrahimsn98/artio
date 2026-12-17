@@ -35,7 +35,8 @@ export function pluginColumns({
         p.enabled === undefined ? "" : p.enabled ? "yes" : "no",
       cell: ({ row }) => {
         const p = row.original;
-        if (p.enabled === undefined || !canToggle) {
+        // A remote plugin is only shown: the tool's online account has it.
+        if (p.enabled === undefined || !canToggle || p.remote) {
           return p.enabled === undefined ? "—" : p.enabled ? "Yes" : "No";
         }
         // Controlled by server state: the switch only flips once the list
