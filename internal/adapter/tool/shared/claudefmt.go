@@ -127,9 +127,12 @@ type claudeSourceObject struct {
 }
 
 func parseClaudeSource(raw json.RawMessage) (claudeSourceObject, bool) {
-	var path string
+	var path *string // nil for a JSON null, which is no source
 	if err := json.Unmarshal(raw, &path); err == nil {
-		return claudeSourceObject{Source: "local", Path: path}, true
+		if path == nil {
+			return claudeSourceObject{}, false
+		}
+		return claudeSourceObject{Source: "local", Path: *path}, true
 	}
 	var o claudeSourceObject
 	if err := json.Unmarshal(raw, &o); err != nil {

@@ -513,7 +513,8 @@ func TestCheckClaudeFormat_UnknownReasons(t *testing.T) {
 		{"name": "npmsrc", "version": "2.0.0", "source": {"source": "npm", "package": "npmsrc"}},
 		{"name": "dirsrc", "source": {"source": "directory", "path": "/x"}},
 		{"name": "bad", "source": 42},
-		{"name": "norepo", "source": {"source": "git"}}
+		{"name": "norepo", "source": {"source": "git"}},
+		{"name": "nullsrc", "source": null}
 	]}`
 	rem := &fakeRemote{files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(manifest), sha: shaB}}}
 	in := m1Input(
@@ -523,15 +524,17 @@ func TestCheckClaudeFormat_UnknownReasons(t *testing.T) {
 		plugin("dirsrc@m1", "1.0.0", shaA),
 		plugin("bad@m1", "1.0.0", shaA),
 		plugin("norepo@m1", "1.0.0", shaA),
+		plugin("nullsrc@m1", "1.0.0", shaA),
 	)
 	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
 	want := map[string]string{
-		"nover@m1":  "the marketplace lists no version, and no installed commit is recorded",
-		"mixed@m1":  `versions "1.0.0" and "a1b2c3d" cannot be compared, and no installed commit is recorded`,
-		"npmsrc@m1": `marketplace entry is a "npm" source; no upstream to compare`,
-		"dirsrc@m1": "marketplace entry is a local path; no upstream to compare",
-		"bad@m1":    "marketplace entry has no usable source; no upstream to compare",
-		"norepo@m1": "marketplace entry names no repository; no upstream to compare",
+		"nover@m1":   "the marketplace lists no version, and no installed commit is recorded",
+		"mixed@m1":   `versions "1.0.0" and "a1b2c3d" cannot be compared, and no installed commit is recorded`,
+		"npmsrc@m1":  `marketplace entry is a "npm" source; no upstream to compare`,
+		"dirsrc@m1":  "marketplace entry is a local path; no upstream to compare",
+		"bad@m1":     "marketplace entry has no usable source; no upstream to compare",
+		"norepo@m1":  "marketplace entry names no repository; no upstream to compare",
+		"nullsrc@m1": "marketplace entry has no usable source; no upstream to compare",
 	}
 	for ref, msg := range want {
 		if st := got["plugin:"+ref]; st.State != domain.StateUnknown || st.Error != msg {

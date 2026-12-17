@@ -383,11 +383,11 @@ func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) {
 // relativeSource returns the path of a plugin entry whose source is a path
 // string: a plugin kept in the marketplace's own repository.
 func relativeSource(raw json.RawMessage) (string, bool) {
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
+	var s *string // nil for a JSON null, which is no source
+	if err := json.Unmarshal(raw, &s); err != nil || s == nil {
 		return "", false
 	}
-	return s, true
+	return *s, true
 }
 
 // inRepoManifestPath is where a plugin kept in its marketplace's repository

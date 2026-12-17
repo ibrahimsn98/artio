@@ -149,6 +149,7 @@ func TestClaudeSource(t *testing.T) {
 		{"unknown type", `{"source":"carrier-pigeon"}`, domain.MarketplaceSource{}},
 		{"malformed", `{"source":`, domain.MarketplaceSource{}},
 		{"empty", ``, domain.MarketplaceSource{}},
+		{"null", `null`, domain.MarketplaceSource{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
