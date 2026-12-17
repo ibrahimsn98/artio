@@ -2,10 +2,12 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
+	"github.com/ibrahimsn98/artio/internal/app"
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
@@ -95,6 +97,25 @@ func TestConfigSet_InvalidKeyExit2(t *testing.T) {
 	} {
 		if got := ExitCode(h.run(args...)); got != 2 {
 			t.Errorf("%v: exit %d, want 2", args, got)
+		}
+	}
+}
+
+func TestConfigGet_CoversExactlyAppKeys(t *testing.T) {
+	h := newHarness(t)
+	var got []string
+	for _, r := range settingRows(h.settings.Settings) {
+		got = append(got, r.key)
+	}
+	if !slices.Equal(got, app.SettingKeys()) {
+		t.Fatalf("rows %v != app keys %v", got, app.SettingKeys())
+	}
+	if err := h.run("config", "get"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range app.SettingKeys() {
+		if !strings.Contains(h.out.String(), k) {
+			t.Errorf("config get output missing %s", k)
 		}
 	}
 }

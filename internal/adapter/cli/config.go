@@ -2,41 +2,27 @@ package cli
 
 import (
 	"fmt"
-	"strconv"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
+	"github.com/ibrahimsn98/artio/internal/app"
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
 // settingRow is one key/value pair of the settings, in display order.
 type settingRow struct{ key, value string }
 
-// settingRows is the single list of settings keys `config get` knows. The
-// keys match what SettingsService.Set accepts.
+// settingRows lists every key app.SettingKeys knows with its current value.
 func settingRows(st domain.Settings) []settingRow {
-	rows := []settingRow{
-		{"port", strconv.Itoa(st.Port)},
-		{"update_stale_after", durationText(st.UpdateStaleAfter)},
-		{"command_timeout", durationText(st.CommandTimeout)},
-	}
-	for _, id := range domain.AllToolIDs() {
-		o := st.Tools[id]
-		p := "tools." + string(id) + "."
-		rows = append(rows,
-			settingRow{p + "config_dir", o.ConfigDir},
-			settingRow{p + "binary", o.Binary},
-			settingRow{p + "disabled", strconv.FormatBool(o.Disabled)},
-		)
+	keys := app.SettingKeys()
+	rows := make([]settingRow, 0, len(keys))
+	for _, k := range keys {
+		v, _ := app.SettingValue(st, k) // every listed key is valid
+		rows = append(rows, settingRow{k, v})
 	}
 	return rows
-}
-
-func durationText(d domain.Duration) string {
-	b, _ := d.MarshalText() // never fails
-	return string(b)
 }
 
 func newConfigCmd(d Deps) *cobra.Command {
@@ -68,17 +54,15 @@ func newConfigCmd(d Deps) *cobra.Command {
 						}
 					})
 				}
-				for _, r := range settingRows(st) {
-					if r.key != args[0] {
-						continue
-					}
-					if outputFlag(cmd) == formatJSON {
-						return render(d, formatJSON, r.value, nil)
-					}
-					_, err := fmt.Fprintln(d.Out, r.value)
+				v, err := app.SettingValue(st, args[0])
+				if err != nil {
 					return err
 				}
-				return usageErr("unknown setting %q", args[0])
+				if outputFlag(cmd) == formatJSON {
+					return render(d, formatJSON, v, nil)
+				}
+				_, err = fmt.Fprintln(d.Out, v)
+				return err
 			},
 		},
 		&cobra.Command{

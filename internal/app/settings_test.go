@@ -2,9 +2,11 @@ package app_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ibrahimsn98/artio/internal/app"
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
@@ -107,5 +109,38 @@ func TestSettingsService_LoadError(t *testing.T) {
 func TestApp_UpdatesWired(t *testing.T) {
 	if newEnv(t).app.Updates == nil {
 		t.Fatal("Updates not wired")
+	}
+}
+
+func TestSettingKeys_RoundTripThroughSet(t *testing.T) {
+	sample := func(key string) string {
+		switch {
+		case key == "port":
+			return "8123"
+		case key == "update_stale_after":
+			return "2h"
+		case key == "command_timeout":
+			return "3m"
+		case strings.HasSuffix(key, ".disabled"):
+			return "true"
+		}
+		return "/x/" + key
+	}
+	keys := app.SettingKeys()
+	if len(keys) != 3+3*len(domain.AllToolIDs()) {
+		t.Fatalf("keys = %v", keys)
+	}
+	for _, key := range keys {
+		e := newEnv(t)
+		if err := e.app.Settings.Set(ctx, key, sample(key)); err != nil {
+			t.Fatalf("Set(%s): %v", key, err)
+		}
+		got, err := app.SettingValue(e.settings.Settings, key)
+		if err != nil || got != sample(key) {
+			t.Errorf("app.SettingValue(%s) = %q, %v; want %q", key, got, err, sample(key))
+		}
+	}
+	if _, err := app.SettingValue(domain.DefaultSettings(), "bogus"); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("unknown key err = %v", err)
 	}
 }

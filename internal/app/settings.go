@@ -50,6 +50,53 @@ func (s *SettingsService) Set(ctx context.Context, key, value string) error {
 	return s.Put(ctx, st)
 }
 
+// SettingKeys lists every key Set accepts, in display order. It is the one
+// key list: callers (the CLI's "config get") derive from it.
+func SettingKeys() []string {
+	keys := []string{"port", "update_stale_after", "command_timeout"}
+	for _, id := range domain.AllToolIDs() {
+		for _, f := range toolSettingFields {
+			keys = append(keys, "tools."+string(id)+"."+f)
+		}
+	}
+	return keys
+}
+
+var toolSettingFields = []string{"config_dir", "binary", "disabled"}
+
+// SettingValue returns the text form of one setting, as Set would accept it.
+// An unknown key returns an error wrapping domain.ErrInvalidArgument.
+func SettingValue(st domain.Settings, key string) (string, error) {
+	switch key {
+	case "port":
+		return strconv.Itoa(st.Port), nil
+	case "update_stale_after":
+		return durationText(st.UpdateStaleAfter), nil
+	case "command_timeout":
+		return durationText(st.CommandTimeout), nil
+	}
+	parts := strings.Split(key, ".")
+	if len(parts) == 3 && parts[0] == "tools" {
+		if id, err := domain.ParseToolID(parts[1]); err == nil {
+			o := st.Tools[id]
+			switch parts[2] {
+			case "config_dir":
+				return o.ConfigDir, nil
+			case "binary":
+				return o.Binary, nil
+			case "disabled":
+				return strconv.FormatBool(o.Disabled), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: unknown setting %q", domain.ErrInvalidArgument, key)
+}
+
+func durationText(d domain.Duration) string {
+	b, _ := d.MarshalText() // never fails
+	return string(b)
+}
+
 func applySetting(st *domain.Settings, key, value string) error {
 	switch key {
 	case "port":
