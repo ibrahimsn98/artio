@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ibrahimsn98/artio/internal/app/apptest"
@@ -60,5 +61,17 @@ func TestResolvePort_OK(t *testing.T) {
 	p, err := resolvePort(context.Background(), NewRegistry(a), domain.Codex, port.ToolAdapter.MCP)
 	if err != nil || p == nil {
 		t.Fatalf("p = %v, err = %v", p, err)
+	}
+}
+
+func TestRegistry_DisabledTool(t *testing.T) {
+	r := NewRegistry(&apptest.FakeAdapter{Tool: domain.Tool{ID: domain.Pi}})
+	r.Disable(domain.OMP)
+	_, err := r.Get(domain.OMP)
+	if !errors.Is(err, domain.ErrNotFound) || err.Error() != `tool "omp" is disabled in settings (tools.omp.disabled)` {
+		t.Fatalf("disabled: err = %v", err)
+	}
+	if _, err := r.Get(domain.Codex); !errors.Is(err, domain.ErrNotFound) || strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("absent: err = %v", err)
 	}
 }

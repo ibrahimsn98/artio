@@ -57,15 +57,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 	settingsStore := jsonfile.NewSettingsStore(configFile)
 
 	// A settings file that fails to load must not lock the user out of
-	// "artio config path" (or of fixing it): wire the adapters from the
-	// defaults and let the commands that read settings report the error.
-	settings, err := settingsStore.Load(context.Background())
-	if err != nil {
+	// "artio config path" (or of fixing it), so the graph is still wired,
+	// from the defaults; the CLI then refuses every command that would act
+	// on the tools with those defaults (see cli.Deps.SettingsErr).
+	settings, settingsErr := settingsStore.Load(context.Background())
+	if settingsErr != nil {
 		settings = domain.DefaultSettings()
 	}
 
-	adapters := buildAdapters(home, settings, getenv, filepath.Dir(cacheFile))
-	application := app.New(app.NewRegistry(adapters...), settingsStore, jsonfile.NewUpdateCache(cacheFile), systemClock{})
+	reg := app.NewRegistry(buildAdapters(home, settings, getenv, filepath.Dir(cacheFile))...)
+	reg.Disable(disabledTools(settings)...)
+	application := app.New(reg, settingsStore, jsonfile.NewUpdateCache(cacheFile), systemClock{})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -80,7 +82,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 		})
 	}
 
-	root := cli.NewRootCmd(cli.Deps{App: application, Out: stdout, Err: stderr, In: stdin, IsTTY: isTTY, Serve: serve})
+	root := cli.NewRootCmd(cli.Deps{
+		App: application, Out: stdout, Err: stderr, In: stdin, IsTTY: isTTY, Serve: serve,
+		SettingsErr: settingsErr,
+	})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "artio: %v\n", err)
@@ -117,6 +122,17 @@ func buildAdapters(home string, st domain.Settings, getenv func(string) string, 
 			Remote:    rem,
 			Timeout:   timeout,
 		}))
+	}
+	return out
+}
+
+// disabledTools lists the tools st turns off, which buildAdapters skips.
+func disabledTools(st domain.Settings) []domain.ToolID {
+	var out []domain.ToolID
+	for _, id := range domain.AllToolIDs() {
+		if st.Tools[id].Disabled {
+			out = append(out, id)
+		}
 	}
 	return out
 }

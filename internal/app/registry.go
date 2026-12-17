@@ -11,8 +11,9 @@ import (
 
 // Registry holds the tool adapters, ordered by domain.AllToolIDs.
 type Registry struct {
-	ordered []port.ToolAdapter
-	byID    map[domain.ToolID]port.ToolAdapter
+	ordered  []port.ToolAdapter
+	byID     map[domain.ToolID]port.ToolAdapter
+	disabled map[domain.ToolID]bool
 }
 
 // NewRegistry builds a registry. Adapters with unknown IDs are kept after the
@@ -38,14 +39,39 @@ func NewRegistry(adapters ...port.ToolAdapter) *Registry {
 	return r
 }
 
-// Get returns the adapter for id, or domain.ErrNotFound.
+// Disable records the tools the settings turn off (tools.<id>.disabled),
+// which the composition root leaves out of the registry, so that Get can
+// say why they are missing.
+func (r *Registry) Disable(ids ...domain.ToolID) {
+	if r.disabled == nil {
+		r.disabled = make(map[domain.ToolID]bool, len(ids))
+	}
+	for _, id := range ids {
+		r.disabled[id] = true
+	}
+}
+
+// Get returns the adapter for id, or an error wrapping domain.ErrNotFound
+// that says when the settings disable the tool.
 func (r *Registry) Get(id domain.ToolID) (port.ToolAdapter, error) {
 	a, ok := r.byID[id]
 	if !ok {
+		if r.disabled[id] {
+			return nil, disabledError(id)
+		}
 		return nil, fmt.Errorf("tool %q: %w", id, domain.ErrNotFound)
 	}
 	return a, nil
 }
+
+// disabledError is the not-found error for a tool the settings disable.
+type disabledError domain.ToolID
+
+func (e disabledError) Error() string {
+	return fmt.Sprintf("tool %q is disabled in settings (tools.%s.disabled)", string(e), string(e))
+}
+
+func (disabledError) Unwrap() error { return domain.ErrNotFound }
 
 // All returns the adapters in domain.AllToolIDs order.
 func (r *Registry) All() []port.ToolAdapter {

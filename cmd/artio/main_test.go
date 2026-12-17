@@ -68,3 +68,53 @@ func TestRun_BadOutputExit2(t *testing.T) {
 		t.Fatalf("code %d err %q", code, errb.String())
 	}
 }
+
+// TestRun_InvalidSettingsFailClosed pins I4 end to end: a corrupt settings
+// file stops the commands that act on the tools (exit 2) instead of
+// silently running them on the defaults.
+func TestRun_InvalidSettingsFailClosed(t *testing.T) {
+	noToolBinaries(t)
+	home := t.TempDir()
+	env := map[string]string{"XDG_CONFIG_HOME": home + "/cfg", "XDG_CACHE_HOME": home + "/cache"}
+	path := home + "/cfg/artio/config.json"
+	write(t, path, "{not json")
+	for _, args := range [][]string{{"tools"}, {"mcp", "list", "--tool", "pi"}} {
+		var out, errb bytes.Buffer
+		code := run(append([]string{"--home", home}, args...), strings.NewReader(""), &out, &errb, false, func(k string) string { return env[k] })
+		msg := errb.String()
+		if code != 2 || out.Len() != 0 {
+			t.Fatalf("%v: code %d out %q err %q", args, code, out.String(), msg)
+		}
+		for _, want := range []string{"artio: settings file is invalid", path, "invalid character", "artio config path"} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("%v: stderr %q lacks %q", args, msg, want)
+			}
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"--home", home, "version"}, strings.NewReader(""), &out, &errb, false, func(k string) string { return env[k] }); code != 0 {
+		t.Fatalf("version: code %d err %q", code, errb.String())
+	}
+}
+
+// TestRun_DisabledToolMessage pins I4: a tool turned off in the settings
+// says so, keeping the not-found exit code.
+func TestRun_DisabledToolMessage(t *testing.T) {
+	noToolBinaries(t)
+	home := t.TempDir()
+	env := map[string]string{"XDG_CONFIG_HOME": home + "/cfg", "XDG_CACHE_HOME": home + "/cache"}
+	write(t, home+"/cfg/artio/config.json", `{"version": 1, "tools": {"omp": {"disabled": true}}}`)
+	var out, errb bytes.Buffer
+	code := run([]string{"--home", home, "mcp", "list", "--tool", "omp"}, strings.NewReader(""), &out, &errb, false, func(k string) string { return env[k] })
+	want := "artio: tool \"omp\" is disabled in settings (tools.omp.disabled)\n"
+	if code != 3 || errb.String() != want {
+		t.Fatalf("code %d err %q, want 3 and %q", code, errb.String(), want)
+	}
+}
+
+// noToolBinaries points PATH at an empty directory, so a test that goes
+// through run cannot find, let alone start, a real tool binary.
+func noToolBinaries(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+}

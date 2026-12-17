@@ -247,6 +247,10 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
 
 - Destructive actions confirm unless `--yes` is given.
 - `--output json` uses the same DTOs as the HTTP API.
+- A settings file that fails to load fails closed: every command except `config`, `version`,
+  `help` and shell completion (`serve` included) refuses to run, naming the file's error, and exits
+  with 2 like other invalid input. A tool the settings disable is reported as disabled
+  (`tools.<id>.disabled`), exit 3.
 
 ### HTTP API (REST, `/api/v1`, OpenAPI 3.1, errors as RFC 9457 problem+json)
 

@@ -28,6 +28,9 @@ type Deps struct {
 	// Serve runs the web UI until ctx is cancelled. cmd/artio points it at
 	// the HTTP adapter; "artio serve" fails when it is nil.
 	Serve func(ctx context.Context, r ServeRequest) error
+	// SettingsErr is why artio's settings file failed to load, nil when it
+	// loaded.
+	SettingsErr error
 }
 
 // NewRootCmd builds the artio command tree.
@@ -45,8 +48,10 @@ func NewRootCmd(d Deps) *cobra.Command {
 			if err := checkFormat(outputFlag(cmd)); err != nil {
 				return err
 			}
-			_, _, err := toolFlag(cmd)
-			return err
+			if _, _, err := toolFlag(cmd); err != nil {
+				return err
+			}
+			return checkSettings(cmd, d.SettingsErr)
 		},
 	}
 	root.SetOut(d.Out)
@@ -77,6 +82,43 @@ func NewRootCmd(d Deps) *cobra.Command {
 	)
 	return root
 }
+
+// settingsFree are the top-level commands that run whatever state the
+// settings file is in: "config" reads and shows it (and reports its error
+// itself), the others do not depend on it.
+var settingsFree = map[string]bool{
+	"config": true, "version": true, "help": true, "completion": true,
+	cobra.ShellCompRequestCmd: true, cobra.ShellCompNoDescRequestCmd: true,
+}
+
+// checkSettings fails closed: when the settings file failed to load
+// (loadErr), a command that acts on the tools refuses to run rather than
+// run with the defaults, which could hit a tool the user disabled or the
+// wrong config directory. The settings-free commands, and groups that only
+// print help, still run. The error exits with code 2, like other invalid
+// input, whatever loadErr wraps.
+func checkSettings(cmd *cobra.Command, loadErr error) error {
+	if loadErr == nil || cmd.HasSubCommands() {
+		return nil
+	}
+	top := cmd
+	for top.HasParent() && top.Parent().HasParent() {
+		top = top.Parent()
+	}
+	if settingsFree[top.Name()] {
+		return nil
+	}
+	return invalidSettingsError{loadErr}
+}
+
+// invalidSettingsError is checkSettings' refusal.
+type invalidSettingsError struct{ err error }
+
+func (e invalidSettingsError) Error() string {
+	return fmt.Sprintf("settings file is invalid: %v; fix or remove it (artio config path prints where it is)", e.err)
+}
+
+func (e invalidSettingsError) Unwrap() []error { return []error{domain.ErrInvalidArgument, e.err} }
 
 func outputFlag(cmd *cobra.Command) string {
 	v, _ := cmd.Flags().GetString("output")
