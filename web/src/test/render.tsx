@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
 import type { TableSearch } from "@/components/data-table";
 import type { TabViewProps } from "@/components/tab-views";
@@ -32,6 +32,20 @@ export function renderTab(
         <TooltipProvider>
           <Host />
         </TooltipProvider>
+        <Toaster />
+      </QueryClientProvider>
+    </ThemeProvider>,
+  );
+  return { ...result, queryClient };
+}
+
+// Renders any element with a real query client, tooltips and toasts.
+export function renderWithClient(ui: ReactNode) {
+  const queryClient = new QueryClient();
+  const result = render(
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>{ui}</TooltipProvider>
         <Toaster />
       </QueryClientProvider>
     </ThemeProvider>,

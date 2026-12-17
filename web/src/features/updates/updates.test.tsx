@@ -1,0 +1,194 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import type { ReactNode } from "react";
+import { StrictMode, useState } from "react";
+import { beforeEach, expect, it } from "vitest";
+import { renderWithClient } from "@/test/render";
+import { server } from "@/test/server";
+import { type UpdatesSearch, UpdatesTable } from "./updates-table";
+import { resetCheckOnOpen, useCheckOnOpen } from "./use-check-on-open";
+
+const item = (over: Record<string, unknown>) => ({
+  tool: "claude-code",
+  kind: "plugin",
+  ref: "p@m",
+  current: "1.0.0",
+  latest: "1.1.0",
+  state: "available",
+  ...over,
+});
+
+const report = (stale: boolean, items: unknown[] = []) => ({
+  stale,
+  checkedAt: "2026-12-16T10:00:00Z",
+  items,
+});
+
+const ok = { commands: [], output: "", file: "", restartHint: false };
+
+beforeEach(() => {
+  resetCheckOnOpen();
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+});
+
+function counting(stale: boolean) {
+  const posts: unknown[] = [];
+  server.use(
+    http.get("/api/v1/updates", () => HttpResponse.json(report(stale))),
+    http.post("/api/v1/updates/check", async ({ request }) => {
+      posts.push(await request.text());
+      return HttpResponse.json(report(false, [item({})]));
+    }),
+  );
+  return posts;
+}
+
+let queryClient: QueryClient;
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return (
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </StrictMode>
+  );
+}
+
+it("checks once on open when stale", async () => {
+  const posts = counting(true);
+  const { rerender } = renderHook(() => useCheckOnOpen(), {
+    wrapper: Wrapper,
+  });
+  await waitFor(() => expect(posts).toHaveLength(1));
+  await waitFor(() =>
+    expect(
+      (queryClient.getQueryData(["updates"]) as { stale: boolean }).stale,
+    ).toBe(false),
+  );
+  rerender();
+  rerender();
+  await queryClient.invalidateQueries({ queryKey: ["updates"] });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(posts).toHaveLength(1);
+});
+
+it("does not check when fresh", async () => {
+  const posts = counting(false);
+  renderHook(() => useCheckOnOpen(), { wrapper: Wrapper });
+  await waitFor(() =>
+    expect(queryClient.getQueryData(["updates"])).toBeTruthy(),
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  expect(posts).toHaveLength(0);
+});
+
+it("does not check while the updates query is errored", async () => {
+  const posts: unknown[] = [];
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json({ title: "no", status: 401 }, { status: 401 }),
+    ),
+    http.post("/api/v1/updates/check", async ({ request }) => {
+      posts.push(await request.text());
+      return HttpResponse.json(report(false));
+    }),
+  );
+  renderHook(() => useCheckOnOpen(), { wrapper: Wrapper });
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["updates"])?.status).toBe("error"),
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  expect(posts).toHaveLength(0);
+});
+
+function Host({ initial = {} }: { initial?: UpdatesSearch }) {
+  const [search, setSearch] = useState<UpdatesSearch>(initial);
+  return <UpdatesTable search={search} onSearchChange={setSearch} />;
+}
+
+function useReport() {
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(
+        report(false, [
+          item({}),
+          item({ ref: "weird", state: "unknown", latest: "" }),
+          item({
+            ref: "broken",
+            state: "error",
+            latest: "",
+            error: "git ls-remote failed",
+          }),
+        ]),
+      ),
+    ),
+  );
+}
+
+it("updates table hides unknown by default", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  expect(await screen.findByText("p@m")).toBeTruthy();
+  expect(screen.queryByText("weird")).toBeNull();
+  expect(screen.queryByText("broken")).toBeNull();
+
+  await user.click(
+    screen.getByRole("switch", { name: "Show unknown and errors" }),
+  );
+  expect(await screen.findByText("weird")).toBeTruthy();
+  expect(screen.getByText("broken")).toBeTruthy();
+});
+
+it("shows the item error in a tooltip", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host initial={{ all: true }} />);
+  await user.hover(await screen.findByText("error"));
+  expect(await screen.findAllByText("git ls-remote failed")).not.toHaveLength(
+    0,
+  );
+});
+
+it("updates a plugin through a confirm with the real command", async () => {
+  useReport();
+  const bodies: string[] = [];
+  server.use(
+    http.post("/api/v1/tools/claude-code/plugins/:id/update", ({ params }) => {
+      bodies.push(String(params.id));
+      return HttpResponse.json(ok);
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  await user.click(
+    await screen.findByRole("button", { name: "Actions for p@m" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText("claude plugin update --scope user -- p@m"),
+  ).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(bodies).toEqual(["p@m"]));
+});
+
+it("check now posts without a body and shows the last checked time", async () => {
+  useReport();
+  const bodies: string[] = [];
+  server.use(
+    http.post("/api/v1/updates/check", async ({ request }) => {
+      bodies.push(await request.text());
+      return HttpResponse.json(report(false, [item({ ref: "fresh@m" })]));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  expect(await screen.findByText(/Last checked/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Check now" }));
+  expect(await screen.findByText("fresh@m")).toBeTruthy();
+  expect(bodies).toEqual([""]);
+});
