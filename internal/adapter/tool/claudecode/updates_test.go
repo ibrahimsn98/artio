@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -232,6 +233,66 @@ func TestClaude_UpdatesCheck_LocalIdentityErrors(t *testing.T) {
 	team := byRef["marketplace:team"]
 	if team.State != domain.StateUnknown || !strings.Contains(team.Error, "no local copy") {
 		t.Errorf("team = %+v, want unknown: declared but not added", team)
+	}
+}
+
+// gcsSHA is a .gcs-sha as Claude Code writes it for a marketplace it
+// downloaded instead of cloning: the commit's first 12 digits, 8 zeros and
+// 20 more digits.
+func gcsSHA(commit string) string {
+	return commit[:12] + "00000000" + "0123456789abcdef0123"
+}
+
+func TestClaude_UpdatesCheck_DownloadedMarketplace(t *testing.T) {
+	cases := []struct {
+		name     string
+		gcs      string // .gcs-sha content; "" for none
+		git      bool   // m1 is also a git checkout
+		cur      string
+		state    domain.UpdateState
+		errPart  string
+		gitCalls int
+	}{
+		{name: "current", gcs: gcsSHA(shaB), cur: shaB[:12], state: domain.StateUpToDate},
+		{name: "behind", gcs: gcsSHA(shaA), cur: shaA[:12], state: domain.StateAvailable},
+		{name: "final newline", gcs: gcsSHA(shaB) + "\n", cur: shaB[:12], state: domain.StateUpToDate},
+		// A git checkout is read with git, whatever else is in it.
+		{name: "git checkout", gcs: gcsSHA(shaB), git: true, cur: shaA, state: domain.StateAvailable, gitCalls: 1},
+		// Anything but 40 lowercase hex digits is refused, not guessed at.
+		{name: "short", gcs: shaB[:12], state: domain.StateUnknown, errPart: ".gcs-sha"},
+		{name: "not hex", gcs: "z" + gcsSHA(shaB)[1:], state: domain.StateUnknown, errPart: ".gcs-sha"},
+		{name: "upper case", gcs: strings.ToUpper(gcsSHA(shaB)), state: domain.StateUnknown, errPart: ".gcs-sha"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, home, _, run := checkFixture(t)
+			m1 := filepath.Join(home, ".claude", "plugins", "marketplaces", "m1")
+			writeFile(t, filepath.Join(m1, ".gcs-sha"), tc.gcs)
+			if tc.git {
+				if err := os.MkdirAll(filepath.Join(m1, ".git"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				run.heads = nil // git would fail: no checkout
+			}
+			got, err := a.Updates().Check(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var st domain.UpdateStatus
+			for _, s := range got {
+				if s.Kind == domain.KindMarketplace && s.Ref == "m1" {
+					st = s
+				}
+			}
+			if st.Current != tc.cur || st.Latest != shaB || st.State != tc.state ||
+				(tc.errPart == "") != (st.Error == "") || !strings.Contains(st.Error, tc.errPart) {
+				t.Errorf("m1 = %+v, want current %q latest %s state %s error ~%q", st, tc.cur, shaB, tc.state, tc.errPart)
+			}
+			if calls := run.calls(); len(calls) != tc.gitCalls {
+				t.Errorf("runner calls = %+v, want %d", calls, tc.gitCalls)
+			}
+		})
 	}
 }
 
