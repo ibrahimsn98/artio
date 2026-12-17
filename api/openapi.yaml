@@ -106,24 +106,19 @@ paths:
   /tools/{tool}/plugins:
     get:
       operationId: listPlugins
-      summary: List installed plugins, or the catalog when available=true
+      summary: List installed plugins
       tags: [plugins]
       parameters:
         - $ref: '#/components/parameters/toolParam'
-        - $ref: '#/components/parameters/availableParam'
       responses:
         '200':
           description: Success
           content:
             application/json:
               schema:
-                oneOf:
-                  - type: array
-                    items:
-                      $ref: '#/components/schemas/Plugin'
-                  - type: array
-                    items:
-                      $ref: '#/components/schemas/CatalogEntry'
+                type: array
+                items:
+                  $ref: '#/components/schemas/Plugin'
         default:
           $ref: '#/components/responses/Problem'
     post:
@@ -145,6 +140,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpResult'
+        default:
+          $ref: '#/components/responses/Problem'
+  /tools/{tool}/plugins/catalog:
+    get:
+      operationId: listPluginCatalog
+      summary: List plugins available from marketplace catalogs
+      tags: [plugins]
+      parameters:
+        - $ref: '#/components/parameters/toolParam'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogEntry'
         default:
           $ref: '#/components/responses/Problem'
   /tools/{tool}/plugins/{id}:
@@ -508,14 +521,6 @@ components:
       schema:
         type: boolean
         default: false
-    availableParam:
-      name: available
-      in: query
-      required: false
-      description: List the marketplace catalog instead of installed plugins.
-      schema:
-        type: boolean
-        default: false
   responses:
     Problem:
       description: Error (RFC 9457)
@@ -599,7 +604,7 @@ components:
         name: {type: string}
         marketplace: {type: string}
         version: {type: string}
-        commitSha: {type: string}
+        commitSha: {type: string, x-go-name: CommitSHA}
         source: {type: string}
         enabled: {type: boolean, description: Omitted when the tool has no enabled state.}
         installedAt: {type: string, format: date-time}

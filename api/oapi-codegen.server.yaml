@@ -6,4 +6,5 @@ generate:
 compatibility:
   always-prefix-enum-values: true
 output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
   skip-prune: true

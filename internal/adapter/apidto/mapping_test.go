@@ -1,6 +1,7 @@
 package apidto_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -182,3 +183,11 @@ func TestMapping_ReadOnlyTypes(t *testing.T) {
 	_ = apidto.ToolToDTO(domain.Tool{ID: domain.Pi})
 	_ = apidto.CatalogEntryToDTO(domain.CatalogEntry{Name: "c"})
 }
+
+// A compile-time check that the generated strict interface exposes the plugin
+// catalog as its own operation returning a CatalogEntry slice.
+var _ = func(s apidto.StrictServerInterface) (apidto.ListPluginCatalogResponseObject, error) {
+	return s.ListPluginCatalog(context.Background(), apidto.ListPluginCatalogRequestObject{})
+}
+
+var _ apidto.ListPluginCatalog200JSONResponse = []apidto.CatalogEntry{}

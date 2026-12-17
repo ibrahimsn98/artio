@@ -4,10 +4,7 @@
 package apidto
 
 import (
-	"encoding/json"
 	"time"
-
-	"github.com/oapi-codegen/runtime"
 )
 
 // Defines values for Action.
@@ -117,8 +114,8 @@ const (
 	SourceTypeGit     SourceType = "git"
 	SourceTypeGithub  SourceType = "github"
 	SourceTypeLocal   SourceType = "local"
+	SourceTypeURL     SourceType = "url"
 	SourceTypeUnknown SourceType = "unknown"
-	SourceTypeUrl     SourceType = "url"
 )
 
 // Valid indicates whether the value is a known member of the SourceType enum.
@@ -130,36 +127,36 @@ func (e SourceType) Valid() bool {
 		return true
 	case SourceTypeLocal:
 		return true
-	case SourceTypeUnknown:
+	case SourceTypeURL:
 		return true
-	case SourceTypeUrl:
+	case SourceTypeUnknown:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for ToolId.
+// Defines values for ToolID.
 const (
-	ToolIdClaudeCode ToolId = "claude-code"
-	ToolIdCodex      ToolId = "codex"
-	ToolIdOmp        ToolId = "omp"
-	ToolIdOpencode   ToolId = "opencode"
-	ToolIdPi         ToolId = "pi"
+	ToolIDClaudeCode ToolID = "claude-code"
+	ToolIDCodex      ToolID = "codex"
+	ToolIDOmp        ToolID = "omp"
+	ToolIDOpencode   ToolID = "opencode"
+	ToolIDPi         ToolID = "pi"
 )
 
-// Valid indicates whether the value is a known member of the ToolId enum.
-func (e ToolId) Valid() bool {
+// Valid indicates whether the value is a known member of the ToolID enum.
+func (e ToolID) Valid() bool {
 	switch e {
-	case ToolIdClaudeCode:
+	case ToolIDClaudeCode:
 		return true
-	case ToolIdCodex:
+	case ToolIDCodex:
 		return true
-	case ToolIdOmp:
+	case ToolIDOmp:
 		return true
-	case ToolIdOpencode:
+	case ToolIDOpencode:
 		return true
-	case ToolIdPi:
+	case ToolIDPi:
 		return true
 	default:
 		return false
@@ -168,7 +165,7 @@ func (e ToolId) Valid() bool {
 
 // Defines values for Transport.
 const (
-	TransportHttp  Transport = "http"
+	TransportHTTP  Transport = "http"
 	TransportSse   Transport = "sse"
 	TransportStdio Transport = "stdio"
 	TransportWs    Transport = "ws"
@@ -177,7 +174,7 @@ const (
 // Valid indicates whether the value is a known member of the Transport enum.
 func (e Transport) Valid() bool {
 	switch e {
-	case TransportHttp:
+	case TransportHTTP:
 		return true
 	case TransportSse:
 		return true
@@ -261,12 +258,12 @@ type CatalogEntry struct {
 
 // CheckUpdatesRequest defines model for CheckUpdatesRequest.
 type CheckUpdatesRequest struct {
-	Tools *[]ToolId `json:"tools,omitempty"`
+	Tools *[]ToolID `json:"tools,omitempty"`
 }
 
 // InstallPluginRequest defines model for InstallPluginRequest.
 type InstallPluginRequest struct {
-	Id string `json:"id"`
+	ID string `json:"id"`
 }
 
 // Marketplace defines model for Marketplace.
@@ -299,7 +296,7 @@ type McpServer struct {
 	Name      string             `json:"name"`
 	Scope     *Scope             `json:"scope,omitempty"`
 	Transport Transport          `json:"transport"`
-	Url       *string            `json:"url,omitempty"`
+	URL       *string            `json:"url,omitempty"`
 }
 
 // OpResult defines model for OpResult.
@@ -312,11 +309,11 @@ type OpResult struct {
 
 // Plugin defines model for Plugin.
 type Plugin struct {
-	CommitSha string `json:"commitSha"`
+	CommitSHA string `json:"commitSha"`
 
 	// Enabled Omitted when the tool has no enabled state.
 	Enabled     *bool      `json:"enabled,omitempty"`
-	Id          string     `json:"id"`
+	ID          string     `json:"id"`
 	InstalledAt *time.Time `json:"installedAt,omitempty"`
 	Marketplace string     `json:"marketplace"`
 	Name        string     `json:"name"`
@@ -363,7 +360,7 @@ type Skill struct {
 	Name     string       `json:"name"`
 	Origin   SkillOrigin  `json:"origin"`
 	Path     string       `json:"path"`
-	PluginId *string      `json:"pluginId,omitempty"`
+	PluginID *string      `json:"pluginId,omitempty"`
 	ReadOnly bool         `json:"readOnly"`
 	Scope    Scope        `json:"scope"`
 	Source   *SkillSource `json:"source,omitempty"`
@@ -384,7 +381,7 @@ type SkillDetail struct {
 	Name        string         `json:"name"`
 	Origin      SkillOrigin    `json:"origin"`
 	Path        string         `json:"path"`
-	PluginId    *string        `json:"pluginId,omitempty"`
+	PluginID    *string        `json:"pluginId,omitempty"`
 	ReadOnly    bool           `json:"readOnly"`
 	Scope       Scope          `json:"scope"`
 	Source      *SkillSource   `json:"source,omitempty"`
@@ -401,7 +398,7 @@ type SkillOrigin string
 type SkillSource struct {
 	Commit string `json:"commit"`
 	Repo   string `json:"repo"`
-	Url    string `json:"url"`
+	URL    string `json:"url"`
 }
 
 // SourceType defines model for SourceType.
@@ -413,13 +410,13 @@ type Tool struct {
 	Capabilities []Capability `json:"capabilities"`
 	ConfigDir    string       `json:"configDir"`
 	Detected     bool         `json:"detected"`
-	Id           ToolId       `json:"id"`
+	ID           ToolID       `json:"id"`
 	Name         string       `json:"name"`
 	Version      string       `json:"version"`
 }
 
-// ToolId defines model for ToolId.
-type ToolId string
+// ToolID defines model for ToolId.
+type ToolID string
 
 // ToolOverride defines model for ToolOverride.
 type ToolOverride struct {
@@ -450,17 +447,14 @@ type UpdateStatus struct {
 	Latest    string       `json:"latest"`
 	Ref       string       `json:"ref"`
 	State     UpdateState  `json:"state"`
-	Tool      ToolId       `json:"tool"`
+	Tool      ToolID       `json:"tool"`
 }
 
 // Via defines model for Via.
 type Via string
 
-// AvailableParam defines model for availableParam.
-type AvailableParam = bool
-
-// IdParam defines model for idParam.
-type IdParam = string
+// IDParam defines model for idParam.
+type IDParam = string
 
 // NameParam defines model for nameParam.
 type NameParam = string
@@ -469,7 +463,7 @@ type NameParam = string
 type RevealParam = bool
 
 // ToolParam defines model for toolParam.
-type ToolParam = ToolId
+type ToolParam = ToolID
 
 // ListMcpServersParams defines parameters for ListMcpServers.
 type ListMcpServersParams struct {
@@ -481,23 +475,6 @@ type ListMcpServersParams struct {
 type GetMcpServerParams struct {
 	// Reveal Return secret env and header values unmasked.
 	Reveal *RevealParam `form:"reveal,omitempty" json:"reveal,omitempty"`
-}
-
-// ListPluginsParams defines parameters for ListPlugins.
-type ListPluginsParams struct {
-	// Available List the marketplace catalog instead of installed plugins.
-	Available *AvailableParam `form:"available,omitempty" json:"available,omitempty"`
-}
-
-// ListPlugins200JSONResponseBody0 defines model for ListPlugins200JSONResponseBody.0.
-type ListPlugins200JSONResponseBody0 = []Plugin
-
-// ListPlugins200JSONResponseBody1 defines model for ListPlugins200JSONResponseBody.1.
-type ListPlugins200JSONResponseBody1 = []CatalogEntry
-
-// ListPlugins200JSONResponseBody defines the 200 response body for ListPlugins for application/json ContentType.
-type ListPlugins200JSONResponseBody struct {
-	union json.RawMessage
 }
 
 // PutSettingsJSONRequestBody defines body for PutSettings for application/json ContentType.
@@ -517,65 +494,3 @@ type InstallPluginJSONRequestBody = InstallPluginRequest
 
 // CheckUpdatesJSONRequestBody defines body for CheckUpdates for application/json ContentType.
 type CheckUpdatesJSONRequestBody = CheckUpdatesRequest
-
-// AsListPlugins200JSONResponseBody0 returns the union data inside the ListPlugins200JSONResponseBody as a ListPlugins200JSONResponseBody0
-func (t ListPlugins200JSONResponseBody) AsListPlugins200JSONResponseBody0() (ListPlugins200JSONResponseBody0, error) {
-	var body ListPlugins200JSONResponseBody0
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromListPlugins200JSONResponseBody0 overwrites any union data inside the ListPlugins200JSONResponseBody as the provided ListPlugins200JSONResponseBody0
-func (t *ListPlugins200JSONResponseBody) FromListPlugins200JSONResponseBody0(v ListPlugins200JSONResponseBody0) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeListPlugins200JSONResponseBody0 performs a merge with any union data inside the ListPlugins200JSONResponseBody, using the provided ListPlugins200JSONResponseBody0
-func (t *ListPlugins200JSONResponseBody) MergeListPlugins200JSONResponseBody0(v ListPlugins200JSONResponseBody0) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsListPlugins200JSONResponseBody1 returns the union data inside the ListPlugins200JSONResponseBody as a ListPlugins200JSONResponseBody1
-func (t ListPlugins200JSONResponseBody) AsListPlugins200JSONResponseBody1() (ListPlugins200JSONResponseBody1, error) {
-	var body ListPlugins200JSONResponseBody1
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromListPlugins200JSONResponseBody1 overwrites any union data inside the ListPlugins200JSONResponseBody as the provided ListPlugins200JSONResponseBody1
-func (t *ListPlugins200JSONResponseBody) FromListPlugins200JSONResponseBody1(v ListPlugins200JSONResponseBody1) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeListPlugins200JSONResponseBody1 performs a merge with any union data inside the ListPlugins200JSONResponseBody, using the provided ListPlugins200JSONResponseBody1
-func (t *ListPlugins200JSONResponseBody) MergeListPlugins200JSONResponseBody1(v ListPlugins200JSONResponseBody1) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t ListPlugins200JSONResponseBody) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *ListPlugins200JSONResponseBody) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}

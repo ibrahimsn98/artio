@@ -252,7 +252,8 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
   - `DELETE /{name}`
   - `POST /{name}/update`
 - `/tools/{tool}/plugins`
-  - `GET ?available=true`, `POST`
+  - `GET`, `POST`
+  - `GET /catalog` (available plugins from marketplace catalogs)
   - `DELETE /{id}`
   - `POST /{id}/{enable|disable|update}`
 - `/tools/{tool}/skills`

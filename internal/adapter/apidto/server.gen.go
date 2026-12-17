@@ -60,24 +60,27 @@ type ServerInterface interface {
 	// EnableMcpServer Enable an MCP server
 	// (POST /tools/{tool}/mcp-servers/{name}/enable)
 	EnableMcpServer(w http.ResponseWriter, r *http.Request, tool ToolParam, name NameParam)
-	// ListPlugins List installed plugins, or the catalog when available=true
+	// ListPlugins List installed plugins
 	// (GET /tools/{tool}/plugins)
-	ListPlugins(w http.ResponseWriter, r *http.Request, tool ToolParam, params ListPluginsParams)
+	ListPlugins(w http.ResponseWriter, r *http.Request, tool ToolParam)
 	// InstallPlugin Install a plugin
 	// (POST /tools/{tool}/plugins)
 	InstallPlugin(w http.ResponseWriter, r *http.Request, tool ToolParam)
+	// ListPluginCatalog List plugins available from marketplace catalogs
+	// (GET /tools/{tool}/plugins/catalog)
+	ListPluginCatalog(w http.ResponseWriter, r *http.Request, tool ToolParam)
 	// UninstallPlugin Uninstall a plugin
 	// (DELETE /tools/{tool}/plugins/{id})
-	UninstallPlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam)
+	UninstallPlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam)
 	// DisablePlugin Disable a plugin
 	// (POST /tools/{tool}/plugins/{id}/disable)
-	DisablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam)
+	DisablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam)
 	// EnablePlugin Enable a plugin
 	// (POST /tools/{tool}/plugins/{id}/enable)
-	EnablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam)
+	EnablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam)
 	// UpdatePlugin Update a plugin
 	// (POST /tools/{tool}/plugins/{id}/update)
-	UpdatePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam)
+	UpdatePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam)
 	// ListSkills List skills
 	// (GET /tools/{tool}/skills)
 	ListSkills(w http.ResponseWriter, r *http.Request, tool ToolParam)
@@ -545,24 +548,8 @@ func (siw *ServerInterfaceWrapper) ListPlugins(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListPluginsParams
-
-	// ------------- Optional query parameter "available" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "available", r.URL.Query(), &params.Available, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "available"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "available", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPlugins(w, r, tool, params)
+		siw.Handler.ListPlugins(w, r, tool)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -598,6 +585,32 @@ func (siw *ServerInterfaceWrapper) InstallPlugin(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListPluginCatalog operation middleware
+func (siw *ServerInterfaceWrapper) ListPluginCatalog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tool" -------------
+	var tool ToolParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tool", r.PathValue("tool"), &tool, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tool", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPluginCatalog(w, r, tool)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UninstallPlugin operation middleware
 func (siw *ServerInterfaceWrapper) UninstallPlugin(w http.ResponseWriter, r *http.Request) {
 
@@ -614,7 +627,7 @@ func (siw *ServerInterfaceWrapper) UninstallPlugin(w http.ResponseWriter, r *htt
 	}
 
 	// ------------- Path parameter "id" -------------
-	var id IdParam
+	var id IDParam
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -649,7 +662,7 @@ func (siw *ServerInterfaceWrapper) DisablePlugin(w http.ResponseWriter, r *http.
 	}
 
 	// ------------- Path parameter "id" -------------
-	var id IdParam
+	var id IDParam
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -684,7 +697,7 @@ func (siw *ServerInterfaceWrapper) EnablePlugin(w http.ResponseWriter, r *http.R
 	}
 
 	// ------------- Path parameter "id" -------------
-	var id IdParam
+	var id IDParam
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -719,7 +732,7 @@ func (siw *ServerInterfaceWrapper) UpdatePlugin(w http.ResponseWriter, r *http.R
 	}
 
 	// ------------- Path parameter "id" -------------
-	var id IdParam
+	var id IDParam
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -1024,6 +1037,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/marketplaces/{name}/update", wrapper.UpdateMarketplace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tools/{tool}/plugins", wrapper.ListPlugins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/plugins", wrapper.InstallPlugin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tools/{tool}/plugins/catalog", wrapper.ListPluginCatalog)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tools/{tool}/plugins/{id}", wrapper.UninstallPlugin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/plugins/{id}/enable", wrapper.EnablePlugin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/plugins/{id}/disable", wrapper.DisablePlugin)
@@ -1606,15 +1620,14 @@ func (response EnableMcpServerdefaultApplicationProblemPlusJSONResponse) VisitEn
 }
 
 type ListPluginsRequestObject struct {
-	Tool   ToolParam `json:"tool"`
-	Params ListPluginsParams
+	Tool ToolParam `json:"tool"`
 }
 
 type ListPluginsResponseObject interface {
 	VisitListPluginsResponse(w http.ResponseWriter) error
 }
 
-type ListPlugins200JSONResponse = ListPlugins200JSONResponseBody
+type ListPlugins200JSONResponse []Plugin
 
 func (response ListPlugins200JSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
 
@@ -1685,9 +1698,48 @@ func (response InstallPlugindefaultApplicationProblemPlusJSONResponse) VisitInst
 	return err
 }
 
+type ListPluginCatalogRequestObject struct {
+	Tool ToolParam `json:"tool"`
+}
+
+type ListPluginCatalogResponseObject interface {
+	VisitListPluginCatalogResponse(w http.ResponseWriter) error
+}
+
+type ListPluginCatalog200JSONResponse []CatalogEntry
+
+func (response ListPluginCatalog200JSONResponse) VisitListPluginCatalogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPluginCatalogdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPluginCatalogdefaultApplicationProblemPlusJSONResponse) VisitListPluginCatalogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UninstallPluginRequestObject struct {
 	Tool ToolParam `json:"tool"`
-	Id   IdParam   `json:"id"`
+	ID   IDParam   `json:"id"`
 }
 
 type UninstallPluginResponseObject interface {
@@ -1727,7 +1779,7 @@ func (response UninstallPlugindefaultApplicationProblemPlusJSONResponse) VisitUn
 
 type DisablePluginRequestObject struct {
 	Tool ToolParam `json:"tool"`
-	Id   IdParam   `json:"id"`
+	ID   IDParam   `json:"id"`
 }
 
 type DisablePluginResponseObject interface {
@@ -1767,7 +1819,7 @@ func (response DisablePlugindefaultApplicationProblemPlusJSONResponse) VisitDisa
 
 type EnablePluginRequestObject struct {
 	Tool ToolParam `json:"tool"`
-	Id   IdParam   `json:"id"`
+	ID   IDParam   `json:"id"`
 }
 
 type EnablePluginResponseObject interface {
@@ -1807,7 +1859,7 @@ func (response EnablePlugindefaultApplicationProblemPlusJSONResponse) VisitEnabl
 
 type UpdatePluginRequestObject struct {
 	Tool ToolParam `json:"tool"`
-	Id   IdParam   `json:"id"`
+	ID   IDParam   `json:"id"`
 }
 
 type UpdatePluginResponseObject interface {
@@ -2125,12 +2177,15 @@ type StrictServerInterface interface {
 	// EnableMcpServer Enable an MCP server
 	// (POST /tools/{tool}/mcp-servers/{name}/enable)
 	EnableMcpServer(ctx context.Context, request EnableMcpServerRequestObject) (EnableMcpServerResponseObject, error)
-	// ListPlugins List installed plugins, or the catalog when available=true
+	// ListPlugins List installed plugins
 	// (GET /tools/{tool}/plugins)
 	ListPlugins(ctx context.Context, request ListPluginsRequestObject) (ListPluginsResponseObject, error)
 	// InstallPlugin Install a plugin
 	// (POST /tools/{tool}/plugins)
 	InstallPlugin(ctx context.Context, request InstallPluginRequestObject) (InstallPluginResponseObject, error)
+	// ListPluginCatalog List plugins available from marketplace catalogs
+	// (GET /tools/{tool}/plugins/catalog)
+	ListPluginCatalog(ctx context.Context, request ListPluginCatalogRequestObject) (ListPluginCatalogResponseObject, error)
 	// UninstallPlugin Uninstall a plugin
 	// (DELETE /tools/{tool}/plugins/{id})
 	UninstallPlugin(ctx context.Context, request UninstallPluginRequestObject) (UninstallPluginResponseObject, error)
@@ -2601,11 +2656,10 @@ func (sh *strictHandler) EnableMcpServer(w http.ResponseWriter, r *http.Request,
 }
 
 // ListPlugins operation middleware
-func (sh *strictHandler) ListPlugins(w http.ResponseWriter, r *http.Request, tool ToolParam, params ListPluginsParams) {
+func (sh *strictHandler) ListPlugins(w http.ResponseWriter, r *http.Request, tool ToolParam) {
 	var request ListPluginsRequestObject
 
 	request.Tool = tool
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListPlugins(ctx, request.(ListPluginsRequestObject))
@@ -2660,12 +2714,38 @@ func (sh *strictHandler) InstallPlugin(w http.ResponseWriter, r *http.Request, t
 	}
 }
 
+// ListPluginCatalog operation middleware
+func (sh *strictHandler) ListPluginCatalog(w http.ResponseWriter, r *http.Request, tool ToolParam) {
+	var request ListPluginCatalogRequestObject
+
+	request.Tool = tool
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPluginCatalog(ctx, request.(ListPluginCatalogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPluginCatalog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPluginCatalogResponseObject); ok {
+		if err := validResponse.VisitListPluginCatalogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UninstallPlugin operation middleware
-func (sh *strictHandler) UninstallPlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam) {
+func (sh *strictHandler) UninstallPlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam) {
 	var request UninstallPluginRequestObject
 
 	request.Tool = tool
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.UninstallPlugin(ctx, request.(UninstallPluginRequestObject))
@@ -2688,11 +2768,11 @@ func (sh *strictHandler) UninstallPlugin(w http.ResponseWriter, r *http.Request,
 }
 
 // DisablePlugin operation middleware
-func (sh *strictHandler) DisablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam) {
+func (sh *strictHandler) DisablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam) {
 	var request DisablePluginRequestObject
 
 	request.Tool = tool
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DisablePlugin(ctx, request.(DisablePluginRequestObject))
@@ -2715,11 +2795,11 @@ func (sh *strictHandler) DisablePlugin(w http.ResponseWriter, r *http.Request, t
 }
 
 // EnablePlugin operation middleware
-func (sh *strictHandler) EnablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam) {
+func (sh *strictHandler) EnablePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam) {
 	var request EnablePluginRequestObject
 
 	request.Tool = tool
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.EnablePlugin(ctx, request.(EnablePluginRequestObject))
@@ -2742,11 +2822,11 @@ func (sh *strictHandler) EnablePlugin(w http.ResponseWriter, r *http.Request, to
 }
 
 // UpdatePlugin operation middleware
-func (sh *strictHandler) UpdatePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IdParam) {
+func (sh *strictHandler) UpdatePlugin(w http.ResponseWriter, r *http.Request, tool ToolParam, id IDParam) {
 	var request UpdatePluginRequestObject
 
 	request.Tool = tool
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.UpdatePlugin(ctx, request.(UpdatePluginRequestObject))

@@ -94,7 +94,7 @@ func CapabilitiesToDTO(c domain.Capabilities) []Capability {
 // ToolToDTO maps a tool.
 func ToolToDTO(t domain.Tool) Tool {
 	return Tool{
-		Id:           ToolId(t.ID),
+		ID:           ToolID(t.ID),
 		Name:         t.Name,
 		ConfigDir:    t.ConfigDir,
 		Binary:       t.Binary,
@@ -113,7 +113,7 @@ func MarketplaceSourceToDTO(s domain.MarketplaceSource) MarketplaceSource {
 	case domain.SourceGit:
 		typ = SourceTypeGit
 	case domain.SourceURL:
-		typ = SourceTypeUrl
+		typ = SourceTypeURL
 	case domain.SourceLocal:
 		typ = SourceTypeLocal
 	}
@@ -128,7 +128,7 @@ func MarketplaceSourceFromDTO(s MarketplaceSource) (domain.MarketplaceSource, er
 		typ = domain.SourceGitHub
 	case SourceTypeGit:
 		typ = domain.SourceGit
-	case SourceTypeUrl:
+	case SourceTypeURL:
 		typ = domain.SourceURL
 	case SourceTypeLocal:
 		typ = domain.SourceLocal
@@ -153,11 +153,11 @@ func MarketplaceToDTO(m domain.Marketplace) Marketplace {
 // PluginToDTO maps a plugin.
 func PluginToDTO(p domain.Plugin) Plugin {
 	return Plugin{
-		Id:          p.ID,
+		ID:          p.ID,
 		Name:        p.Name,
 		Marketplace: p.Marketplace,
 		Version:     p.Version,
-		CommitSha:   p.CommitSHA,
+		CommitSHA:   p.CommitSHA,
 		Source:      p.Source,
 		Enabled:     boolPtr(p.Enabled),
 		InstalledAt: timePtr(p.InstalledAt),
@@ -186,7 +186,7 @@ func SkillToDTO(s domain.Skill) Skill {
 		Description: s.Description,
 		Path:        s.Path,
 		Target:      strPtr(s.Target),
-		PluginId:    strPtr(s.PluginID),
+		PluginID:    strPtr(s.PluginID),
 		Origin:      SkillOrigin(s.Origin),
 		Symlink:     s.Symlink,
 		ReadOnly:    s.ReadOnly,
@@ -194,7 +194,7 @@ func SkillToDTO(s domain.Skill) Skill {
 		Scope:       Scope(s.Scope),
 	}
 	if s.Source != nil {
-		out.Source = &SkillSource{Repo: s.Source.Repo, Url: s.Source.URL, Commit: s.Source.Commit}
+		out.Source = &SkillSource{Repo: s.Source.Repo, URL: s.Source.URL, Commit: s.Source.Commit}
 	}
 	return out
 }
@@ -208,7 +208,7 @@ func SkillDetailToDTO(d domain.SkillDetail) SkillDetail {
 	}
 	return SkillDetail{
 		Name: s.Name, Description: s.Description, Path: s.Path, Target: s.Target,
-		PluginId: s.PluginId, Origin: s.Origin, Source: s.Source, Symlink: s.Symlink,
+		PluginID: s.PluginID, Origin: s.Origin, Source: s.Source, Symlink: s.Symlink,
 		ReadOnly: s.ReadOnly, Enabled: s.Enabled, Scope: s.Scope,
 		Frontmatter: fm,
 		Body:        d.Body,
@@ -221,7 +221,7 @@ func MCPServerToDTO(s domain.MCPServer) McpServer {
 		Name:      s.Name,
 		Transport: Transport(s.Transport),
 		Command:   strPtr(s.Command),
-		Url:       strPtr(s.URL),
+		URL:       strPtr(s.URL),
 		Enabled:   boolPtr(s.Enabled),
 		Scope:     scopePtr(s.Scope),
 	}
@@ -263,7 +263,7 @@ func MCPServerFromDTO(s McpServer) (domain.MCPServer, error) {
 		Name:      s.Name,
 		Transport: domain.Transport(s.Transport),
 		Command:   strVal(s.Command),
-		URL:       strVal(s.Url),
+		URL:       strVal(s.URL),
 		Enabled:   boolPtr(s.Enabled),
 	}
 	if s.Scope != nil {
@@ -296,7 +296,7 @@ func OpResultToDTO(r domain.OpResult) OpResult {
 // UpdateStatusToDTO maps one update status.
 func UpdateStatusToDTO(u domain.UpdateStatus) UpdateStatus {
 	return UpdateStatus{
-		Tool:      ToolId(u.Tool),
+		Tool:      ToolID(u.Tool),
 		Kind:      ResourceKind(u.Kind),
 		Ref:       u.Ref,
 		Current:   u.Current,
