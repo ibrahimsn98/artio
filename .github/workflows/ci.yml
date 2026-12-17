@@ -16,11 +16,20 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
       - uses: golangci/golangci-lint-action@v8
         with:
           # Pinned: a new release can add checks and fail an unchanged tree.
           # Bump it on purpose, after running the new version locally.
           version: v2.16.0
+      - run: make web-lint web-test
       - run: make test build
       - name: Test the dev build
         run: go test -race -tags dev ./internal/adapter/httpapi/...
