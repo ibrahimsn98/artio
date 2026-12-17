@@ -239,7 +239,15 @@ func notFoundStderr(err error) bool {
 }
 
 // FetchFile shallow-fetches ref (HEAD when empty) into the cache and returns
-// the content of path at that commit together with the commit sha.
+// the content of path at that commit together with the commit sha. The fetch
+// is blobless: it brings the commit and its trees, and git downloads the one
+// file read on demand, so a large repository costs little more than a small
+// one. A server without filter support sends the whole commit instead.
+//
+// A path missing at that commit gives an error wrapping domain.ErrNotFound
+// with the sha still returned; a missing ref gives domain.ErrNotFound and no
+// sha. The timeout bounds the git work, not the wait for another call on the
+// same repository.
 func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -253,9 +261,6 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if c.CacheDir == "" {
 		return nil, "", invalid("no cache directory configured")
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout())
-	defer cancel()
-
 	sum := sha256.Sum256([]byte(repoURL))
 	base, err := filepath.Abs(c.CacheDir)
 	if err != nil {
@@ -278,19 +283,28 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		return nil, "", fmt.Errorf("lock %s: %w", dir, err)
 	}
 	defer func() { _ = fl.Unlock() }()
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
+	defer cancel()
 
 	if !exists(filepath.Join(dir, ".git")) && !exists(filepath.Join(dir, "HEAD")) {
-		if _, err := c.git(ctx, repoURL, "init", "--quiet", dir); err != nil {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, "", err
+		}
+		if _, err := c.cacheGit(ctx, repoURL, dir, "init", "--quiet"); err != nil {
 			return nil, "", fmt.Errorf("git init: %w", err)
 		}
 	}
-	if _, err := c.git(ctx, repoURL, "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags", repoURL, refOrHead(ref)); err != nil {
+	if err := clearStaleLocks(dir); err != nil {
+		return nil, "", err
+	}
+	if _, err := c.cacheGit(ctx, repoURL, dir, "fetch", "--quiet", "--depth", "1", "--no-tags",
+		"--filter=blob:none", promisorRemote, refOrHead(ref)); err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 		}
 		return nil, "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
 	}
-	out, err := c.git(ctx, repoURL, "-C", dir, "rev-parse", "FETCH_HEAD")
+	out, err := c.cacheGit(ctx, repoURL, dir, "rev-parse", "FETCH_HEAD")
 	if err != nil {
 		return nil, "", fmt.Errorf("git rev-parse: %w", err)
 	}
@@ -298,14 +312,58 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if !hexSHA.MatchString(sha) {
 		return nil, "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
-	content, err := c.git(ctx, repoURL, "-C", dir, "cat-file", "blob", "FETCH_HEAD:"+p)
+	content, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", "FETCH_HEAD:"+p)
 	if err != nil {
 		if notFoundStderr(err) {
-			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
+			return nil, sha, fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
 		}
 		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}
 	return []byte(content), sha, nil
+}
+
+// cacheGit runs git in the cache repository dir of repoURL, with
+// promisorRemote defined (promisorArgs) and automatic maintenance kept in the
+// foreground: a detached gc could outlive the call, still holding a lock
+// that the next call removes as stale (clearStaleLocks). Git passes -c
+// settings on to the git processes it starts.
+func (c *Client) cacheGit(ctx context.Context, repoURL, dir string, args ...string) (string, error) {
+	full := append(promisorArgs(repoURL), "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "-C", dir)
+	return c.git(ctx, repoURL, append(full, args...)...)
+}
+
+// promisorRemote names the remote FetchFile defines only on the command line
+// (promisorArgs), never in the cache repository's config, so the URL and any
+// credentials in it stay off the disk. Git passes -c settings on to the fetch
+// it runs to download a missing blob.
+const promisorRemote = "artio"
+
+// promisorArgs defines promisorRemote as repoURL, a promisor remote: one git
+// may download missing objects from.
+func promisorArgs(repoURL string) []string {
+	r := "remote." + promisorRemote + "."
+	return []string{"-c", r + "url=" + repoURL, "-c", r + "promisor=true"}
+}
+
+// clearStaleLocks removes the lock files a git killed mid-command, as at the
+// timeout, leaves in a cache repository's git directory; git refuses to run
+// there while they exist. The caller holds the repository's own lock, so no
+// git is running there and every such file is stale.
+func clearStaleLocks(dir string) error {
+	gitDir := filepath.Join(dir, ".git")
+	if !exists(gitDir) {
+		gitDir = dir // a bare repository
+	}
+	locks, err := filepath.Glob(filepath.Join(gitDir, "*.lock"))
+	if err != nil {
+		return err
+	}
+	for _, l := range locks {
+		if err := os.Remove(l); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("clear stale git lock: %w", err)
+		}
+	}
+	return nil
 }
 
 func exists(p string) bool {

@@ -3,6 +3,7 @@ package shared
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -93,8 +94,9 @@ type fakeRemote struct {
 }
 
 type fakeFile struct {
-	data []byte
-	sha  string
+	data    []byte
+	sha     string
+	missing bool // the commit sha exists, the file does not
 }
 
 var errNoFake = errors.New("fake remote: no canned answer")
@@ -126,6 +128,9 @@ func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]
 		return nil, "", err
 	}
 	if ff, ok := f.files[key]; ok {
+		if ff.missing {
+			return nil, ff.sha, fmt.Errorf("%w: %s", domain.ErrNotFound, path)
+		}
 		return ff.data, ff.sha, nil
 	}
 	return nil, "", errNoFake

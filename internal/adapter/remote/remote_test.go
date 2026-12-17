@@ -183,11 +183,147 @@ func TestFetchFile_LocalRepo(t *testing.T) {
 	}
 }
 
-func TestFetchFile_MissingPathNotFound(t *testing.T) {
+// FetchFile downloads the one file it reads, not the rest of the commit, and
+// keeps the repository URL, which may carry credentials, off the disk.
+func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
 	url, _ := localRepo(t)
-	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v", err)
+	src := strings.TrimPrefix(url, "file://")
+	if err := os.WriteFile(filepath.Join(src, "big.bin"), []byte(strings.Repeat("x", 1<<16)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, src, "add", ".")
+	runGit(t, src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "big")
+	runGit(t, src, "config", "uploadpack.allowFilter", "true")
+	runGit(t, src, "config", "uploadpack.allowAnySHA1InWant", "true")
+	c := osClient(t)
+	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	if err != nil || string(got) != `{"name":"m"}` {
+		t.Fatalf("got %q %v", got, err)
+	}
+	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
+	if len(gitDirs) != 1 {
+		t.Fatalf("cache repositories = %v, want one", gitDirs)
+	}
+	repo := filepath.Dir(gitDirs[0])
+	missing := runGit(t, repo, "rev-list", "--objects", "--missing=print", "FETCH_HEAD")
+	if big := runGit(t, src, "rev-parse", "HEAD:big.bin"); !strings.Contains(missing, "?"+big) {
+		t.Errorf("big.bin (%s) was downloaded; objects:\n%s", big, missing)
+	}
+	if got := runGit(t, repo, "cat-file", "-t", runGit(t, src, "rev-parse", "HEAD:.claude-plugin/marketplace.json")); got != "blob" {
+		t.Errorf("the file read is not in the cache: %q", got)
+	}
+	cfg, err := os.ReadFile(filepath.Join(repo, ".git", "config")) //nolint:gosec // G304: the test's own temp cache
+	if err != nil || strings.Contains(string(cfg), src) {
+		t.Errorf("cache config holds the repository url (%v):\n%s", err, cfg)
+	}
+}
+
+// A git killed mid-fetch, as at the timeout, leaves its lock files in the
+// cache repository. FetchFile holds its own lock on that repository, so any
+// git lock it finds is stale: it clears them instead of failing every call.
+func TestFetchFile_ClearsStaleGitLocks(t *testing.T) {
+	url, _ := localRepo(t)
+	c := osClient(t)
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatal(err)
+	}
+	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
+	if len(gitDirs) != 1 {
+		t.Fatalf("cache repositories = %v, want one", gitDirs)
+	}
+	if err := os.WriteFile(filepath.Join(gitDirs[0], "shallow.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatalf("fetch after a stale lock: %v", err)
+	}
+}
+
+// recordingRunner runs commands on the host and records them.
+type recordingRunner struct {
+	mu   sync.Mutex
+	cmds []execx.Cmd
+	// before, when set, runs before each command and may fail it.
+	before func(execx.Cmd) error
+}
+
+func (r *recordingRunner) Run(ctx context.Context, c execx.Cmd) (execx.Result, error) {
+	r.mu.Lock()
+	r.cmds = append(r.cmds, c)
+	before := r.before
+	r.mu.Unlock()
+	if before != nil {
+		if err := before(c); err != nil {
+			return execx.Result{}, err
+		}
+	}
+	return execx.OSRunner{}.Run(ctx, c)
+}
+
+func hasArgs(args []string, want ...string) bool {
+	for i := range args {
+		if slices.Equal(args[i:min(i+len(want), len(args))], want) {
+			return true
+		}
+	}
+	return false
+}
+
+// Git may run maintenance in a detached process after a fetch, which could
+// still hold a lock when the next FetchFile clears stale ones. Every git
+// FetchFile runs keeps maintenance in the foreground, within its own lock.
+func TestFetchFile_KeepsMaintenanceInTheForeground(t *testing.T) {
+	url, _ := localRepo(t)
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(run.cmds) == 0 {
+		t.Fatal("no git command ran")
+	}
+	for _, cmd := range run.cmds {
+		if !hasArgs(cmd.Args, "-c", "gc.autoDetach=false") || !hasArgs(cmd.Args, "-c", "maintenance.autoDetach=false") {
+			t.Errorf("git %v may detach maintenance", cmd.Args)
+		}
+	}
+}
+
+// The timeout bounds FetchFile's own git work: time spent waiting for another
+// call on the same repository does not count against it.
+func TestFetchFile_TimeoutStartsWithTheLock(t *testing.T) {
+	url, _ := localRepo(t)
+	entered, hold := make(chan struct{}), 600*time.Millisecond
+	var once sync.Once
+	run := &recordingRunner{before: func(c execx.Cmd) error {
+		if !slices.Contains(c.Args, "fetch") {
+			return nil
+		}
+		first := false
+		once.Do(func() { first = true })
+		if !first {
+			return nil
+		}
+		close(entered)
+		time.Sleep(hold) // a slow fetch that holds the repository
+		return errors.New("slow fetch failed")
+	}}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir(), Timeout: 400 * time.Millisecond}
+	go func() { _, _, _ = c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json") }()
+	<-entered
+	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	if err != nil || string(got) != `{"name":"m"}` {
+		t.Fatalf("second call after waiting %v for the first: %q %v", hold, got, err)
+	}
+}
+
+// A path missing at an existing commit is told apart from a missing ref by
+// the commit sha returned with the error.
+func TestFetchFile_MissingPathNotFound(t *testing.T) {
+	url, sha := localRepo(t)
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha {
+		t.Fatalf("got sha %q, %v; want sha %q with a not-found error", gotSHA, err, sha)
 	}
 }
 
@@ -348,9 +484,9 @@ func TestErrors_RedactCredentials(t *testing.T) {
 
 func TestFetchFile_MissingRefNotFound(t *testing.T) {
 	url, _ := localRepo(t)
-	_, _, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v", err)
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != "" {
+		t.Fatalf("got sha %q, %v; want no sha with a not-found error", gotSHA, err)
 	}
 }
 

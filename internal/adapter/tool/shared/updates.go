@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,32 +33,60 @@ type refResult struct {
 	err error
 }
 
-// lsRemoteAll resolves each distinct ref once, at most updateParallelism at
-// a time.
-func lsRemoteAll(ctx context.Context, r Remote, refs []gitRef) map[gitRef]refResult {
-	out := make(map[gitRef]refResult, len(refs))
-	var uniq []gitRef
-	for _, k := range refs {
-		if _, seen := out[k]; !seen {
-			out[k] = refResult{}
+// fileRef is a file to read from a remote repository at a ref.
+type fileRef struct{ url, ref, path string }
+
+// fileResult is the outcome of one FetchFile.
+type fileResult struct {
+	data []byte
+	sha  string // the commit read, also set when the file is missing there
+	err  error
+}
+
+// resolveAll calls f once per distinct key, at most updateParallelism at a
+// time, and returns the results by key.
+func resolveAll[K comparable, V any](keys []K, f func(K) V) map[K]V {
+	seen := make(map[K]bool, len(keys))
+	var uniq []K
+	for _, k := range keys {
+		if !seen[k] {
+			seen[k] = true
 			uniq = append(uniq, k)
 		}
 	}
-	results := make([]refResult, len(uniq))
+	results := make([]V, len(uniq))
 	var g errgroup.Group
 	g.SetLimit(updateParallelism)
 	for i, k := range uniq {
 		g.Go(func() error {
-			sha, err := r.LsRemote(ctx, k.url, k.ref)
-			results[i] = refResult{sha: sha, err: err}
+			results[i] = f(k)
 			return nil
 		})
 	}
 	_ = g.Wait()
+	out := make(map[K]V, len(uniq))
 	for i, k := range uniq {
 		out[k] = results[i]
 	}
 	return out
+}
+
+// lsRemoteAll resolves each distinct ref once, at most updateParallelism at
+// a time.
+func lsRemoteAll(ctx context.Context, r Remote, refs []gitRef) map[gitRef]refResult {
+	return resolveAll(refs, func(k gitRef) refResult {
+		sha, err := r.LsRemote(ctx, k.url, k.ref)
+		return refResult{sha: sha, err: err}
+	})
+}
+
+// fetchFileAll reads each distinct file once, at most updateParallelism at
+// a time.
+func fetchFileAll(ctx context.Context, r Remote, files []fileRef) map[fileRef]fileResult {
+	return resolveAll(files, func(k fileRef) fileResult {
+		data, sha, err := r.FetchFile(ctx, k.url, k.ref, k.path)
+		return fileResult{data: data, sha: sha, err: err}
+	})
 }
 
 // sameCommit reports whether two commit ids name the same commit, allowing
@@ -202,10 +231,21 @@ type remoteManifest struct {
 //
 // A marketplace is available when its local identity differs from the
 // upstream one: the commit sha, or the manifest hash when the local identity
-// is a file hash. A plugin compares its Version with the upstream manifest's
-// (compareVersions). When that is StateUnknown and the plugin has a
-// CommitSHA, a git source in the manifest (github, git, git-subdir or url)
-// is compared by commit: its pinned "sha", else LsRemote of its ref.
+// is a file hash.
+//
+// A plugin compares its Version with the version its marketplace entry lists
+// (compareVersions). That version is taken as is, although Claude Code
+// prefers the plugin.json version when both are set (its docs advise against
+// setting both). When the comparison is StateUnknown and the entry gives a
+// git source (github, git, git-subdir or url), the plugin is compared
+// upstream the way Claude Code computes a version: from the plugin's own
+// plugin.json, from the commit only when it declares none. The installed
+// commit is compared with the upstream one (the pinned "sha", else LsRemote
+// of the ref). When that moved, or no commit is recorded, a plugin that
+// declares a version (see declaredVersion) is compared with the version its
+// plugin.json declares upstream instead, so a new commit that keeps the
+// version is no update.
+//
 // Anything that cannot be decided is StateUnknown, with Error saying why: a
 // source that failed, or what was missing to compare; the check itself never
 // fails. Items keep the input order, marketplaces first.
@@ -236,34 +276,140 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 		out = append(out, marketplaceStatus(in.Tool, m.Name, locals[i], localErrs[i], remotes[i]))
 	}
 
-	var pending []int // indexes into out awaiting LsRemote
-	var refs []gitRef
+	var waits []upstreamWait
 	for _, p := range in.Plugins {
-		st, ref := pluginStatus(in.Tool, p, byName, remotes)
-		if ref != nil {
+		st, w := pluginStatus(in.Tool, p, byName, remotes)
+		if w != nil {
 			if o.Remote == nil {
-				st.Error = errNoRemote.Error()
+				st.State, st.Error = domain.StateUnknown, errNoRemote.Error()
 			} else {
-				pending = append(pending, len(out))
-				refs = append(refs, *ref)
+				w.out = len(out)
+				waits = append(waits, *w)
 			}
 		}
 		out = append(out, st)
 	}
-	if len(refs) > 0 {
-		heads := lsRemoteAll(ctx, o.Remote, refs)
-		for j, i := range pending {
-			res := heads[refs[j]]
-			if res.err != nil {
-				out[i].Error = res.err.Error()
-				continue
-			}
-			out[i].Latest = res.sha
-			out[i].State = commitState(out[i].Current, res.sha)
-			out[i].Error = commitReason(out[i].Current, res.sha)
+	resolveUpstream(ctx, o.Remote, out, waits)
+	return out
+}
+
+// pluginManifestPath is where a plugin keeps its manifest, under its root.
+const pluginManifestPath = ".claude-plugin/plugin.json"
+
+// upstreamWait is a plugin whose state waits on its upstream repository.
+type upstreamWait struct {
+	out     int    // index of the plugin's status in the result
+	url     string // the repository
+	ref     string // its ref to follow, "" for HEAD
+	sha     string // the commit the marketplace pins, "" to follow ref
+	path    string // the plugin's root in the repository, "" for its root
+	commit  string // the installed commit, "" when none is recorded
+	version string // the installed version the plugin declares, see declaredVersion
+}
+
+// manifestRef is the plugin's upstream plugin.json: at the pinned commit,
+// else at the ref, where Claude Code reads it too.
+func (w upstreamWait) manifestRef() fileRef {
+	return fileRef{url: w.url, ref: cmp.Or(w.sha, w.ref), path: path.Join(w.path, pluginManifestPath)}
+}
+
+// resolveUpstream settles the plugins waiting on their upstream (see
+// CheckClaudeFormat): first the commits, with one LsRemote per distinct ref,
+// then the plugin.json of each plugin that declares a version and whose
+// commit moved or is not recorded.
+func resolveUpstream(ctx context.Context, r Remote, out []domain.UpdateStatus, waits []upstreamWait) {
+	var refs []gitRef
+	for _, w := range waits {
+		if w.commit != "" && w.sha == "" {
+			refs = append(refs, gitRef{url: w.url, ref: w.ref})
 		}
 	}
-	return out
+	heads := lsRemoteAll(ctx, r, refs)
+	var reads []upstreamWait
+	for _, w := range waits {
+		if w.commit != "" && w.sha == "" {
+			st := &out[w.out]
+			res := heads[gitRef{url: w.url, ref: w.ref}]
+			if res.err != nil {
+				st.Error = res.err.Error()
+				continue
+			}
+			st.Latest = res.sha
+			st.State = commitState(w.commit, res.sha)
+			st.Error = commitReason(w.commit, res.sha)
+			if st.State != domain.StateAvailable || w.version == "" {
+				continue
+			}
+		}
+		reads = append(reads, w)
+	}
+	files := make([]fileRef, len(reads))
+	for i, w := range reads {
+		files[i] = w.manifestRef()
+	}
+	manifests := fetchFileAll(ctx, r, files)
+	for _, w := range reads {
+		settleByManifest(&out[w.out], w, manifests[w.manifestRef()])
+	}
+}
+
+// settleByManifest decides a plugin by the version its upstream plugin.json
+// declares. When it declares none Claude Code falls back to the commit, so
+// the commit comparison already made stands.
+func settleByManifest(st *domain.UpdateStatus, w upstreamWait, res fileResult) {
+	latest, err := manifestVersion(res)
+	switch {
+	case err != nil:
+		st.State, st.Error = domain.StateUnknown, "read upstream plugin.json: "+err.Error()
+	case isPlaceholderVersion(latest):
+		if w.commit == "" {
+			st.Error = "the upstream plugin.json declares no version, and no installed commit is recorded"
+		}
+	default:
+		st.Current, st.Latest = w.version, latest
+		st.State = compareVersions(w.version, latest)
+		st.Error = ""
+		if st.State == domain.StateUnknown {
+			st.Error = versionReason(w.version, latest)
+		}
+	}
+}
+
+// manifestVersion is the version a fetched plugin.json declares. A file
+// missing at a commit that exists declares none; a commit or ref that cannot
+// be found is an error.
+func manifestVersion(res fileResult) (string, error) {
+	if errors.Is(res.err, domain.ErrNotFound) && res.sha != "" {
+		return "", nil
+	}
+	if res.err != nil {
+		return "", res.err
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(res.data, &m); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(m.Version), nil
+}
+
+// declaredVersion returns the version a plugin declares, trimmed: "" for a
+// placeholder, and for the version Claude Code derives from the installed
+// commit when the plugin declares none (the commit's first 12 hex digits,
+// followed by "-<suffix>" for git-subdir sources).
+func declaredVersion(p domain.Plugin) string {
+	v := strings.TrimSpace(p.Version)
+	head, _, _ := strings.Cut(v, "-")
+	if isPlaceholderVersion(v) || (isHex(head) && sameCommit(head, p.CommitSHA)) {
+		return ""
+	}
+	return v
+}
+
+// isHex reports whether s is a non-empty run of hex digits.
+func isHex(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789abcdefABCDEF") == ""
 }
 
 // fetchClaudeManifest reads a marketplace's upstream manifest.
@@ -345,9 +491,10 @@ func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r
 }
 
 // pluginStatus decides a plugin's state from its marketplace's upstream
-// manifest. A non-nil ref means the state hangs on LsRemote of that ref,
-// with Current already set to the plugin's commit.
-func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *gitRef) {
+// manifest, as far as it can without a remote call. A non-nil wait means the
+// state hangs on the plugin's upstream repository (see resolveUpstream), with
+// Current already set to the installed commit when one is recorded.
+func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *upstreamWait) {
 	st := domain.UpdateStatus{Tool: tool, Kind: domain.KindPlugin, Ref: p.ID, Current: p.Version, State: domain.StateUnknown}
 	name, mkt := p.Name, p.Marketplace
 	if name == "" || mkt == "" {
@@ -375,22 +522,33 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 	if st.State != domain.StateUnknown {
 		return st, nil
 	}
-	if p.CommitSHA == "" {
+	declared := declaredVersion(p)
+	src, ok := pluginGitSource(entry.Source)
+	if p.CommitSHA == "" && (declared == "" || !ok) {
 		st.Error = versionReason(p.Version, entry.Version) + ", and no installed commit is recorded"
 		return st, nil
 	}
-	src, ok := pluginGitSource(entry.Source)
 	if !ok {
 		st.Error = noUpstreamReason(entry.Source)
 		return st, nil
 	}
+	w := &upstreamWait{url: src.URL, ref: src.Ref, sha: src.SHA, commit: p.CommitSHA, version: declared}
+	if src.Source == "git-subdir" {
+		w.path = src.Path
+	}
+	if p.CommitSHA == "" {
+		return st, w
+	}
 	st.Current, st.Latest = p.CommitSHA, ""
-	if src.SHA != "" {
-		st.Latest = src.SHA
-		st.State = commitState(st.Current, st.Latest)
+	if src.SHA == "" {
+		return st, w
+	}
+	st.Latest = src.SHA
+	st.State = commitState(st.Current, st.Latest)
+	if st.State != domain.StateAvailable || declared == "" {
 		return st, nil
 	}
-	return st, &gitRef{url: src.URL, ref: src.Ref}
+	return st, w
 }
 
 // noUpstreamReason explains a plugin entry whose source is not a git
