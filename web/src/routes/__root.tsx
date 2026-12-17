@@ -1,4 +1,5 @@
-import { createRootRoute, Outlet } from "@tanstack/react-router";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ModeToggle } from "@/components/mode-toggle";
 import { SessionGate } from "@/components/session-gate";
@@ -9,9 +10,11 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-export const Route = createRootRoute({
-  component: RootLayout,
-});
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
+  {
+    component: RootLayout,
+  },
+);
 
 function RootLayout() {
   return (
@@ -26,9 +29,9 @@ function RootLayout() {
                 <ModeToggle />
               </div>
             </header>
-            <main className="flex-1 p-6">
+            <div className="flex-1 p-6">
               <Outlet />
-            </main>
+            </div>
           </SidebarInset>
         </SidebarProvider>
       </TooltipProvider>

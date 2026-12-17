@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { BellIcon, LayoutDashboardIcon, SettingsIcon } from "lucide-react";
 import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
@@ -33,10 +33,11 @@ function landingTab(tool: Tool): Tab {
   return TAB_ORDER.find((t) => supports(tool, t, "list")) ?? "plugins";
 }
 
-function ToolItem({ tool }: { tool: Tool }) {
+function ToolItem({ tool, pathname }: { tool: Tool; pathname: string }) {
   const link = (
     <SidebarMenuButton
       asChild
+      isActive={pathname.startsWith(`/tools/${tool.id}/`)}
       className={tool.detected ? undefined : "text-muted-foreground"}
     >
       <Link
@@ -66,6 +67,7 @@ function ToolItem({ tool }: { tool: Tool }) {
 export function AppSidebar() {
   const tools = useQuery(toolsQuery());
   const updates = useQuery(updatesQuery());
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const available =
     updates.data?.items.filter((i) => i.state === "available").length ?? 0;
 
@@ -80,7 +82,7 @@ export function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild>
+                  <SidebarMenuButton asChild isActive={pathname === "/"}>
                     <Link to="/">
                       <LayoutDashboardIcon />
                       <span>Overview</span>
@@ -88,7 +90,7 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild>
+                  <SidebarMenuButton asChild isActive={pathname === "/updates"}>
                     <Link to="/updates">
                       <BellIcon />
                       <span>Updates</span>
@@ -109,7 +111,7 @@ export function AppSidebar() {
                   <SidebarMenuSkeleton />
                 ) : (
                   tools.data?.map((tool) => (
-                    <ToolItem key={tool.id} tool={tool} />
+                    <ToolItem key={tool.id} tool={tool} pathname={pathname} />
                   ))
                 )}
               </SidebarMenu>
@@ -119,7 +121,10 @@ export function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname === "/settings"}
+                  >
                     <Link to="/settings">
                       <SettingsIcon />
                       <span>Settings</span>

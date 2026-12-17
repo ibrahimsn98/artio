@@ -10,9 +10,13 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { routeTree } from "./routeTree.gen";
 
-export function createAppRouter(initialPath?: string) {
+export function createAppRouter(
+  queryClient: QueryClient,
+  initialPath?: string,
+) {
   return createRouter({
     routeTree,
+    context: { queryClient },
     history: initialPath
       ? createMemoryHistory({ initialEntries: [initialPath] })
       : undefined,
@@ -38,7 +42,7 @@ export function App({ initialPath }: { initialPath?: string }) {
         },
       }),
   );
-  const [router] = useState(() => createAppRouter(initialPath));
+  const [router] = useState(() => createAppRouter(queryClient, initialPath));
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>

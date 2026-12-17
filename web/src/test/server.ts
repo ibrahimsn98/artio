@@ -5,6 +5,9 @@ import { tools } from "./fixtures";
 // Fixture-backed defaults; tests override with server.use().
 export const handlers = [
   http.get("/api/v1/tools", () => HttpResponse.json(tools)),
+  http.get("/api/v1/tools/:tool/plugins", () => HttpResponse.json([])),
+  http.get("/api/v1/tools/:tool/skills", () => HttpResponse.json([])),
+  http.get("/api/v1/tools/:tool/mcp-servers", () => HttpResponse.json([])),
   http.get("/api/v1/updates", () =>
     HttpResponse.json({ stale: false, items: [] }),
   ),
