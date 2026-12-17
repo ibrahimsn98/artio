@@ -177,7 +177,7 @@ it("validates command required for stdio", async () => {
   expect(await within(dialog).findByText("Command is required")).toBeTruthy();
 });
 
-it("rejects duplicate keys and a bad url", async () => {
+it("rejects duplicate keys and an empty url", async () => {
   useList([]);
   const user = userEvent.setup();
   renderTab(McpTable, "claude-code");
@@ -196,17 +196,36 @@ it("rejects duplicate keys and a bad url", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Continue" }));
   expect(await within(dialog).findByText("Duplicate key")).toBeTruthy();
 
-  expect(
+  const withUrl = (url: string) =>
     mcpFormSchema.safeParse({
       name: "x",
       transport: "http",
       command: "",
       args: [],
       env: [],
-      url: "nope",
+      url,
       headers: [],
-    }).success,
-  ).toBe(false);
+    }).success;
+  expect(withUrl("")).toBe(false);
+  expect(withUrl("   ")).toBe(false);
+});
+
+it("a templated url, as tools allow, is accepted and saved", async () => {
+  // Tools expand ${VAR} and ${VAR:-default} in a url, so it need not parse
+  // as a URL; the server only requires one.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the tool's syntax, not JS
+  const templated = "${API_BASE:-https://x}/mcp";
+  useList([{ ...remote, url: templated }]);
+  const bodies = capturePut("claude-code", "web");
+  const user = userEvent.setup();
+  renderTab(McpTable, "claude-code");
+  await openActions(user, "web");
+  await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]?.url).toBe(templated);
 });
 
 it("add posts a new server through the confirm dialog", async () => {

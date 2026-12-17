@@ -63,7 +63,9 @@ export const mcpFormSchema = z.discriminatedUnion("transport", [
   z.object({
     ...shared,
     transport: z.enum(["http", "sse", "ws"]),
-    url: z.url("Enter a valid URL"),
+    // Not z.url(): tools expand ${VAR:-default} in a url, so a valid one
+    // need not parse. Like the server, require only that there is one.
+    url: z.string().trim().min(1, "URL is required"),
     headers: kvList,
   }),
 ]);
