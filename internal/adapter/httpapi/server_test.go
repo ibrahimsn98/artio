@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -47,6 +48,23 @@ func newTransport(t *testing.T) *http.Transport {
 	tr := &http.Transport{}
 	t.Cleanup(tr.CloseIdleConnections)
 	return tr
+}
+
+// wireLogin follows the printed login URL with a fresh cookie jar and
+// returns a client that holds the session.
+func wireLogin(t *testing.T, tr http.RoundTripper, authURL *url.URL) *http.Client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Transport: tr, Jar: jar}
+	resp, err := client.Get(authURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" || len(jar.Cookies(authURL)) != 1 {
+		t.Fatalf("login: %d at %s, %d cookies", resp.StatusCode, resp.Request.URL, len(jar.Cookies(authURL)))
+	}
+	return client
 }
 
 // serveRun is a Serve running on a free port until its test ends.
@@ -136,11 +154,25 @@ func TestServe_DevFlagAcceptedInDevBuild(t *testing.T) {
 	go func() {
 		errc <- Serve(ctx, newFixture(t).app, ServeOptions{Dev: true, NoOpen: true, Out: out})
 	}()
-	if l := recv(t, out); !strings.HasPrefix(l, "artio UI: http://127.0.0.1:") {
-		t.Fatalf("line %q", l)
+	main := recv(t, out)
+	if !strings.HasPrefix(main, "artio UI: http://127.0.0.1:") {
+		t.Fatalf("line %q", main)
 	}
-	if l := recv(t, out); !strings.HasPrefix(l, "artio dev UI: http://localhost:5173/auth?token=") {
-		t.Fatalf("line %q", l)
+	dev := recv(t, out)
+	if !strings.HasPrefix(dev, "artio dev UI: http://localhost:5173/auth?token=") {
+		t.Fatalf("line %q", dev)
+	}
+	// Each URL carries its own single-use token.
+	mainURL, err := url.Parse(strings.TrimSpace(strings.TrimPrefix(main, "artio UI: ")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	devURL, err := url.Parse(strings.TrimSpace(strings.TrimPrefix(dev, "artio dev UI: ")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mt, dt := mainURL.Query().Get("token"), devURL.Query().Get("token"); len(mt) != 43 || len(dt) != 43 || mt == dt {
+		t.Fatal("the dev URL must carry its own 43-char token")
 	}
 	cancel()
 	if err := <-errc; err != nil {
@@ -172,15 +204,42 @@ func TestServe_EndToEnd(t *testing.T) {
 	}
 
 	// Log in: 303 to /, which serves the UI, and the jar keeps the cookie.
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Transport: tr, Jar: jar}
+	client := wireLogin(t, tr, authURL)
+	token := authURL.Query().Get("token")
+	if c := client.Jar.Cookies(authURL)[0]; c.Value == token || len(c.Value) != 43 {
+		t.Fatal("the session cookie must be a fresh 43-char value, not the token")
+	}
+
+	// The same browser reopening the link lands on the UI again.
 	resp, err = client.Get(authURL.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" || len(jar.Cookies(authURL)) != 1 {
-		t.Fatalf("login: %d at %s, cookies %v", resp.StatusCode, resp.Request.URL, jar.Cookies(authURL))
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" {
+		t.Fatalf("relogin: %d at %s", resp.StatusCode, resp.Request.URL)
+	}
+	// Any other browser is refused: the link is spent.
+	resp, err = (&http.Client{Transport: tr}).Get(authURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var used struct{ Detail string }
+	_ = json.NewDecoder(resp.Body).Decode(&used)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || used.Detail != "this login link was already used; restart artio serve for a new one" {
+		t.Fatalf("second browser: %d %q", resp.StatusCode, used.Detail)
+	}
+	// The token is no session cookie.
+	req, _ := http.NewRequest(http.MethodGet, base+"/api/v1/tools", nil)
+	req.Header.Set("Cookie", "artio_session="+token)
+	resp, err = (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("token as cookie: %d", resp.StatusCode)
 	}
 
 	send := func(method, path, origin, host string) int {
@@ -338,10 +397,9 @@ func TestServe_DrainsInFlightRequests(t *testing.T) {
 	run := startServe(t, a, ServeOptions{NoOpen: true})
 	authURL := run.url
 	base := "http://" + authURL.Host
+	client := wireLogin(t, newTransport(t), authURL)
 	req, _ := http.NewRequest(http.MethodPost, base+"/api/v1/tools/pi/plugins/p1@m1/update", nil)
 	req.Header.Set("Origin", base)
-	req.AddCookie(&http.Cookie{Name: "artio_session", Value: authURL.Query().Get("token")}) //nolint:gosec // a request cookie sends only name=value
-	client := &http.Client{Transport: newTransport(t)}
 	status := make(chan int, 1)
 	go func() {
 		resp, err := client.Do(req)

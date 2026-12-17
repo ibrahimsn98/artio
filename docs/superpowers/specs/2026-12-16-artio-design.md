@@ -274,8 +274,10 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
 ### Local security
 
 - Bind to `127.0.0.1` only.
-- A random 256-bit token is created per launch and printed and opened as `/auth?token=…`. It sets an
-  `HttpOnly; SameSite=Strict` cookie, then redirects to `/`.
+- A random 256-bit token is created per launch and printed and opened as `/auth?token=…`. The login
+  link works once: it exchanges the token for a separate random session cookie
+  (`HttpOnly; SameSite=Strict`), then redirects to `/`. Reopening it in the same browser redirects to
+  `/`; a second browser needs a restart of `artio serve`.
 - Every `/api` request requires the cookie.
 - Host header allowlist: `127.0.0.1:<port>` and `localhost:<port>`. This blocks DNS rebinding.
 - Non-GET requests must carry a matching `Origin` header.

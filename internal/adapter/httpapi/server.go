@@ -37,8 +37,12 @@ type Config struct {
 	// Port is the port the server is bound to; the Host and Origin
 	// allowlists are built from it.
 	Port int
-	// Token is the per-launch session token.
+	// Token is the single-use login token of the printed URL. /auth trades
+	// it, once, for a separate random session cookie.
 	Token string
+	// DevToken is the single-use login token of the dev URL. Only a dev
+	// build with Dev set accepts it.
+	DevToken string
 	// DistFS holds the built web UI, with index.html at its root.
 	DistFS fs.FS
 	// Dev adds the Vite dev server to the allowlists. Release builds ignore it.
@@ -91,8 +95,9 @@ type ServeOptions struct {
 	Dev bool
 	// DistFS holds the built web UI, with index.html at its root.
 	DistFS fs.FS
-	// Out receives the "artio UI: <url>" line. It is the only place the
-	// session token is ever shown: artio logs no request.
+	// Out receives the "artio UI: <url>" line. It is the only place a
+	// login token is ever shown, and no session id is shown at all: artio
+	// logs no request.
 	Out io.Writer
 	// Open opens a URL in a browser. Nil means the platform opener: open on
 	// macOS, xdg-open on Linux. Tests inject one that launches nothing.
@@ -100,8 +105,8 @@ type ServeOptions struct {
 }
 
 // Serve runs the UI and the API on 127.0.0.1 until ctx is cancelled, then
-// lets in-flight requests finish for up to 5s before closing them. A new
-// session token is minted for every run and never stored.
+// lets in-flight requests finish for up to 5s before closing them. New
+// single-use login tokens are minted for every run and never stored.
 func Serve(ctx context.Context, a *app.App, o ServeOptions) error {
 	if o.Dev && !devAllowed {
 		return fmt.Errorf("%w: dev mode requires a dev build", domain.ErrInvalidArgument)
@@ -114,13 +119,21 @@ func Serve(ctx context.Context, a *app.App, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
+	var devToken string
+	if devAllowed && o.Dev {
+		// The dev URL gets its own single-use token, so opening one link
+		// does not spend the other.
+		if devToken, err = NewToken(); err != nil {
+			return err
+		}
+	}
 	ln, err := listen(o.Port)
 	if err != nil {
 		return err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           NewServer(a, Config{Port: port, Token: token, DistFS: o.DistFS, Dev: o.Dev}),
+		Handler:           NewServer(a, Config{Port: port, Token: token, DevToken: devToken, DistFS: o.DistFS, Dev: o.Dev}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: a mutation answers only when its tool commands
@@ -137,7 +150,7 @@ func Serve(ctx context.Context, a *app.App, o ServeOptions) error {
 	openURL := authURL
 	if devAllowed && o.Dev {
 		// The dev UI is served by Vite and its cookie must be set there.
-		openURL = fmt.Sprintf("http://%s/auth?token=%s", viteDevHost, token)
+		openURL = fmt.Sprintf("http://%s/auth?token=%s", viteDevHost, devToken)
 		_, _ = fmt.Fprintf(out, "artio dev UI: %s\n", openURL)
 	}
 	if !o.NoOpen {

@@ -20,8 +20,8 @@ const (
 	testPort   = 7777
 	testHost   = "127.0.0.1:7777"
 	testOrigin = "http://127.0.0.1:7777"
-	// sessionValue is the per-launch value the fixture's server accepts.
-	sessionValue = "fixture-session-value"
+	// loginToken is the one-time login token of the fixture's servers.
+	loginToken = "fixture-login-token"
 )
 
 var testNow = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
@@ -40,6 +40,8 @@ type fixture struct {
 	dist     fstest.MapFS
 	cfg      Config
 	h        http.Handler
+	// session is the cookie value h issued when the fixture logged in.
+	session string
 }
 
 func allCaps() domain.Capabilities {
@@ -95,22 +97,68 @@ func newFixture(t *testing.T) *fixture {
 		UpdatesPort:      f.updates,
 	}
 	f.app = app.New(app.NewRegistry(adapter), f.settings, f.cache, apptest.FixedClock{T: testNow})
-	f.cfg = Config{Port: testPort, Token: sessionValue, DistFS: f.dist}
+	f.cfg = Config{Port: testPort, Token: loginToken, DistFS: f.dist}
 	f.h = NewServer(f.app, f.cfg)
+	f.session = login(t, f.h, loginToken)
 	return f
 }
 
-// request builds a request that passes every check: allowed Host, the
+// authGet sends GET /auth?token=token to h with an allowed Host and, when
+// cookie is not empty, that session cookie.
+func authGet(h http.Handler, token, cookie string) *httptest.ResponseRecorder {
+	return authGetAt(h, testHost, token, cookie)
+}
+
+// authGetAt is authGet with the given Host.
+func authGetAt(h http.Handler, host, token, cookie string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/auth?token="+token, nil)
+	req.Host = host
+	if cookie != "" {
+		req.Header.Set("Cookie", "artio_session="+cookie)
+	}
+	return serve(h, req)
+}
+
+// login exchanges token at h's /auth and returns the session cookie value.
+func login(t *testing.T, h http.Handler, token string) string {
+	t.Helper()
+	rec := authGet(h, token, "")
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("login: status %d: %s", rec.Code, rec.Body)
+	}
+	return sessionFrom(t, rec)
+}
+
+// sessionFrom returns the artio_session value rec set, failing the test
+// when it set none.
+func sessionFrom(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "artio_session" && c.Value != "" {
+			return c.Value
+		}
+	}
+	t.Fatalf("no session cookie in %v", rec.Header())
+	return ""
+}
+
+// request builds a request for the fixture's server that passes every
+// check; see authed.
+func (f *fixture) request(method, target, body string) *http.Request {
+	return authed(f.session, method, target, body)
+}
+
+// authed builds a request that passes every check: allowed Host, the
 // session cookie and, for unsafe methods, a same-origin Origin header.
 // target may contain percent-escapes; they reach the server unchanged.
-func request(method, target, body string) *http.Request {
+func authed(session, method, target, body string) *http.Request {
 	var rd io.Reader
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
 	req := httptest.NewRequest(method, target, rd)
 	req.Host = testHost
-	req.AddCookie(&http.Cookie{Name: "artio_session", Value: sessionValue}) //nolint:gosec // a request cookie sends only name=value
+	req.Header.Set("Cookie", "artio_session="+session)
 	if method != http.MethodGet && method != http.MethodHead {
 		req.Header.Set("Origin", testOrigin)
 	}
@@ -128,7 +176,7 @@ func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 
 // do sends an authorised request through the fixture's server.
 func (f *fixture) do(method, target, body string) *httptest.ResponseRecorder {
-	return serve(f.h, request(method, target, body))
+	return serve(f.h, f.request(method, target, body))
 }
 
 // decodeJSON checks for a 200 JSON response and decodes it into v.

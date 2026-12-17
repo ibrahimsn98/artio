@@ -25,6 +25,10 @@ func newServeCmd(d Deps) *cobra.Command {
 		Use:   "serve",
 		Short: "Start the web UI on 127.0.0.1",
 		Long: "Start the web UI and its API on 127.0.0.1 and print a one-time login URL.\n" +
+			"The URL logs in the first browser that opens it; that browser may reopen it,\n" +
+			"any other is refused (restart artio serve for a new one). The URL is opened\n" +
+			"for you, which puts it on the opener's command line; on shared machines use\n" +
+			"--no-open and paste the URL yourself.\n" +
 			"If the port is busy, the next 20 ports are tried. Ctrl-C stops the server.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

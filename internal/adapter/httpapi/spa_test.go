@@ -69,7 +69,7 @@ func TestSPA_PlaceholderWhenNotBuilt(t *testing.T) {
 		"gitkeep only":  {".gitkeep": {}},
 		"assets, no ui": {"assets/app.js": {Data: []byte("x")}},
 	} {
-		h := NewServer(f.app, Config{Port: testPort, Token: sessionValue, DistFS: dist})
+		h := NewServer(f.app, Config{Port: testPort, Token: loginToken, DistFS: dist})
 		for _, target := range []string{"/", "/tools/omp/plugins"} {
 			rec := spaGet(h, target)
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "UI not built — run make web") {
@@ -77,7 +77,7 @@ func TestSPA_PlaceholderWhenNotBuilt(t *testing.T) {
 			}
 		}
 	}
-	h := NewServer(f.app, Config{Port: testPort, Token: sessionValue})
+	h := NewServer(f.app, Config{Port: testPort, Token: loginToken})
 	if rec := spaGet(h, "/"); !strings.Contains(rec.Body.String(), "UI not built — run make web") {
 		t.Fatalf("nil DistFS: %q", rec.Body)
 	}
@@ -102,13 +102,13 @@ func TestSPA_NeverCoversAPI(t *testing.T) {
 
 func TestSPA_OnlyGET(t *testing.T) {
 	f := newFixture(t)
-	req := request(http.MethodPost, "/tools/omp/plugins", "")
+	req := f.request(http.MethodPost, "/tools/omp/plugins", "")
 	rec := serve(f.h, req)
 	decodeProblem(t, rec, http.StatusMethodNotAllowed)
 	if rec.Header().Get("Allow") != "GET, HEAD" {
 		t.Fatalf("Allow %q", rec.Header().Get("Allow"))
 	}
-	req = request(http.MethodPost, "/", "")
+	req = f.request(http.MethodPost, "/", "")
 	req.Header.Del("Origin")
 	decodeProblem(t, serve(f.h, req), http.StatusForbidden)
 }

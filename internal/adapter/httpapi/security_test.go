@@ -4,81 +4,168 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
+// usedLinkDetail is the problem detail for a login link that was spent.
+const usedLinkDetail = "this login link was already used; restart artio serve for a new one"
+
+// TestAuth_SetsCookieAndRedirects: the first exchange sets a fresh random
+// session id, never the login token, and redirects to the UI.
 func TestAuth_SetsCookieAndRedirects(t *testing.T) {
 	f := newFixture(t)
-	req := httptest.NewRequest(http.MethodGet, "/auth?token="+sessionValue, nil)
-	req.Host = testHost
-	rec := serve(f.h, req)
+	h := NewServer(f.app, f.cfg) // a fresh launch: its token is unused
+	rec := authGet(h, loginToken, "")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("status %d Location %q, want 303 to /", rec.Code, rec.Header().Get("Location"))
 	}
-	if got, want := rec.Header().Get("Set-Cookie"), "artio_session="+sessionValue+"; Path=/; HttpOnly; SameSite=Strict"; got != want {
-		t.Fatalf("Set-Cookie %q, want %q", got, want)
+	sc := rec.Header().Get("Set-Cookie")
+	m := regexp.MustCompile(`^artio_session=([A-Za-z0-9_-]{43}); Path=/; HttpOnly; SameSite=Strict$`).FindStringSubmatch(sc)
+	if m == nil {
+		t.Fatalf("Set-Cookie %q, want artio_session=<43 base64url chars>; Path=/; HttpOnly; SameSite=Strict", sc)
+	}
+	if m[1] == loginToken || strings.Contains(m[1], loginToken) {
+		t.Fatal("the session cookie is the login token")
 	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Fatalf("Cache-Control %q", cc)
 	}
-	if strings.Contains(rec.Body.String(), sessionValue) {
-		t.Fatalf("body echoes the token: %q", rec.Body)
+	if strings.Contains(rec.Body.String(), loginToken) || strings.Contains(rec.Body.String(), m[1]) {
+		t.Fatalf("body echoes the token or the session: %q", rec.Body)
+	}
+	if other := login(t, NewServer(f.app, f.cfg), loginToken); other == m[1] {
+		t.Fatal("two launches issued the same session id")
+	}
+}
+
+func TestAuth_SecondUseWithoutCookie401(t *testing.T) {
+	f := newFixture(t) // already logged in once
+	for _, cookie := range []string{"", loginToken, "not-a-session"} {
+		rec := authGet(f.h, loginToken, cookie)
+		p := decodeProblem(t, rec, http.StatusUnauthorized)
+		if p.Detail != usedLinkDetail {
+			t.Errorf("cookie %q: detail %q", cookie, p.Detail)
+		}
+		if rec.Header().Get("Set-Cookie") != "" {
+			t.Errorf("cookie %q: set a cookie", cookie)
+		}
+		if strings.Contains(rec.Body.String(), loginToken) || strings.Contains(rec.Body.String(), f.session) {
+			t.Errorf("cookie %q: body echoes a secret: %q", cookie, rec.Body)
+		}
+	}
+}
+
+// TestAuth_SecondUseWithSessionCookie303: reloading the link in the browser
+// that already logged in just goes to the UI.
+func TestAuth_SecondUseWithSessionCookie303(t *testing.T) {
+	f := newFixture(t)
+	rec := authGet(f.h, loginToken, f.session)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("status %d Location %q: %s", rec.Code, rec.Header().Get("Location"), rec.Body)
+	}
+	if rec.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("minted another session: %q", rec.Header().Get("Set-Cookie"))
+	}
+}
+
+func TestAuth_ConcurrentExchangesOneWins(t *testing.T) {
+	f := newFixture(t)
+	h := NewServer(f.app, f.cfg)
+	const n = 32
+	recs := make([]*httptest.ResponseRecorder, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			recs[i] = authGet(h, loginToken, "")
+		}()
+	}
+	close(start)
+	wg.Wait()
+	won := 0
+	for _, rec := range recs {
+		switch {
+		case rec.Code == http.StatusSeeOther && rec.Header().Get("Set-Cookie") != "":
+			won++
+		case rec.Code == http.StatusUnauthorized && rec.Header().Get("Set-Cookie") == "":
+		default:
+			t.Errorf("unexpected answer %d %v", rec.Code, rec.Header())
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d exchanges got a session, want exactly 1", won)
 	}
 }
 
 func TestAuth_BadToken401(t *testing.T) {
 	f := newFixture(t)
-	for _, target := range []string{
-		"/auth",
-		"/auth?token=",
-		"/auth?token=guess-value",
-		"/auth?token=" + sessionValue + "x",
-		"/auth?token=" + sessionValue[:len(sessionValue)-1],
-	} {
-		req := httptest.NewRequest(http.MethodGet, target, nil)
-		req.Host = testHost
-		rec := serve(f.h, req)
-		p := decodeProblem(t, rec, http.StatusUnauthorized)
-		if p.Type != "urn:artio:problem:unauthorized" {
-			t.Errorf("%s: type %q", target, p.Type)
-		}
-		if sc := rec.Header().Get("Set-Cookie"); sc != "" {
-			t.Errorf("%s: set a cookie %q", target, sc)
-		}
-		if strings.Contains(rec.Body.String(), "guess-value") || strings.Contains(rec.Body.String(), sessionValue[:8]) {
-			t.Errorf("%s: body echoes a token: %q", target, rec.Body)
-		}
-		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
-			t.Errorf("%s: Cache-Control %q", target, cc)
+	fresh := NewServer(f.app, f.cfg)
+	for _, h := range []http.Handler{fresh, f.h} { // before and after the link is used
+		for _, target := range []string{
+			"/auth",
+			"/auth?token=",
+			"/auth?token=guess-value",
+			"/auth?token=" + loginToken + "x",
+			"/auth?token=" + loginToken[:len(loginToken)-1],
+		} {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req.Host = testHost
+			rec := serve(h, req)
+			p := decodeProblem(t, rec, http.StatusUnauthorized)
+			if p.Type != "urn:artio:problem:unauthorized" || p.Detail != "invalid or missing token" {
+				t.Errorf("%s: %+v", target, p)
+			}
+			if sc := rec.Header().Get("Set-Cookie"); sc != "" {
+				t.Errorf("%s: set a cookie %q", target, sc)
+			}
+			if strings.Contains(rec.Body.String(), "guess-value") || strings.Contains(rec.Body.String(), loginToken[:8]) {
+				t.Errorf("%s: body echoes a token: %q", target, rec.Body)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("%s: Cache-Control %q", target, cc)
+			}
 		}
 	}
+	// The fresh server's link is still unused after all those attempts.
+	login(t, fresh, loginToken)
 }
 
+// TestAuth_OnlyGET: only a browser's GET may spend the link.
 func TestAuth_OnlyGET(t *testing.T) {
 	f := newFixture(t)
-	req := httptest.NewRequest(http.MethodPost, "/auth?token="+sessionValue, nil)
+	h := NewServer(f.app, f.cfg)
+	req := httptest.NewRequest(http.MethodPost, "/auth?token="+loginToken, nil)
 	req.Host = testHost
-	decodeProblem(t, serve(f.h, req), http.StatusForbidden) // no Origin
+	decodeProblem(t, serve(h, req), http.StatusForbidden) // no Origin
 
-	req = httptest.NewRequest(http.MethodPost, "/auth?token="+sessionValue, nil)
-	req.Host = testHost
-	req.Header.Set("Origin", testOrigin)
-	rec := serve(f.h, req)
-	decodeProblem(t, rec, http.StatusMethodNotAllowed)
-	if rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("Allow") != "GET, HEAD" {
-		t.Fatalf("headers %v", rec.Header())
+	for _, method := range []string{http.MethodPost, http.MethodHead} {
+		req = httptest.NewRequest(method, "/auth?token="+loginToken, nil)
+		req.Host = testHost
+		req.Header.Set("Origin", testOrigin)
+		rec := serve(h, req)
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Set-Cookie") != "" || rec.Header().Get("Allow") != "GET" {
+			t.Fatalf("%s: status %d headers %v", method, rec.Code, rec.Header())
+		}
 	}
+	login(t, h, loginToken) // still unused
 }
 
 func TestAPI_NoCookie401(t *testing.T) {
 	f := newFixture(t)
 	for name, cookie := range map[string]string{
-		"none":         "",
-		"empty":        "artio_session=",
-		"wrong":        "artio_session=fixture-session-valuX",
-		"prefix":       "artio_session=" + sessionValue[:5],
-		"other cookie": "session=" + sessionValue,
+		"none":          "",
+		"empty":         "artio_session=",
+		"wrong":         "artio_session=" + f.session[:len(f.session)-1] + "x",
+		"prefix":        "artio_session=" + f.session[:5],
+		"login token":   "artio_session=" + loginToken,
+		"other cookie":  "session=" + f.session,
+		"session+extra": "artio_session=" + f.session + "x",
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/tools", nil)
 		req.Host = testHost
@@ -96,11 +183,30 @@ func TestAPI_NoCookie401(t *testing.T) {
 	}
 }
 
+// TestAPI_LoginTokenIsNotASession: the token only buys a session at /auth;
+// as a cookie it opens nothing, before or after the exchange.
+func TestAPI_LoginTokenIsNotASession(t *testing.T) {
+	f := newFixture(t)
+	fresh := NewServer(f.app, f.cfg)
+	for _, h := range []http.Handler{fresh, f.h} {
+		decodeProblem(t, serve(h, authed(loginToken, http.MethodGet, "/api/v1/tools", "")), http.StatusUnauthorized)
+	}
+	// The session the exchange issued does open the API.
+	var tools []any
+	decodeJSON(t, serve(f.h, authed(f.session, http.MethodGet, "/api/v1/tools", "")), &tools)
+}
+
+func TestAPI_NoSessionBeforeLogin(t *testing.T) {
+	f := newFixture(t)
+	fresh := NewServer(f.app, f.cfg)
+	decodeProblem(t, serve(fresh, authed(f.session, http.MethodGet, "/api/v1/tools", "")), http.StatusUnauthorized)
+}
+
 func TestHost_Foreign403(t *testing.T) {
 	f := newFixture(t)
 	for _, host := range []string{"evil.com:7777", "evil.com", "127.0.0.1", "127.0.0.1:7778", "localhost:5173", "[::1]:7777", "127.0.0.1.evil.com:7777", ""} {
-		for _, target := range []string{"/api/v1/tools", "/auth?token=" + sessionValue, "/", "/tools/omp/plugins"} {
-			req := request(http.MethodGet, target, "")
+		for _, target := range []string{"/api/v1/tools", "/auth?token=" + loginToken, "/", "/tools/omp/plugins"} {
+			req := f.request(http.MethodGet, target, "")
 			req.Host = host
 			rec := serve(f.h, req)
 			p := decodeProblem(t, rec, http.StatusForbidden)
@@ -117,7 +223,7 @@ func TestHost_Foreign403(t *testing.T) {
 func TestHost_AllowedHosts(t *testing.T) {
 	f := newFixture(t)
 	for _, host := range []string{"127.0.0.1:7777", "localhost:7777", "LOCALHOST:7777"} {
-		req := request(http.MethodGet, "/api/v1/tools", "")
+		req := f.request(http.MethodGet, "/api/v1/tools", "")
 		req.Host = host
 		if rec := serve(f.h, req); rec.Code != http.StatusOK {
 			t.Errorf("%s: status %d: %s", host, rec.Code, rec.Body)
@@ -128,7 +234,7 @@ func TestHost_AllowedHosts(t *testing.T) {
 func TestOrigin_ForeignPost403(t *testing.T) {
 	f := newFixture(t)
 	for _, origin := range []string{"http://evil.com", "null", "http://127.0.0.1:7778", "https://127.0.0.1:7777", "http://localhost:5173", "http://127.0.0.1:7777/"} {
-		req := request(http.MethodPost, "/api/v1/tools/pi/plugins/p1@m1/enable", "")
+		req := f.request(http.MethodPost, "/api/v1/tools/pi/plugins/p1@m1/enable", "")
 		req.Header.Set("Origin", origin)
 		p := decodeProblem(t, serve(f.h, req), http.StatusForbidden)
 		if p.Type != "urn:artio:problem:forbidden" {
@@ -143,7 +249,7 @@ func TestOrigin_ForeignPost403(t *testing.T) {
 func TestOrigin_MissingPost403(t *testing.T) {
 	f := newFixture(t)
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodOptions} {
-		req := request(method, "/api/v1/tools/pi/mcp-servers/gh", `{"name":"gh","transport":"stdio","command":"x"}`)
+		req := f.request(method, "/api/v1/tools/pi/mcp-servers/gh", `{"name":"gh","transport":"stdio","command":"x"}`)
 		req.Header.Del("Origin")
 		decodeProblem(t, serve(f.h, req), http.StatusForbidden)
 	}
@@ -155,7 +261,7 @@ func TestOrigin_MissingPost403(t *testing.T) {
 func TestOrigin_AllowedOrigins(t *testing.T) {
 	f := newFixture(t)
 	for _, origin := range []string{"http://127.0.0.1:7777", "http://localhost:7777"} {
-		req := request(http.MethodPost, "/api/v1/tools/pi/plugins/p1@m1/enable", "")
+		req := f.request(http.MethodPost, "/api/v1/tools/pi/plugins/p1@m1/enable", "")
 		req.Header.Set("Origin", origin)
 		if rec := serve(f.h, req); rec.Code != http.StatusOK {
 			t.Errorf("%s: status %d: %s", origin, rec.Code, rec.Body)
@@ -166,18 +272,18 @@ func TestOrigin_AllowedOrigins(t *testing.T) {
 // TestSecurity_Order checks hostCheck → cookieAuth → originCheck on /api.
 func TestSecurity_Order(t *testing.T) {
 	f := newFixture(t)
-	req := request(http.MethodPost, "/api/v1/updates/check", "")
+	req := f.request(http.MethodPost, "/api/v1/updates/check", "")
 	req.Host = "evil.com:7777"
 	req.Header.Del("Cookie")
 	req.Header.Set("Origin", "http://evil.com")
 	decodeProblem(t, serve(f.h, req), http.StatusForbidden) // host first
 
-	req = request(http.MethodPost, "/api/v1/updates/check", "")
+	req = f.request(http.MethodPost, "/api/v1/updates/check", "")
 	req.Header.Del("Cookie")
 	req.Header.Set("Origin", "http://evil.com")
 	decodeProblem(t, serve(f.h, req), http.StatusUnauthorized) // then the cookie
 
-	req = request(http.MethodPost, "/api/v1/updates/check", "")
+	req = f.request(http.MethodPost, "/api/v1/updates/check", "")
 	req.Header.Set("Origin", "http://evil.com")
 	decodeProblem(t, serve(f.h, req), http.StatusForbidden) // then the origin
 }
@@ -190,7 +296,7 @@ func TestSecurity_EmptyServerTokenAcceptsNothing(t *testing.T) {
 	req.Host = testHost
 	decodeProblem(t, serve(h, req), http.StatusUnauthorized)
 
-	req = request(http.MethodGet, "/api/v1/tools", "")
+	req = f.request(http.MethodGet, "/api/v1/tools", "")
 	req.Header.Set("Cookie", "artio_session=")
 	decodeProblem(t, serve(h, req), http.StatusUnauthorized)
 }

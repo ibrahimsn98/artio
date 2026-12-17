@@ -113,3 +113,23 @@ func TestServeCmd_NoArgs(t *testing.T) {
 		t.Fatalf("exit %d", got)
 	}
 }
+
+// TestServeCmd_HelpExplainsOneTimeURL: the help says the login URL works
+// once and how to keep it off the process list on a shared machine.
+func TestServeCmd_HelpExplainsOneTimeURL(t *testing.T) {
+	h := newHarness(t)
+	h.d.Serve = (&serveSpy{}).serve
+	if err := h.run("serve", "--help"); err != nil {
+		t.Fatal(err)
+	}
+	help := strings.Join(strings.Fields(h.out.String()), " ")
+	for _, want := range []string{
+		"one-time login URL",
+		"restart artio serve for a new one",
+		"on shared machines use --no-open and paste the URL yourself",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q:\n%s", want, h.out)
+		}
+	}
+}
