@@ -26,7 +26,7 @@ func (s *MCPService) prepare(ctx context.Context, id domain.ToolID, action domai
 	return s.port(ctx, id)
 }
 
-// List returns the configured servers; env and header values are masked unless reveal is true.
+// List returns the configured servers; their secrets (see domain.MCPServer.Masked) are masked unless reveal is true.
 func (s *MCPService) List(ctx context.Context, id domain.ToolID, reveal bool) ([]domain.MCPServer, error) {
 	p, err := s.port(ctx, id)
 	if err != nil {
@@ -44,7 +44,7 @@ func (s *MCPService) List(ctx context.Context, id domain.ToolID, reveal bool) ([
 	return servers, nil
 }
 
-// Get returns one server; env and header values are masked unless reveal is true.
+// Get returns one server; its secrets (see domain.MCPServer.Masked) are masked unless reveal is true.
 func (s *MCPService) Get(ctx context.Context, id domain.ToolID, name string, reveal bool) (domain.MCPServer, error) {
 	p, err := s.prepare(ctx, id, domain.ActView)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *MCPService) Add(ctx context.Context, id domain.ToolID, srv domain.MCPSe
 	return withRestartHint(res, err)
 }
 
-// Update replaces a server. Masked env and header values keep the stored secret.
+// Update replaces a server. Masked values keep the stored secret (see domain.MCPServer.MergeSecrets).
 func (s *MCPService) Update(ctx context.Context, id domain.ToolID, srv domain.MCPServer) (domain.OpResult, error) {
 	p, err := s.prepare(ctx, id, domain.ActEdit)
 	if err != nil {

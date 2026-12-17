@@ -220,9 +220,13 @@ ports. Only `cmd/artio` knows concrete types.
 
 ### Secrets
 
-- MCP `env` and `headers` values are masked (`••••`) in API responses and CLI output by default.
+- MCP secrets are masked (`••••••`) in API responses and CLI output by default: env and headers
+  values, plus tool-specific secret fields that adapters declare (e.g. OAuth client secrets, auth
+  tokens). Each adapter declares the top-level keys of a server's `extra` that hold secrets, and
+  every string under those keys is masked, in nested objects and arrays too.
   - `GET …/mcp-servers/{name}?reveal=true` and `--show-secrets` show them.
-  - On edit, a masked value sent back unchanged means "keep the existing value".
+  - On edit, a masked value sent back unchanged means "keep the existing value" (in `extra`, the
+    value at the same path). A mask with no stored value there is rejected.
 
 ## Driving adapters
 

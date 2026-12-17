@@ -181,3 +181,32 @@ func TestMutation_SetsRestartHint(t *testing.T) {
 		}
 	}
 }
+
+// A server read masked and sent back keeps the secrets in its declared
+// Extra keys, as `artio mcp edit` and a PUT from the UI do.
+func TestMCPService_UpdateRestoresMaskedExtra(t *testing.T) {
+	e := newEnv(t)
+	s := srv("a")
+	s.Extra = map[string]any{"oauth": map[string]any{"clientSecret": "cs-1"}, "cwd": "/srv"}
+	s.SecretExtra = []string{"oauth"}
+	seedMCP(e, s)
+	in, err := e.app.MCP.Get(ctx, domain.ClaudeCode, "a", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Extra["oauth"].(map[string]any)["clientSecret"] != domain.SecretMask {
+		t.Fatalf("not masked: %+v", in.Extra)
+	}
+	in.Extra["cwd"] = "/new"
+	if _, err := e.app.MCP.Update(ctx, domain.ClaudeCode, in); err != nil {
+		t.Fatal(err)
+	}
+	got := e.adapter.MCPPort.Servers[0]
+	if got.Extra["oauth"].(map[string]any)["clientSecret"] != "cs-1" || got.Extra["cwd"] != "/new" {
+		t.Fatalf("port received %+v", got.Extra)
+	}
+	in.Extra["oauth"] = map[string]any{"other": domain.SecretMask}
+	if _, err := e.app.MCP.Update(ctx, domain.ClaudeCode, in); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("leftover mask: err = %v", err)
+	}
+}

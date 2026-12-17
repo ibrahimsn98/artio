@@ -113,6 +113,11 @@ const streamableHTTP = "streamable-http"
 // mcpFromPi converts one mcp.json server. Pi's keys are Claude's plus
 // "enabled" (moved out of Extra into Enabled); cwd, timeout, oauth and auth
 // stay in Extra. A "streamable-http" type reads as HTTP.
+//
+// Secret Extra keys (audit): "auth" holds a token and "oauth" a client
+// secret, so both are declared, as are an "env" or "headers" of a shape
+// that lands in Extra (see shared.MCPFromClaudeJSON). cwd, timeout and type
+// are not secret.
 func mcpFromPi(name string, raw map[string]any) domain.MCPServer {
 	s := shared.MCPFromClaudeJSON(name, raw)
 	if v, ok := s.Extra["enabled"].(bool); ok {
@@ -129,6 +134,7 @@ func mcpFromPi(name string, raw map[string]any) domain.MCPServer {
 	if len(s.Extra) == 0 {
 		s.Extra = nil
 	}
+	shared.DeclareSecretExtra(&s, "auth", "oauth")
 	return s
 }
 

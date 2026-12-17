@@ -35,6 +35,10 @@
         "headers": {
           "X-Api-Key": "fixture-search"
         },
+        "oauth": {
+          "clientId": "fixture-oc-client",
+          "clientSecret": "fixture-oc-oauth"
+        },
         "disabled": true
       }
     }

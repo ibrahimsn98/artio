@@ -219,6 +219,12 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 // so that masking covers it; enabled is Enabled. Every other key, and a
 // known key whose value has an unexpected type, is kept in Extra so that an
 // edit writes it back.
+//
+// Secret Extra keys (audit): a literal "bearer_token" (older Codex
+// versions), and an "env" or "http_headers" that is not a table, are
+// declared in SecretExtra. bearer_token_env_var, env_vars and the values of
+// env_http_headers name environment variables, not their values, and cwd,
+// the timeouts and the tool lists are not secret.
 func mcpFromTOML(name string, raw map[string]any) domain.MCPServer {
 	s := domain.MCPServer{Name: name, Scope: domain.ScopeUser}
 	extra := map[string]any{}
@@ -256,6 +262,7 @@ func mcpFromTOML(name string, raw map[string]any) domain.MCPServer {
 	if len(extra) > 0 {
 		s.Extra = extra
 	}
+	shared.DeclareSecretExtra(&s, "bearer_token", "env", "http_headers")
 	return s
 }
 

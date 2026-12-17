@@ -283,15 +283,27 @@ type MarketplaceSource struct {
 	Value string     `json:"value"`
 }
 
-// McpServer defines model for McpServer.
+// McpServer An MCP server. Secret values are masked with the string "••••••" unless
+// reveal=true: every env and headers value, and every string inside the
+// extra keys the tool adapter declares secret (for example an OAuth client
+// secret or an auth token, or an env or headers value of an unexpected
+// shape). In a PUT, a value sent back as "••••••" keeps the stored value at
+// the same key (in extra, at the same path); a mask with no stored value
+// there is refused with 400.
 type McpServer struct {
 	Args    *[]string `json:"args,omitempty"`
 	Command *string   `json:"command,omitempty"`
 
 	// Enabled Omitted when the tool has no enabled state.
-	Enabled   *bool              `json:"enabled,omitempty"`
-	Env       *map[string]string `json:"env,omitempty"`
-	Extra     *map[string]any    `json:"extra,omitempty"`
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Env Values are masked unless reveal=true.
+	Env *map[string]string `json:"env,omitempty"`
+
+	// Extra Tool-specific keys artio keeps as they are. Strings under the keys the tool declares secret are masked unless reveal=true.
+	Extra *map[string]any `json:"extra,omitempty"`
+
+	// Headers Values are masked unless reveal=true.
 	Headers   *map[string]string `json:"headers,omitempty"`
 	Name      string             `json:"name"`
 	Scope     *Scope             `json:"scope,omitempty"`
@@ -467,13 +479,13 @@ type ToolParam = ToolID
 
 // ListMcpServersParams defines parameters for ListMcpServers.
 type ListMcpServersParams struct {
-	// Reveal Return secret env and header values unmasked.
+	// Reveal Return secret values (env and headers values, and the secret fields of extra) unmasked.
 	Reveal *RevealParam `form:"reveal,omitempty" json:"reveal,omitempty"`
 }
 
 // GetMcpServerParams defines parameters for GetMcpServer.
 type GetMcpServerParams struct {
-	// Reveal Return secret env and header values unmasked.
+	// Reveal Return secret values (env and headers values, and the secret fields of extra) unmasked.
 	Reveal *RevealParam `form:"reveal,omitempty" json:"reveal,omitempty"`
 }
 

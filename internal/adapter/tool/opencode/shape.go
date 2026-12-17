@@ -210,6 +210,12 @@ func (e pluginEntry) plugin() domain.Plugin {
 // other key (cwd, oauth, timeout, the other shape's flag, ...), and a known
 // key whose value has an unexpected type, is kept in Extra so that an edit
 // writes it back.
+//
+// Secret Extra keys (audit): "oauth" (it may hold a client secret), an
+// "environment" or "headers" that is not an object, and "env", which
+// OpenCode does not read but which holds environment values wherever a
+// Claude-style config puts it, are declared in SecretExtra. cwd, timeout
+// and the flags are not secret.
 func mcpFromOpenCode(name string, raw map[string]any, sh shape) domain.MCPServer {
 	s := domain.MCPServer{Name: name, Scope: domain.ScopeUser}
 	extra := map[string]any{}
@@ -264,6 +270,7 @@ func mcpFromOpenCode(name string, raw map[string]any, sh shape) domain.MCPServer
 	if len(extra) > 0 {
 		s.Extra = extra
 	}
+	shared.DeclareSecretExtra(&s, "env", "environment", "headers", "oauth")
 	return s
 }
 

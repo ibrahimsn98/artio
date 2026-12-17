@@ -111,7 +111,13 @@ func TestPi_MCPRead(t *testing.T) {
 		{Name: "off", Transport: domain.TransportStdio, Command: "off-server", Enabled: ptr(false), Scope: domain.ScopeUser},
 		{
 			Name: "remote", Transport: domain.TransportHTTP, URL: "https://example.com/mcp",
-			Headers: map[string]string{"Authorization": "Bearer hdr-secret-2"}, Scope: domain.ScopeUser,
+			Headers: map[string]string{"Authorization": "Bearer hdr-secret-2"},
+			Extra: map[string]any{
+				"oauth": map[string]any{"clientId": "pi-client", "clientSecret": "pi-oauth-secret-3"}, //nolint:gosec // G101: a synthetic fixture secret
+				"auth":  map[string]any{"token": "pi-auth-secret-4"},                                  //nolint:gosec // G101: a synthetic fixture secret
+			},
+			SecretExtra: []string{"auth", "oauth"},
+			Scope:       domain.ScopeUser,
 		},
 		{
 			Name: "stream", Transport: domain.TransportHTTP, URL: "https://stream.example.com/mcp",

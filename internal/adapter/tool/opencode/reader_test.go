@@ -67,7 +67,9 @@ func TestOpenCode_MCPLocalCommandSplit(t *testing.T) {
 			Headers: map[string]string{"Authorization": "Bearer fixture-token"},
 			Enabled: ptr(false),
 			Extra:   map[string]any{"oauth": false, "timeout": float64(10000)},
-			Scope:   domain.ScopeUser,
+			// Declared even when false: masking leaves a boolean alone.
+			SecretExtra: []string{"oauth"},
+			Scope:       domain.ScopeUser,
 		},
 		{
 			Name: "fs", Transport: domain.TransportStdio, Command: "npx",
@@ -119,7 +121,11 @@ func TestOpenCode_V2Read(t *testing.T) {
 			Name: "search", Transport: domain.TransportHTTP, URL: "https://search.example.com/mcp",
 			Headers: map[string]string{"X-Api-Key": "fixture-search"},
 			Enabled: ptr(false),
-			Scope:   domain.ScopeUser,
+			Extra: map[string]any{"oauth": map[string]any{ //nolint:gosec // G101: a synthetic fixture secret
+				"clientId": "fixture-oc-client", "clientSecret": "fixture-oc-oauth",
+			}},
+			SecretExtra: []string{"oauth"},
+			Scope:       domain.ScopeUser,
 		},
 	}
 	if got := listMCP(t, a); !reflect.DeepEqual(got, wantMCP) {

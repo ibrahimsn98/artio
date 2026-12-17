@@ -302,6 +302,13 @@ func mcpPointer(name string) string { return jsonedit.Pointer("mcpServers", name
 
 // listMCP returns the servers in agent/mcp.json#mcpServers, sorted by name.
 // The file may hold comments; a missing file or key gives no servers.
+//
+// Secret Extra keys (audit): the file is Claude-shaped, so an "env" or
+// "headers" of a shape that lands in Extra is declared (see
+// shared.MCPFromClaudeJSON). OMP derives from Pi, whose servers carry an
+// "auth" token and an "oauth" client secret; OMP declares both too, which
+// costs nothing when they are absent. alwaysLoad, timeout and cwd are not
+// secret.
 func (a *Adapter) listMCP() ([]domain.MCPServer, error) {
 	p := a.mcpPath()
 	b, err := os.ReadFile(p) //nolint:gosec // G304: OMP's own file
@@ -321,7 +328,9 @@ func (a *Adapter) listMCP() ([]domain.MCPServer, error) {
 	}
 	out := make([]domain.MCPServer, 0, len(servers))
 	for name, raw := range servers {
-		out = append(out, shared.MCPFromClaudeJSON(name, raw))
+		s := shared.MCPFromClaudeJSON(name, raw)
+		shared.DeclareSecretExtra(&s, "auth", "oauth")
+		out = append(out, s)
 	}
 	slices.SortFunc(out, func(x, y domain.MCPServer) int { return strings.Compare(x.Name, y.Name) })
 	return out, nil

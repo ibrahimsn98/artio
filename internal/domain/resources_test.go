@@ -133,3 +133,101 @@ func TestMarketplaceSource_Validate(t *testing.T) {
 		})
 	}
 }
+
+// secretExtraServer is a server whose Extra holds secrets under declared
+// keys (nested objects, arrays, a bare string) next to a non-secret key.
+func secretExtraServer() MCPServer {
+	return MCPServer{
+		Name: "n", Transport: TransportHTTP, URL: "https://x",
+		Extra: map[string]any{
+			"oauth": map[string]any{
+				"clientId": "id-1", "clientSecret": "cs-2", "port": float64(8080), "pkce": true,
+				"scopes": []any{"scope-3", map[string]any{"deep": "deep-4"}},
+			},
+			"env":     "TOKEN=env-5",
+			"timeout": float64(30),
+			"cwd":     "/srv",
+		},
+		SecretExtra: []string{"env", "oauth"},
+	}
+}
+
+func TestMCPServer_MaskedCoversSecretExtra(t *testing.T) {
+	s := secretExtraServer()
+	m := s.Masked()
+	want := map[string]any{
+		"oauth": map[string]any{
+			"clientId": SecretMask, "clientSecret": SecretMask, "port": float64(8080), "pkce": true,
+			"scopes": []any{SecretMask, map[string]any{"deep": SecretMask}},
+		},
+		"env":     SecretMask,
+		"timeout": float64(30),
+		"cwd":     "/srv",
+	}
+	if !reflect.DeepEqual(m.Extra, want) {
+		t.Fatalf("masked extra = %#v\nwant %#v", m.Extra, want)
+	}
+	if !reflect.DeepEqual(s, secretExtraServer()) {
+		t.Fatalf("original mutated: %#v", s.Extra)
+	}
+	if !reflect.DeepEqual(m.SecretExtra, s.SecretExtra) {
+		t.Fatalf("SecretExtra = %v", m.SecretExtra)
+	}
+	m.SecretExtra[0] = "z"
+	if s.SecretExtra[0] != "env" {
+		t.Fatal("SecretExtra not deep-copied")
+	}
+}
+
+func TestMCPServer_SecretExtraRoundTrip(t *testing.T) {
+	prev := secretExtraServer()
+	// What a client sends back: the masked server with one non-secret
+	// change. The declared keys hold masks only.
+	next := prev.Masked()
+	next.SecretExtra = nil // a DTO carries no declaration
+	next.Extra["timeout"] = float64(60)
+	got := next.MergeSecrets(prev)
+	want := secretExtraServer().Extra
+	want["timeout"] = float64(60)
+	if !reflect.DeepEqual(got.Extra, want) {
+		t.Fatalf("merged extra = %#v\nwant %#v", got.Extra, want)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if o := next.Extra["oauth"].(map[string]any); o["clientSecret"] != SecretMask {
+		t.Fatal("receiver mutated")
+	}
+
+	// A mask whose path has no stored counterpart stays and is rejected.
+	for name, extra := range map[string]map[string]any{
+		"new member":       {"oauth": map[string]any{"other": SecretMask}, "env": SecretMask},
+		"shape changed":    {"oauth": SecretMask, "env": SecretMask},
+		"array grew":       {"oauth": map[string]any{"scopes": []any{SecretMask, SecretMask, SecretMask}}, "env": SecretMask},
+		"undeclared key":   {"cwd": SecretMask},
+		"nested elsewhere": {"timeout": map[string]any{"x": []any{SecretMask}}},
+	} {
+		in := prev.Masked()
+		in.Extra = extra
+		merged := in.MergeSecrets(prev)
+		if err := merged.Validate(); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("%s: Validate = %v, want ErrInvalidArgument (extra %#v)", name, err, merged.Extra)
+		}
+	}
+}
+
+func TestMCPServer_ValidateRejectsMaskInExtra(t *testing.T) {
+	for name, extra := range map[string]map[string]any{
+		"top level": {"token": SecretMask},
+		"nested":    {"auth": map[string]any{"k": []any{"ok", SecretMask}}},
+	} {
+		s := MCPServer{Name: "a", Transport: TransportStdio, Command: "x", Extra: extra}
+		if err := s.Validate(); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("%s: want ErrInvalidArgument, got %v", name, err)
+		}
+	}
+	ok := MCPServer{Name: "a", Transport: TransportStdio, Command: "x", Extra: map[string]any{"cwd": "/x", "n": float64(1), "l": []any{"a"}}}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

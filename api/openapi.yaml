@@ -517,7 +517,7 @@ components:
       name: reveal
       in: query
       required: false
-      description: Return secret env and header values unmasked.
+      description: Return secret values (env and headers values, and the secret fields of extra) unmasked.
       schema:
         type: boolean
         default: false
@@ -661,6 +661,14 @@ components:
       enum: [stdio, http, sse, ws]
     McpServer:
       type: object
+      description: |-
+        An MCP server. Secret values are masked with the string "••••••" unless
+        reveal=true: every env and headers value, and every string inside the
+        extra keys the tool adapter declares secret (for example an OAuth client
+        secret or an auth token, or an env or headers value of an unexpected
+        shape). In a PUT, a value sent back as "••••••" keeps the stored value at
+        the same key (in extra, at the same path); a mask with no stored value
+        there is refused with 400.
       required: [name, transport]
       properties:
         name: {type: string}
@@ -671,14 +679,17 @@ components:
           items: {type: string}
         env:
           type: object
+          description: Values are masked unless reveal=true.
           additionalProperties: {type: string}
         url: {type: string}
         headers:
           type: object
+          description: Values are masked unless reveal=true.
           additionalProperties: {type: string}
         enabled: {type: boolean, description: Omitted when the tool has no enabled state.}
         extra:
           type: object
+          description: Tool-specific keys artio keeps as they are. Strings under the keys the tool declares secret are masked unless reveal=true.
           additionalProperties: true
         scope: {$ref: '#/components/schemas/Scope'}
     OpResult:

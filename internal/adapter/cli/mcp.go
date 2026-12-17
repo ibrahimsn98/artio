@@ -27,7 +27,7 @@ func newMCPCmd(d Deps) *cobra.Command {
 	return m
 }
 
-const showSecretsHelp = "print env and header values instead of masking them" //nolint:gosec // help text, not a credential
+const showSecretsHelp = "print secret values (env, headers, secret extra fields) instead of masking them" //nolint:gosec // help text, not a credential
 
 // parseKV turns repeated K=V flag values into a map. Errors name the flag
 // but never echo the value: a malformed pair may itself be a secret.
@@ -70,7 +70,7 @@ func newMCPListCmd(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List MCP servers (of every detected tool without --tool)",
-		Long:  "List MCP servers. Env and header values are masked unless --show-secrets is given.",
+		Long:  "List MCP servers. Env and header values, and secret extra fields, are masked unless --show-secrets is given.",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			reveal, _ := cmd.Flags().GetBool("show-secrets")
@@ -94,7 +94,7 @@ func newMCPShowCmd(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <name>",
 		Short: "Show one MCP server",
-		Long:  "Show one MCP server. Env and header values are masked unless --show-secrets is given.",
+		Long:  "Show one MCP server. Env and header values, and secret extra fields, are masked unless --show-secrets is given.",
 		Args:  exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := requireTool(cmd)

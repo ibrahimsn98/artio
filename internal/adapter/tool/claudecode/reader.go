@@ -232,6 +232,12 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 }
 
 // listMCP returns the user-scope servers in .claude.json, sorted by name.
+//
+// Secret Extra keys (audit): only an "env" or "headers" of a shape that
+// lands in Extra, which shared.MCPFromClaudeJSON declares. "oauth" holds a
+// client id and callback port (Claude keeps the client secret in the
+// keychain); alwaysLoad, timeout and headersHelper (a command) are not
+// secret.
 func (a *Adapter) listMCP() ([]domain.MCPServer, error) {
 	var f claudeJSONDTO
 	if err := readJSON(a.claudeJSON, &f); err != nil {

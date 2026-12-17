@@ -20,6 +20,15 @@
     "transport": "stdio"
   },
   {
+    "extra": {
+      "auth": {
+        "token": "••••••"
+      },
+      "oauth": {
+        "clientId": "••••••",
+        "clientSecret": "••••••"
+      }
+    },
     "headers": {
       "Authorization": "••••••"
     },

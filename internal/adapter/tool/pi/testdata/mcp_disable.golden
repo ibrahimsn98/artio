@@ -11,7 +11,9 @@
     "remote": {
       "type": "http",
       "url": "https://example.com/mcp",
-      "headers": {"Authorization": "Bearer hdr-secret-2"}
+      "headers": {"Authorization": "Bearer hdr-secret-2"},
+      "oauth": {"clientId": "pi-client", "clientSecret": "pi-oauth-secret-3"},
+      "auth": {"token": "pi-auth-secret-4"}
     },
     "stream": {
       "type": "streamable-http",

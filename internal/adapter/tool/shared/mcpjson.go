@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -16,7 +17,9 @@ import (
 // kept in Extra so that MCPToClaudeJSON writes them back unchanged. The
 // members of an "env" or "headers" object always land in the typed maps,
 // stringified when needed (see stringMap), so that domain masking covers
-// every value. Claude has no enabled flag, so Enabled stays nil.
+// every value; an "env" or "headers" of another shape (an array, a string)
+// lands in Extra and is declared in SecretExtra. Claude has no enabled flag,
+// so Enabled stays nil.
 func MCPFromClaudeJSON(name string, raw map[string]any) domain.MCPServer {
 	s := domain.MCPServer{Name: name, Scope: domain.ScopeUser}
 	extra := map[string]any{}
@@ -54,7 +57,20 @@ func MCPFromClaudeJSON(name string, raw map[string]any) domain.MCPServer {
 	if len(extra) > 0 {
 		s.Extra = extra
 	}
+	DeclareSecretExtra(&s, "env", "headers")
 	return s
+}
+
+// DeclareSecretExtra adds to s.SecretExtra each of keys that s.Extra holds,
+// keeping the list sorted and without duplicates, so that domain masking
+// covers every string under them. Keys absent from Extra are not declared.
+func DeclareSecretExtra(s *domain.MCPServer, keys ...string) {
+	for _, k := range keys {
+		if _, ok := s.Extra[k]; ok && !slices.Contains(s.SecretExtra, k) {
+			s.SecretExtra = append(s.SecretExtra, k)
+		}
+	}
+	slices.Sort(s.SecretExtra)
 }
 
 // MCPToClaudeJSON is the inverse of MCPFromClaudeJSON: Extra is merged
@@ -88,9 +104,8 @@ func MCPToClaudeJSON(s domain.MCPServer) map[string]any {
 
 // stringMap converts an "env" or "headers" JSON object (map[string]any
 // after decoding, or map[string]string); ok is false only when v is not an
-// object. Every member is kept in the result, never split off into Extra:
-// MCPServer.Masked covers the typed maps only, so a value parked in Extra
-// would be shown unmasked. Non-string members are stringified (see
+// object. Every member is kept in the result, never split off into Extra,
+// so that each is masked by its own key. Non-string members are stringified (see
 // envValue) and are written back by MCPToClaudeJSON as JSON strings, which
 // is how the tools read env values and headers anyway.
 func stringMap(v any) (map[string]string, bool) {
