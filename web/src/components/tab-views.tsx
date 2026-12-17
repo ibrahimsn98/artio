@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { components } from "@/api/schema";
 import type { TableSearch } from "@/components/data-table";
 import { MarketplacesTable } from "@/features/marketplaces/marketplaces-table";
+import { PluginsTable } from "@/features/plugins/plugins-table";
 import { kindLabel, type Tab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
@@ -25,7 +26,7 @@ function ComingSoon({ tab }: { tab: Tab }) {
 // these entries; they do not add routes.
 export const tabViews: Record<Tab, ComponentType<TabViewProps>> = {
   marketplaces: MarketplacesTable,
-  plugins: () => <ComingSoon tab="plugins" />,
+  plugins: PluginsTable,
   skills: () => <ComingSoon tab="skills" />,
   mcp: () => <ComingSoon tab="mcp" />,
 };
