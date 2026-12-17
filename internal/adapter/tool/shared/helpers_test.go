@@ -143,7 +143,7 @@ func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]
 }
 
 // FetchFiles answers from files like FetchFile, by the same keys, leaving
-// out paths that are missing or have no answer; the commit sha is ref, or
+// out paths that are missing, links or have no answer; the commit sha is ref, or
 // shaB for HEAD. Its call, and its key in errs, is "fetchfiles
 // url#ref#path,path...".
 func (f *fakeRemote) FetchFiles(_ context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
@@ -152,7 +152,7 @@ func (f *fakeRemote) FetchFiles(_ context.Context, repoURL, ref string, paths []
 	}
 	files := map[string][]byte{}
 	for _, p := range paths {
-		if ff, ok := f.files[repoURL+"#"+ref+"#"+p]; ok && !ff.missing {
+		if ff, ok := f.files[repoURL+"#"+ref+"#"+p]; ok && !ff.missing && !ff.link {
 			files[p] = ff.data
 		}
 	}
