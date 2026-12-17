@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -652,6 +653,95 @@ func TestFetchFiles_MissingRefNotFound(t *testing.T) {
 func TestFetchFiles_BadPath(t *testing.T) {
 	for _, p := range []string{"../x.json", "/etc/passwd", "-x.json", "", "./x.json", "a//x.json", "a/"} {
 		_, _, err := fakeClient(&execxtest.Fake{}).FetchFiles(context.Background(), "https://github.com/a/b.git", "", []string{"ok.json", p})
+		if !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("path %q: got %v", p, err)
+		}
+	}
+}
+
+func TestListTree_ListsFilesUnderDirectories(t *testing.T) {
+	url, sha := pluginsRepo(t)
+	src := strings.TrimPrefix(url, "file://")
+	id := func(p string) string { return runGit(t, src, "rev-parse", sha+":"+p) }
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	// "plugins/*" is a directory's name, not a pattern, and ":(top)plugins/b"
+	// one more name, not pathspec magic.
+	got, err := c.ListTree(context.Background(), url, sha, []string{"plugins/a", "plugins/*", "plugins/missing", "plugins/c", ":(top)plugins/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"plugins/a/.claude-plugin/plugin.json": id("plugins/a/.claude-plugin/plugin.json"),
+		"plugins/*/x.json":                     id("plugins/*/x.json"),
+		"plugins/c/README.md":                  id("plugins/c/README.md"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if commits, files := fetches(run.cmds); commits != 1 || files != 0 {
+		t.Errorf("fetched the commit %d times and file content %d times, want once and never", commits, files)
+	}
+	assertForegroundMaintenance(t, run.cmds)
+
+	// The commit is cached now: listing again fetches nothing.
+	run.cmds = nil
+	if _, err := c.ListTree(context.Background(), url, sha, []string{"plugins/b"}); err != nil {
+		t.Fatal(err)
+	}
+	if commits, files := fetches(run.cmds); commits != 0 || files != 0 {
+		t.Errorf("second listing fetched the commit %d times and file content %d times, want neither", commits, files)
+	}
+}
+
+func TestListTree_MarksWhatIsNotAPlainFile(t *testing.T) {
+	url, sha := pluginsRepo(t)
+	got, err := osClient(t).ListTree(context.Background(), url, sha, []string{"plugins"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := got["plugins/link.json"]; !ok || id != "" {
+		t.Errorf("plugins/link.json = %q (listed %v), want listed with no id: it is a symlink", id, ok)
+	}
+	if len(got) != 5 {
+		t.Errorf("got %d entries under plugins, want 5: %v", len(got), got)
+	}
+}
+
+func TestListTree_RootListsEverything(t *testing.T) {
+	url, sha := pluginsRepo(t)
+	got, err := osClient(t).ListTree(context.Background(), url, sha, []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{".claude-plugin/marketplace.json", "big.bin", "plugins/a/.claude-plugin/plugin.json", "plugins/link.json"} {
+		if _, ok := got[p]; !ok {
+			t.Errorf("%s is not listed", p)
+		}
+	}
+	if len(got) != 7 {
+		t.Errorf("got %d entries %v, want the whole tree's 7", len(got), got)
+	}
+}
+
+func TestListTree_NoDirectoriesListsNothing(t *testing.T) {
+	fake := &execxtest.Fake{}
+	got, err := fakeClient(fake).ListTree(context.Background(), "https://github.com/a/b.git", "", nil)
+	if err != nil || len(got) != 0 || len(fake.Calls) != 0 {
+		t.Fatalf("got %v, %v after %d git calls; want nothing, without git", got, err, len(fake.Calls))
+	}
+}
+
+func TestListTree_MissingRefNotFound(t *testing.T) {
+	url, _ := pluginsRepo(t)
+	if _, err := osClient(t).ListTree(context.Background(), url, "no-such-branch", []string{"plugins"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("got %v, want a not-found error", err)
+	}
+}
+
+func TestListTree_BadPath(t *testing.T) {
+	for _, p := range []string{"../x", "/etc", "-x", "", "./plugins", "a//b", "a/"} {
+		_, err := fakeClient(&execxtest.Fake{}).ListTree(context.Background(), "https://github.com/a/b.git", "", []string{"plugins", p})
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("path %q: got %v", p, err)
 		}
