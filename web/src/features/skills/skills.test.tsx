@@ -110,7 +110,7 @@ it("delete hidden for read-only skills", async () => {
   expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
 });
 
-it("delete confirms the file it will edit", async () => {
+it("delete confirms the path it will delete", async () => {
   useSkills([skill({})]);
   let deleted = 0;
   server.use(
@@ -123,10 +123,27 @@ it("delete confirms the file it will edit", async () => {
   renderTab(SkillsTable, "claude-code");
   await openActions(user, "alpha");
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
-  expect(screen.getByText("This will edit:")).toBeTruthy();
+  expect(screen.getByText("This will delete:")).toBeTruthy();
+  expect(screen.queryByText("This will edit:")).toBeNull();
   expect(screen.getByText("$HOME/.claude/skills/alpha")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(deleted).toBe(1));
+});
+
+it("delete confirms the skill's real path, not the capability's template", async () => {
+  // OpenCode also reads skill/ (singular); the template says skills/.
+  useSkills([skill({ name: "k2", path: "$HOME/.config/opencode/skill/k2" })]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "opencode");
+  await openActions(user, "k2");
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText("$HOME/.config/opencode/skill/k2"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).queryByText("$HOME/.config/opencode/skills/k2"),
+  ).toBeNull();
 });
 
 it("shared skill delete explains it only removes the link", async () => {

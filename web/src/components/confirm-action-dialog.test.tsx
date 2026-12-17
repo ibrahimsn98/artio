@@ -12,10 +12,12 @@ import { server } from "@/test/server";
 function Harness({
   command,
   file,
+  fileAction,
   failWithNetwork,
 }: {
   command?: string;
   file?: string;
+  fileAction?: "edit" | "delete";
   failWithNetwork?: boolean;
 }) {
   const [open, setOpen] = useState(true);
@@ -42,6 +44,7 @@ function Harness({
         description="Enable foo@m."
         command={command}
         file={file}
+        fileAction={fileAction}
         confirmLabel="Enable"
         mutation={mutation}
       />
@@ -130,6 +133,12 @@ it("shows the edited file for file-backed actions", () => {
   renderHarness({ file: "$HOME/.claude/skills/x" });
   expect(screen.getByText("This will edit:")).toBeTruthy();
   expect(screen.queryByText("This will run:")).toBeNull();
+});
+
+it("says delete for a path the action deletes", () => {
+  renderHarness({ file: "$HOME/.claude/skills/x", fileAction: "delete" });
+  expect(screen.getByText("This will delete:")).toBeTruthy();
+  expect(screen.queryByText("This will edit:")).toBeNull();
 });
 
 it("shows neither line without a command", () => {

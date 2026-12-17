@@ -13,12 +13,17 @@ type Action = components["schemas"]["Action"];
 //
 // onClose runs when the user dismisses it; onSuccess runs after a successful
 // run and defaults to onClose (chained flows override it to close both steps).
+//
+// deletes names the exact path the action deletes (a skill's directory or
+// link). It is shown, as "This will delete:", in place of the capability's
+// template, which only guesses the path.
 export function OpConfirm({
   tool,
   tab,
   action,
   arg,
   gitRef,
+  deletes,
   request,
   title,
   description,
@@ -32,6 +37,7 @@ export function OpConfirm({
   action: Action;
   arg: string;
   gitRef?: string;
+  deletes?: string;
   request: () => Promise<OpResult>;
   title: string;
   description: string;
@@ -58,7 +64,9 @@ export function OpConfirm({
       destructive={destructive}
       confirmLabel={confirmLabel}
       mutation={mutation}
-      {...targetFor(tool, tab, action, arg, { ref: gitRef })}
+      {...(deletes
+        ? { file: deletes, fileAction: "delete" as const }
+        : targetFor(tool, tab, action, arg, { ref: gitRef }))}
     />
   );
 }

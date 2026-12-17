@@ -40,6 +40,7 @@ export function ConfirmActionDialog({
   description,
   command,
   file,
+  fileAction = "edit",
   destructive,
   confirmLabel,
   mutation,
@@ -51,6 +52,8 @@ export function ConfirmActionDialog({
   description: string;
   command?: string;
   file?: string;
+  // What happens to file: edited (a config file) or deleted (a skill).
+  fileAction?: "edit" | "delete";
   destructive?: boolean;
   confirmLabel: string;
   mutation: UseMutationResult<OpResult, ApiError | Error, void>;
@@ -106,7 +109,11 @@ export function ConfirmActionDialog({
           </div>
         ) : file ? (
           <div className="space-y-1 text-sm">
-            <p className="text-muted-foreground">This will edit:</p>
+            <p className="text-muted-foreground">
+              {fileAction === "delete"
+                ? "This will delete:"
+                : "This will edit:"}
+            </p>
             <code className="block break-all rounded bg-muted p-2 font-mono text-xs">
               {file}
             </code>

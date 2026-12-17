@@ -43,6 +43,7 @@ function SkillActionDialog({
       tab="skills"
       action={op}
       arg={skill.name}
+      deletes={op === "remove" ? skill.path : undefined}
       request={async () =>
         op === "remove"
           ? unwrap(
