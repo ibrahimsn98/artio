@@ -15,20 +15,34 @@ import (
 )
 
 // stripControl removes C0 and C1 control characters (and DEL) except newline
-// and tab. Third-party text (skill bodies, descriptions, command output) can
-// carry ANSI or OSC escapes that would otherwise rewrite the terminal; table
-// output passes such text through here. JSON output is left alone: encoding
-// escapes control characters already.
+// and tab, the bidirectional embedding, override and isolate controls
+// (U+202A-U+202E, U+2066-U+2069), and the line and paragraph separators
+// (U+2028, U+2029). Third-party text (skill bodies, descriptions, command
+// output, paths in error messages) can carry ANSI or OSC escapes that would
+// otherwise rewrite the terminal, bidi controls that make text read
+// differently from what it is ("Trojan Source"), or separators that some
+// terminals and viewers break lines at. Table output and error lines pass
+// such text through here. JSON output is left alone: encoding escapes
+// control characters already.
 func stripControl(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
-		case r < 0x20, r >= 0x7f && r <= 0x9f:
+		case r < 0x20, r >= 0x7f && r <= 0x9f,
+			r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069,
+			r == 0x2028, r == 0x2029:
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// FormatError renders err as the line artio prints for it on stderr,
+// "artio: <message>", sanitised by stripControl: a message can quote a
+// path, a tool's output or other text artio does not control.
+func FormatError(err error) string {
+	return "artio: " + stripControl(err.Error())
 }
 
 // oneLine is stripControl for table cells: it also collapses all whitespace
@@ -112,7 +126,7 @@ func listResource[T, D any](cmd *cobra.Command, d Deps, s listSpec[T, D]) error 
 			if first == nil {
 				first = err
 			} else {
-				_, _ = fmt.Fprintf(d.Err, "artio: %v\n", err)
+				_, _ = fmt.Fprintln(d.Err, FormatError(err))
 			}
 		}
 	}

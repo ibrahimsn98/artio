@@ -41,13 +41,14 @@ func main() {
 }
 
 // run builds the object graph, executes the command line and returns the
-// process exit code. Errors are printed once, as "artio: <err>".
+// process exit code. Errors are printed once, as "artio: <err>", through
+// cli.FormatError.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, getenv func(string) string) int {
 	home := homeFromArgs(args, "")
 	if home == "" {
 		h, err := os.UserHomeDir()
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "artio: find home directory: %v (use --home DIR)\n", err)
+			_, _ = fmt.Fprintln(stderr, cli.FormatError(fmt.Errorf("find home directory: %w (use --home DIR)", err)))
 			return 1
 		}
 		home = h
@@ -75,7 +76,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 	})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
-		_, _ = fmt.Fprintf(stderr, "artio: %v\n", err)
+		_, _ = fmt.Fprintln(stderr, cli.FormatError(err))
 		return cli.ExitCode(err)
 	}
 	return 0

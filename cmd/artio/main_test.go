@@ -160,3 +160,24 @@ func TestWire_SettingsChangeRebuildsTools(t *testing.T) {
 		t.Fatalf("omp after enabling again: %v", err)
 	}
 }
+
+// TestRun_ErrorLineSanitised: the "artio: <err>" line goes through the
+// CLI's sanitiser, so a message quoting a hostile path (here the settings
+// path, through XDG_CONFIG_HOME) cannot drive the terminal.
+func TestRun_ErrorLineSanitised(t *testing.T) {
+	noToolBinaries(t)
+	home := t.TempDir()
+	rlo := string(rune(0x202e)) // RIGHT-TO-LEFT OVERRIDE, built at run time: gosec (G116) refuses one in the source
+	cfg := home + "/cfg\x1b]0;pwned\x07" + rlo
+	env := map[string]string{"XDG_CONFIG_HOME": cfg, "XDG_CACHE_HOME": home + "/cache"}
+	write(t, cfg+"/artio/config.json", "{not json")
+	var out, errb bytes.Buffer
+	code := run([]string{"--home", home, "tools"}, strings.NewReader(""), &out, &errb, false, func(k string) string { return env[k] })
+	msg := errb.String()
+	if code != 2 || !strings.HasPrefix(msg, "artio: ") || !strings.Contains(msg, "/cfg]0;pwned/artio/config.json") {
+		t.Fatalf("code %d stderr %q", code, msg)
+	}
+	if strings.ContainsAny(msg, "\x1b\x07"+rlo) {
+		t.Fatalf("control characters reached stderr: %q", msg)
+	}
+}

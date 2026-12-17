@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,6 +36,10 @@ func TestStripControl(t *testing.T) {
 		{"c1 csi", "a\u009b2Jb", "a2Jb"},
 		{"cr and del", "a\rb\x7fc", "abc"},
 		{"unicode kept", "héllo ✓", "héllo ✓"},
+		{"bidi embeddings and overrides", "a\u202ab\u202bc\u202cd\u202de\u202ef", "abcdef"},
+		{"bidi isolates", "a\u2066b\u2067c\u2068d\u2069e", "abcde"},
+		{"line and paragraph separators", "a\u2028b\u2029c", "abc"},
+		{"bidi marks kept", "a\u200eb\u200fc", "a\u200eb\u200fc"},
 	}
 	for _, tt := range tests {
 		if got := stripControl(tt.in); got != tt.want {
@@ -48,6 +53,16 @@ func TestStripControl(t *testing.T) {
 	}
 	if got := oneLine("a\x1b[2J\n b\t c"); got != "a[2J b c" {
 		t.Errorf("oneLine = %q", got)
+	}
+}
+
+// TestFormatError pins the error line main prints: "artio: " and the
+// message, with terminal escapes, bidi controls and line separators taken
+// out, since a message can quote a path or tool output.
+func TestFormatError(t *testing.T) {
+	err := errors.New("read /x\x1b]0;pwned\x07/\u202egnp.exe\u2028y: boom")
+	if got, want := FormatError(err), "artio: read /x]0;pwned/gnp.exey: boom"; got != want {
+		t.Fatalf("FormatError = %q, want %q", got, want)
 	}
 }
 
