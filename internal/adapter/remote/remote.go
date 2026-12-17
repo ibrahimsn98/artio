@@ -283,22 +283,24 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	defer func() { _ = fl.Unlock() }()
 
 	if !exists(filepath.Join(dir, ".git")) && !exists(filepath.Join(dir, "HEAD")) {
-		if _, err := c.git(ctx, repoURL, "init", "--quiet", dir); err != nil {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, "", err
+		}
+		if _, err := c.cacheGit(ctx, repoURL, dir, "init", "--quiet"); err != nil {
 			return nil, "", fmt.Errorf("git init: %w", err)
 		}
 	}
 	if err := clearStaleLocks(dir); err != nil {
 		return nil, "", err
 	}
-	fetch := append(promisorArgs(repoURL), "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags",
-		"--filter=blob:none", promisorRemote, refOrHead(ref))
-	if _, err := c.git(ctx, repoURL, fetch...); err != nil {
+	if _, err := c.cacheGit(ctx, repoURL, dir, "fetch", "--quiet", "--depth", "1", "--no-tags",
+		"--filter=blob:none", promisorRemote, refOrHead(ref)); err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 		}
 		return nil, "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
 	}
-	out, err := c.git(ctx, repoURL, "-C", dir, "rev-parse", "FETCH_HEAD")
+	out, err := c.cacheGit(ctx, repoURL, dir, "rev-parse", "FETCH_HEAD")
 	if err != nil {
 		return nil, "", fmt.Errorf("git rev-parse: %w", err)
 	}
@@ -306,7 +308,7 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if !hexSHA.MatchString(sha) {
 		return nil, "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
-	content, err := c.git(ctx, repoURL, append(promisorArgs(repoURL), "-C", dir, "cat-file", "blob", "FETCH_HEAD:"+p)...)
+	content, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", "FETCH_HEAD:"+p)
 	if err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
@@ -314,6 +316,16 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}
 	return []byte(content), sha, nil
+}
+
+// cacheGit runs git in the cache repository dir of repoURL, with
+// promisorRemote defined (promisorArgs) and automatic maintenance kept in the
+// foreground: a detached gc could outlive the call, still holding a lock
+// that the next call removes as stale (clearStaleLocks). Git passes -c
+// settings on to the git processes it starts.
+func (c *Client) cacheGit(ctx context.Context, repoURL, dir string, args ...string) (string, error) {
+	full := append(promisorArgs(repoURL), "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "-C", dir)
+	return c.git(ctx, repoURL, append(full, args...)...)
 }
 
 // promisorRemote names the remote FetchFile defines only on the command line

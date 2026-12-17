@@ -236,6 +236,56 @@ func TestFetchFile_ClearsStaleGitLocks(t *testing.T) {
 	}
 }
 
+// recordingRunner runs commands on the host and records them.
+type recordingRunner struct {
+	mu   sync.Mutex
+	cmds []execx.Cmd
+	// before, when set, runs before each command and may fail it.
+	before func(execx.Cmd) error
+}
+
+func (r *recordingRunner) Run(ctx context.Context, c execx.Cmd) (execx.Result, error) {
+	r.mu.Lock()
+	r.cmds = append(r.cmds, c)
+	before := r.before
+	r.mu.Unlock()
+	if before != nil {
+		if err := before(c); err != nil {
+			return execx.Result{}, err
+		}
+	}
+	return execx.OSRunner{}.Run(ctx, c)
+}
+
+func hasArgs(args []string, want ...string) bool {
+	for i := range args {
+		if slices.Equal(args[i:min(i+len(want), len(args))], want) {
+			return true
+		}
+	}
+	return false
+}
+
+// Git may run maintenance in a detached process after a fetch, which could
+// still hold a lock when the next FetchFile clears stale ones. Every git
+// FetchFile runs keeps maintenance in the foreground, within its own lock.
+func TestFetchFile_KeepsMaintenanceInTheForeground(t *testing.T) {
+	url, _ := localRepo(t)
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(run.cmds) == 0 {
+		t.Fatal("no git command ran")
+	}
+	for _, cmd := range run.cmds {
+		if !hasArgs(cmd.Args, "-c", "gc.autoDetach=false") || !hasArgs(cmd.Args, "-c", "maintenance.autoDetach=false") {
+			t.Errorf("git %v may detach maintenance", cmd.Args)
+		}
+	}
+}
+
 func TestFetchFile_MissingPathNotFound(t *testing.T) {
 	url, _ := localRepo(t)
 	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
