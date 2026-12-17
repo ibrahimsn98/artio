@@ -77,13 +77,13 @@ func newEnv(t *testing.T) *env {
 func newEnvAt(t *testing.T, root string) *env {
 	t.Helper()
 	e := &env{root: root, home: filepath.Join(root, "home")}
-	if err := os.MkdirAll(e.home, 0o750); err != nil {
+	if err := os.MkdirAll(e.home, 0o750); err != nil { //nolint:gosec // G703: the root is a temp dir or the contributor-chosen demo dir
 		t.Fatal(err)
 	}
 	assembleHome(t, e.home)
 
 	fake := filepath.Join(root, "fakebin")
-	if err := os.MkdirAll(fake, 0o750); err != nil {
+	if err := os.MkdirAll(fake, 0o750); err != nil { //nolint:gosec // G703: see above
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\necho '" + fakeCodexVersion + "'\n"
@@ -117,7 +117,7 @@ func assembleHome(t *testing.T, dst string) {
 			out := filepath.Join(dst, rel)
 			switch {
 			case d.IsDir():
-				return os.MkdirAll(out, 0o750)
+				return os.MkdirAll(out, 0o750) //nolint:gosec // G703: see newEnvAt
 			case d.Type()&fs.ModeSymlink != 0:
 				target, err := os.Readlink(p)
 				if err != nil {
@@ -169,7 +169,7 @@ func assembleHome(t *testing.T, dst string) {
 			t.Fatalf("override for %s: %v", rel, err)
 		}
 		out := filepath.Join(dst, rel)
-		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
+		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil { //nolint:gosec // G703: see newEnvAt
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(out, b, 0o600); err != nil { //nolint:gosec // under t.TempDir()

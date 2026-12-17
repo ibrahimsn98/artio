@@ -18,9 +18,6 @@ func TestDemoHome(t *testing.T) {
 	if !filepath.IsAbs(dir) {
 		t.Fatalf("ARTIO_DEMO_HOME must be an absolute path, got %q", dir)
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
 	e := newEnvAt(t, dir)
 	t.Logf("demo home ready: %s", e.home)
 }
