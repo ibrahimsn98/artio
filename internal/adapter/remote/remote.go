@@ -4,6 +4,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,6 +56,11 @@ type Client struct {
 	NPMRegistry string        // "https://registry.npmjs.org" when empty
 	CacheDir    string        // parent of per-repo fetch directories
 	Timeout     time.Duration // per call; 15s when zero
+	// MaxFileBytes is the largest file one read from a git repository
+	// returns: maxBody, as for an HTTP body, when zero. MaxReadBytes is the
+	// most it returns in all: 64 MiB when zero.
+	MaxFileBytes int64
+	MaxReadBytes int64
 
 	httpOnce sync.Once
 	httpDef  *http.Client
@@ -261,7 +267,7 @@ func notFoundStderr(err error) bool {
 // file read, so a large repository costs little more than a small one. A
 // server without filter support sends the whole commit instead. A ref that
 // is a full commit sha already in the cache is not fetched again. It reads
-// as FetchFiles does.
+// as FetchFiles does, within the same limits.
 //
 // A path missing at that commit, or not a regular file there, gives an
 // error wrapping domain.ErrNotFound with the sha still returned; a missing
@@ -284,6 +290,9 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 // request, reads them with one git process, and returns the files by path
 // with the commit sha. A path missing at that commit, or not a regular file
 // there, is left out. A missing ref gives domain.ErrNotFound and no sha.
+//
+// Nothing is read when a file is larger than MaxFileBytes, or the files
+// together than MaxReadBytes: the call fails, naming what is too large.
 func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -311,7 +320,11 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 		}
 		oids := slices.Sorted(maps.Values(blobs))
 		oids = slices.Compact(oids)
-		if _, err := c.blobSizes(ctx, repoURL, dir, oids); err != nil {
+		sizes, err := c.blobSizes(ctx, repoURL, dir, oids)
+		if err != nil {
+			return err
+		}
+		if err := c.checkSizes(blobs, sizes); err != nil {
 			return err
 		}
 		content, err := c.readBlobs(ctx, repoURL, dir, oids)
@@ -492,6 +505,41 @@ func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit string, pat
 		blobs[p] = f[2]
 	}
 	return blobs, nil
+}
+
+// defaultMaxRead is MaxReadBytes when it is zero.
+const defaultMaxRead = 64 << 20
+
+// checkSizes refuses blobs when a file is larger than MaxFileBytes, or the
+// distinct blobs together than MaxReadBytes. Files are checked in path
+// order, so the error is the same on every call.
+func (c *Client) checkSizes(blobs map[string]string, sizes map[string]int64) error {
+	maxFile, maxRead := cmp.Or(c.MaxFileBytes, maxBody), cmp.Or(c.MaxReadBytes, defaultMaxRead)
+	for _, p := range slices.Sorted(maps.Keys(blobs)) {
+		if n := sizes[blobs[p]]; n > maxFile {
+			return fmt.Errorf("%s is %s, more than the %s artio reads from one file", p, byteSize(n), byteSize(maxFile))
+		}
+	}
+	var total int64
+	for _, n := range sizes {
+		total += n
+	}
+	if total > maxRead {
+		return fmt.Errorf("the files read together are %s, more than the %s artio reads at once", byteSize(total), byteSize(maxRead))
+	}
+	return nil
+}
+
+// byteSize writes n in MiB or KiB when it is a whole number of them, else
+// in bytes.
+func byteSize(n int64) string {
+	switch {
+	case n > 0 && n%(1<<20) == 0:
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	case n > 0 && n%(1<<10) == 0:
+		return strconv.FormatInt(n>>10, 10) + " KiB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
 }
 
 // blobSizes makes blobs oids available in the cache repository dir,

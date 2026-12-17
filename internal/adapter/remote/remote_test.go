@@ -646,6 +646,39 @@ func contentReads(cmds []execx.Cmd) int {
 	return n
 }
 
+// A file over the limit for one file, or files that together pass the
+// limit for one read, fail the read before any content is read, naming
+// what is too large. A read at the limits succeeds.
+func TestFetchFiles_RefusesWhatIsTooLarge(t *testing.T) {
+	url, _ := pluginsRepo(t)
+	a, b := "plugins/a/.claude-plugin/plugin.json", "plugins/b/.claude-plugin/plugin.json" // 19 bytes each
+	for _, tc := range []struct {
+		name       string
+		file, read int64
+		paths      []string
+		want       string
+	}{
+		{"one file", 1000, 0, []string{a, "big.bin"}, "big.bin is 64 KiB, more than the 1000 bytes artio reads from one file"},
+		{"together", 0, 37, []string{a, b}, "the files read together are 38 bytes, more than the 37 bytes artio reads at once"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &recordingRunner{}
+			c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir(), MaxFileBytes: tc.file, MaxReadBytes: tc.read}
+			files, sha, err := c.FetchFiles(context.Background(), url, "", tc.paths)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || files != nil || sha != "" {
+				t.Fatalf("got %q at %q, %v; want no files and an error containing %q", files, sha, err, tc.want)
+			}
+			if n := contentReads(run.cmds); n != 0 {
+				t.Errorf("read file content with %d git processes before refusing", n)
+			}
+		})
+	}
+	c := &remote.Client{Runner: execx.OSRunner{}, Git: "git", CacheDir: t.TempDir(), MaxFileBytes: 19, MaxReadBytes: 38}
+	if files, _, err := c.FetchFiles(context.Background(), url, "", []string{a, b}); err != nil || len(files) != 2 {
+		t.Fatalf("at the limits: got %q, %v", files, err)
+	}
+}
+
 // tamperRunner runs git, then lets tamper change the output of the command
 // that reads file content.
 type tamperRunner struct {
@@ -676,6 +709,28 @@ func TestFetchFiles_RefusesGarbledContent(t *testing.T) {
 				t.Fatalf("got %q, %v; want an unexpected-output error", files, err)
 			}
 		})
+	}
+}
+
+// Without limits set, a file is read up to 5 MiB, the limit for an HTTP
+// body too, and FetchFile keeps to it.
+func TestFetchFile_DefaultFileLimit(t *testing.T) {
+	url, _ := localRepo(t)
+	src := strings.TrimPrefix(url, "file://")
+	for name, n := range map[string]int{"max.bin": 5 << 20, "over.bin": 5<<20 + 1} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(strings.Repeat("x", n)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(t, src, "add", ".")
+	runGit(t, src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "large")
+	c := osClient(t)
+	if got, _, err := c.FetchFile(context.Background(), url, "", "max.bin"); err != nil || len(got) != 5<<20 {
+		t.Fatalf("max.bin: got %d bytes, %v", len(got), err)
+	}
+	_, _, err := c.FetchFile(context.Background(), url, "", "over.bin")
+	if want := "over.bin is 5242881 bytes, more than the 5 MiB artio reads from one file"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("over.bin: got %v, want an error containing %q", err, want)
 	}
 }
 

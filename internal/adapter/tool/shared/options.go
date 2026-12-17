@@ -17,12 +17,15 @@ type Remote interface {
 	// FetchFile returns path at ref (HEAD when empty) and that commit's sha.
 	// A path missing at that commit, or not a regular file there, gives an
 	// error wrapping domain.ErrNotFound with the sha still returned; a
-	// missing ref gives domain.ErrNotFound and no sha.
+	// missing ref gives domain.ErrNotFound and no sha. A file over the
+	// client's size limit fails the call.
 	FetchFile(ctx context.Context, repoURL, ref, path string) ([]byte, string, error)
 	// FetchFiles is FetchFile for several files of one commit, fetched once.
 	// It returns the files found, by path, and the commit's sha: a path
 	// missing at that commit, or not a regular file there, is left out. A
-	// missing ref gives domain.ErrNotFound and no sha.
+	// missing ref gives domain.ErrNotFound and no sha. A file over the
+	// client's size limit for one file, or files over its limit for one
+	// read, fail the whole call.
 	FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error)
 	// ListTree lists the files under dirs at a commit, by repository path,
 	// with their git object ids, and downloads no file content; ref is
