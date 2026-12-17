@@ -286,6 +286,34 @@ func TestFetchFile_KeepsMaintenanceInTheForeground(t *testing.T) {
 	}
 }
 
+// The timeout bounds FetchFile's own git work: time spent waiting for another
+// call on the same repository does not count against it.
+func TestFetchFile_TimeoutStartsWithTheLock(t *testing.T) {
+	url, _ := localRepo(t)
+	entered, hold := make(chan struct{}), 600*time.Millisecond
+	var once sync.Once
+	run := &recordingRunner{before: func(c execx.Cmd) error {
+		if !slices.Contains(c.Args, "fetch") {
+			return nil
+		}
+		first := false
+		once.Do(func() { first = true })
+		if !first {
+			return nil
+		}
+		close(entered)
+		time.Sleep(hold) // a slow fetch that holds the repository
+		return errors.New("slow fetch failed")
+	}}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir(), Timeout: 400 * time.Millisecond}
+	go func() { _, _, _ = c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json") }()
+	<-entered
+	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	if err != nil || string(got) != `{"name":"m"}` {
+		t.Fatalf("second call after waiting %v for the first: %q %v", hold, got, err)
+	}
+}
+
 func TestFetchFile_MissingPathNotFound(t *testing.T) {
 	url, _ := localRepo(t)
 	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")

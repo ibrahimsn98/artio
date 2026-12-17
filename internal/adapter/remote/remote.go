@@ -243,6 +243,9 @@ func notFoundStderr(err error) bool {
 // is blobless: it brings the commit and its trees, and git downloads the one
 // file read on demand, so a large repository costs little more than a small
 // one. A server without filter support sends the whole commit instead.
+//
+// The timeout bounds the git work, not the wait for another call on the same
+// repository.
 func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -256,9 +259,6 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if c.CacheDir == "" {
 		return nil, "", invalid("no cache directory configured")
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout())
-	defer cancel()
-
 	sum := sha256.Sum256([]byte(repoURL))
 	base, err := filepath.Abs(c.CacheDir)
 	if err != nil {
@@ -281,6 +281,8 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		return nil, "", fmt.Errorf("lock %s: %w", dir, err)
 	}
 	defer func() { _ = fl.Unlock() }()
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
+	defer cancel()
 
 	if !exists(filepath.Join(dir, ".git")) && !exists(filepath.Join(dir, "HEAD")) {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
