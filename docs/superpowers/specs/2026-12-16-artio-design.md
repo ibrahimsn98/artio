@@ -286,6 +286,8 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
   link works once: it exchanges the token for a separate random session cookie
   (`HttpOnly; SameSite=Strict`), then redirects to `/`. Reopening it in the same browser redirects to
   `/`; a second browser needs a restart of `artio serve`.
+- The cookie is named `artio_session_<port>` after the bound port. Browsers scope cookies by host,
+  not port, so two servers on `127.0.0.1` would otherwise overwrite each other's session.
 - Every `/api` request requires the cookie.
 - Host header allowlist: `127.0.0.1:<port>` and `localhost:<port>`. This blocks DNS rebinding.
 - Non-GET requests must carry a matching `Origin` header.
@@ -293,7 +295,9 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
   URL.
 - Dev mode exists only behind a `dev` build tag, so release binaries cannot enable it.
   - In dev mode the Vite origin (`localhost:5173`) is added to the Host and Origin allowlists.
-  - The token is still required; Vite's proxy forwards the cookie.
+  - A session is still required. `artio serve --dev` prints a second single-use login link for the
+    Vite URL, with its own token. It mints its own session cookie, set through Vite's proxy, which
+    forwards the cookie on every `/api` request.
 
 ## Web UI
 

@@ -25,9 +25,9 @@ func TestAuth_SetsCookieAndRedirects(t *testing.T) {
 		t.Fatalf("status %d Location %q, want 303 to /", rec.Code, rec.Header().Get("Location"))
 	}
 	sc := rec.Header().Get("Set-Cookie")
-	m := regexp.MustCompile(`^artio_session=([A-Za-z0-9_-]{43}); Path=/; HttpOnly; SameSite=Strict$`).FindStringSubmatch(sc)
+	m := regexp.MustCompile(`^artio_session_7777=([A-Za-z0-9_-]{43}); Path=/; HttpOnly; SameSite=Strict$`).FindStringSubmatch(sc)
 	if m == nil {
-		t.Fatalf("Set-Cookie %q, want artio_session=<43 base64url chars>; Path=/; HttpOnly; SameSite=Strict", sc)
+		t.Fatalf("Set-Cookie %q, want artio_session_7777=<43 base64url chars>; Path=/; HttpOnly; SameSite=Strict", sc)
 	}
 	if m[1] == loginToken || strings.Contains(m[1], loginToken) {
 		t.Fatal("the session cookie is the login token")
@@ -162,12 +162,14 @@ func TestAPI_NoCookie401(t *testing.T) {
 	f := newFixture(t)
 	for name, cookie := range map[string]string{
 		"none":          "",
-		"empty":         "artio_session=",
-		"wrong":         "artio_session=" + f.session[:len(f.session)-1] + "x",
-		"prefix":        "artio_session=" + f.session[:5],
-		"login token":   "artio_session=" + loginToken,
+		"empty":         testCookie + "=",
+		"wrong":         testCookie + "=" + f.session[:len(f.session)-1] + "x",
+		"prefix":        testCookie + "=" + f.session[:5],
+		"login token":   testCookie + "=" + loginToken,
 		"other cookie":  "session=" + f.session,
-		"session+extra": "artio_session=" + f.session + "x",
+		"session+extra": testCookie + "=" + f.session + "x",
+		"no port":       "artio_session=" + f.session,
+		"other port":    "artio_session_7778=" + f.session,
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/tools", nil)
 		req.Host = testHost
@@ -299,7 +301,7 @@ func TestSecurity_EmptyServerTokenAcceptsNothing(t *testing.T) {
 	decodeProblem(t, serve(h, req), http.StatusUnauthorized)
 
 	req = f.request(http.MethodGet, "/api/v1/tools", "")
-	req.Header.Set("Cookie", "artio_session=")
+	req.Header.Set("Cookie", testCookie+"=")
 	decodeProblem(t, serve(h, req), http.StatusUnauthorized)
 }
 

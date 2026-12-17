@@ -180,6 +180,42 @@ func TestServe_DevFlagAcceptedInDevBuild(t *testing.T) {
 	}
 }
 
+// TestServe_TwoServersOneBrowser pins I5: browsers scope cookies by host,
+// not port, so two artio servers on 127.0.0.1 share one cookie jar. Each
+// server names its cookie after its port, so logging in to the second
+// does not log the browser out of the first.
+func TestServe_TwoServersOneBrowser(t *testing.T) {
+	f := newFixture(t)
+	first := startServe(t, f.app, ServeOptions{DistFS: f.dist})
+	second := startServe(t, f.app, ServeOptions{DistFS: f.dist})
+	if first.url.Host == second.url.Host {
+		t.Fatalf("both servers on %s", first.url.Host)
+	}
+	client := wireLogin(t, newTransport(t), first.url)
+	resp, err := client.Get(second.url.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	for _, u := range []*url.URL{first.url, second.url} {
+		resp, err := client.Get("http://" + u.Host + "/api/v1/tools")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s after both logins: %d", u.Host, resp.StatusCode)
+		}
+	}
+	names := map[string]bool{}
+	for _, c := range client.Jar.Cookies(first.url) {
+		names[c.Name] = true
+	}
+	if !names["artio_session_"+first.url.Port()] || !names["artio_session_"+second.url.Port()] {
+		t.Fatalf("cookies %v", names)
+	}
+}
+
 // TestServe_EndToEnd drives a real listener with a real client: the printed
 // URL logs in, the cookie opens the API, %2F ids arrive decoded, and the
 // checks hold on the wire.
@@ -232,7 +268,7 @@ func TestServe_EndToEnd(t *testing.T) {
 	}
 	// The token is no session cookie.
 	req, _ := http.NewRequest(http.MethodGet, base+"/api/v1/tools", nil)
-	req.Header.Set("Cookie", "artio_session="+token)
+	req.Header.Set("Cookie", sessionCookiePrefix+authURL.Port()+"="+token)
 	resp, err = (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
 		t.Fatal(err)

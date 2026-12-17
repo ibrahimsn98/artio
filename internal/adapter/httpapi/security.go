@@ -36,14 +36,25 @@ import (
 // No response sets CORS headers, so other origins cannot read responses.
 
 const (
-	sessionCookie = "artio_session"
-	tokenBytes    = 32
+	// sessionCookiePrefix starts the session cookie's name, which ends in
+	// the server's port (see sessionCookieName).
+	sessionCookiePrefix = "artio_session_"
+	tokenBytes          = 32
 	// viteDevHost is the Vite dev server, trusted only in dev builds.
 	viteDevHost = "localhost:5173"
 	// msgLinkUsed answers a login link that was already traded for a
 	// session, to a browser that does not hold that session.
 	msgLinkUsed = "this login link was already used; restart artio serve for a new one"
 )
+
+// sessionCookieName names the session cookie of the server on port.
+// Browsers scope cookies by host, not port, so every artio server on
+// 127.0.0.1 shares one jar: a fixed name would let logging in to a second
+// server (a second `artio serve`, or the next port when the first is busy)
+// overwrite the first server's session and log the browser out of it.
+func sessionCookieName(port int) string {
+	return fmt.Sprintf("%s%d", sessionCookiePrefix, port)
+}
 
 // NewToken returns a new random secret, used for login tokens and session
 // ids: 32 random bytes, base64url without padding, so it is safe in a query
@@ -66,6 +77,7 @@ type loginLink struct {
 type guard struct {
 	hosts   map[string]bool
 	origins map[string]bool
+	cookie  string // the session cookie's name
 	mu      sync.Mutex
 	logins  []*loginLink
 }
@@ -77,7 +89,7 @@ func newGuard(cfg Config) *guard {
 		hosts = append(hosts, viteDevHost)
 		tokens = append(tokens, cfg.DevToken)
 	}
-	g := &guard{hosts: map[string]bool{}, origins: map[string]bool{}}
+	g := &guard{hosts: map[string]bool{}, origins: map[string]bool{}, cookie: sessionCookieName(cfg.Port)}
 	for _, h := range hosts {
 		g.hosts[h] = true
 		g.origins["http://"+h] = true
@@ -140,7 +152,7 @@ func (g *guard) validSession(v string) bool {
 
 // hasSession reports whether r carries a valid session cookie.
 func (g *guard) hasSession(r *http.Request) bool {
-	c, err := r.Cookie(sessionCookie)
+	c, err := r.Cookie(g.cookie)
 	return err == nil && g.validSession(c.Value)
 }
 
@@ -208,7 +220,7 @@ func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 	// browser never sends a Secure cookie over http, so it would lock the UI
 	// out. HttpOnly keeps it from scripts; SameSite=Strict from other sites.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: no Secure on loopback http, see above
-		Name:     sessionCookie,
+		Name:     g.cookie,
 		Value:    session,
 		Path:     "/",
 		HttpOnly: true,

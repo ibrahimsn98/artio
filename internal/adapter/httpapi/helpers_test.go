@@ -20,6 +20,8 @@ const (
 	testPort   = 7777
 	testHost   = "127.0.0.1:7777"
 	testOrigin = "http://127.0.0.1:7777"
+	// testCookie is the session cookie name of the fixture's servers.
+	testCookie = "artio_session_7777"
 	// loginToken is the one-time login token of the fixture's servers.
 	loginToken = "fixture-login-token"
 )
@@ -114,7 +116,7 @@ func authGetAt(h http.Handler, host, token, cookie string) *httptest.ResponseRec
 	req := httptest.NewRequest(http.MethodGet, "/auth?token="+token, nil)
 	req.Host = host
 	if cookie != "" {
-		req.Header.Set("Cookie", "artio_session="+cookie)
+		req.Header.Set("Cookie", testCookie+"="+cookie)
 	}
 	return serve(h, req)
 }
@@ -129,12 +131,12 @@ func login(t *testing.T, h http.Handler, token string) string {
 	return sessionFrom(t, rec)
 }
 
-// sessionFrom returns the artio_session value rec set, failing the test
+// sessionFrom returns the session cookie value rec set, failing the test
 // when it set none.
 func sessionFrom(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "artio_session" && c.Value != "" {
+		if c.Name == testCookie && c.Value != "" {
 			return c.Value
 		}
 	}
@@ -158,7 +160,7 @@ func authed(session, method, target, body string) *http.Request {
 	}
 	req := httptest.NewRequest(method, target, rd)
 	req.Host = testHost
-	req.Header.Set("Cookie", "artio_session="+session)
+	req.Header.Set("Cookie", testCookie+"="+session)
 	if method != http.MethodGet && method != http.MethodHead {
 		req.Header.Set("Origin", testOrigin)
 	}
