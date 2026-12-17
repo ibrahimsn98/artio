@@ -29,6 +29,8 @@ var (
 	kindToolNotDetected  = problemKind{http.StatusNotFound, "tool-not-detected", "Tool not detected"}
 	kindMethodNotAllowed = problemKind{http.StatusMethodNotAllowed, "method-not-allowed", "Method not allowed"}
 	kindConflict         = problemKind{http.StatusConflict, "conflict", "Conflict"}
+	kindTooLarge         = problemKind{http.StatusRequestEntityTooLarge, "request-too-large", "Request body too large"}
+	kindUnsupportedMedia = problemKind{http.StatusUnsupportedMediaType, "unsupported-media-type", "Unsupported media type"}
 	kindBinaryNotFound   = problemKind{http.StatusFailedDependency, "binary-not-found", "Tool binary not found"}
 	kindInternal         = problemKind{http.StatusInternalServerError, "internal", "Internal error"}
 	kindNotSupported     = problemKind{http.StatusNotImplemented, "not-supported", "Not supported"}
@@ -55,6 +57,12 @@ var errorKinds = []struct {
 // the API produces goes through here or writeProblem: handler errors, the
 // generated binders' errors, and the security checks.
 func problem(w http.ResponseWriter, err error) {
+	// A body that outgrew jsonBody's limit while being decoded. The binder
+	// wraps it as a bad request, so it is checked before the sentinels.
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeProblem(w, kindTooLarge, msgTooLarge)
+		return
+	}
 	kind := kindInternal
 	for _, k := range errorKinds {
 		if errors.Is(err, k.err) {

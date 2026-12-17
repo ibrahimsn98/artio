@@ -52,10 +52,10 @@ type Config struct {
 // NewServer returns the server's handler: /auth, the REST API under
 // /api/v1, the web UI everywhere else, and the security checks in front of
 // them (see security.go): hostCheck on every route, then cookieAuth on
-// /api, then originCheck.
+// /api, then originCheck, then jsonBody on /api.
 func NewServer(a *app.App, cfg Config) http.Handler {
 	g := newGuard(cfg)
-	api := noStore(g.cookieAuth(g.originCheck(apiHandler(a))))
+	api := noStore(g.cookieAuth(g.originCheck(jsonBody(apiHandler(a)))))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/api", api)

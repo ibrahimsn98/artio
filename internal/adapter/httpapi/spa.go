@@ -16,6 +16,15 @@ const placeholderPage = `<!doctype html>
 </html>
 `
 
+// contentSecurityPolicy limits the UI to its own scripts, styles, images
+// and API, so injected markup cannot load or send anything elsewhere.
+// 'unsafe-inline' for styles is deliberate: shadcn/ui and Radix position
+// popovers and menus with inline style attributes. Scripts get no such
+// exception.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
+	"frame-ancestors 'none'; form-action 'self'"
+
 // spaHandler serves the built web UI from dist: existing files as they are,
 // and index.html for every other path so the client-side router can handle
 // it. Missing assets are 404s rather than index.html: anything under
@@ -30,6 +39,8 @@ func spaHandler(dist fs.FS) http.Handler {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every UI response, index.html and the placeholder included.
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeProblem(w, kindMethodNotAllowed, "the UI is read-only; use GET")

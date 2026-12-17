@@ -112,3 +112,25 @@ func TestSPA_OnlyGET(t *testing.T) {
 	req.Header.Del("Origin")
 	decodeProblem(t, serve(f.h, req), http.StatusForbidden)
 }
+
+func TestSPA_ContentSecurityPolicy(t *testing.T) {
+	const want = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
+		"frame-ancestors 'none'; form-action 'self'"
+	f := newFixture(t)
+	notBuilt := NewServer(f.app, Config{Port: testPort, Token: loginToken})
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"index":                spaGet(f.h, "/"),
+		"index.html":           spaGet(f.h, "/index.html"),
+		"client route":         spaGet(f.h, "/tools/omp/plugins"),
+		"placeholder":          spaGet(notBuilt, "/"),
+		"placeholder on route": spaGet(notBuilt, "/settings"),
+	} {
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", name, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: Content-Security-Policy %q", name, got)
+		}
+	}
+}

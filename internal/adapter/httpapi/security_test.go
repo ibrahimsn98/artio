@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -327,5 +329,113 @@ func TestNewToken(t *testing.T) {
 			t.Fatalf("repeated token %q", tok)
 		}
 		seen[tok] = true
+	}
+}
+
+// unknownLength gives req a body of unknown length, as a chunked request
+// has on the wire.
+func unknownLength(req *http.Request, body string) *http.Request {
+	req.Body = io.NopCloser(strings.NewReader(body))
+	req.ContentLength = -1
+	return req
+}
+
+// TestAPI_BodyMustBeJSON: a request body is accepted only as
+// application/json, so no form or text/plain post (which a page may send
+// without a CORS preflight) ever reaches a service.
+func TestAPI_BodyMustBeJSON(t *testing.T) {
+	const target = "/api/v1/tools/pi/mcp-servers"
+	const body = `{"name":"new","transport":"stdio","command":"npx"}`
+	f := newFixture(t)
+	for name, ct := range map[string]string{
+		"text/plain":        "text/plain",
+		"text/plain json":   "text/plain; charset=utf-8",
+		"none":              "",
+		"form":              "application/x-www-form-urlencoded",
+		"multipart":         "multipart/form-data; boundary=x",
+		"lookalike":         "application/jsonp",
+		"problem+json":      "application/problem+json",
+		"malformed params":  "application/json; charset",
+		"malformed doubled": "application/json;;",
+	} {
+		for _, chunked := range []bool{false, true} {
+			req := f.request(http.MethodPost, target, body)
+			if chunked {
+				unknownLength(req, body)
+			}
+			req.Header.Del("Content-Type")
+			if ct != "" {
+				req.Header.Set("Content-Type", ct)
+			}
+			rec := serve(f.h, req)
+			p := decodeProblem(t, rec, http.StatusUnsupportedMediaType)
+			if p.Type != "urn:artio:problem:unsupported-media-type" || p.Detail != "a request body must be application/json" {
+				t.Errorf("%s (chunked %v): %+v", name, chunked, p)
+			}
+		}
+	}
+	if calls := f.mcp.CallLog(); len(calls) != 0 {
+		t.Fatalf("a non-JSON body reached the service: %q", calls)
+	}
+
+	// application/json with parameters, in any case, is JSON.
+	for _, ct := range []string{"application/json; charset=utf-8", "Application/JSON"} {
+		req := f.request(http.MethodPost, target, strings.Replace(body, "new", "n"+strconv.Itoa(len(ct)), 1))
+		req.Header.Set("Content-Type", ct)
+		if rec := serve(f.h, req); rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", ct, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestAPI_BodylessPostNeedsNoContentType: action endpoints take no body
+// and so need no Content-Type.
+func TestAPI_BodylessPostNeedsNoContentType(t *testing.T) {
+	f := newFixture(t)
+	for _, chunked := range []bool{false, true} {
+		req := f.request(http.MethodPost, "/api/v1/tools/pi/plugins/p1@m1/enable", "")
+		if chunked {
+			unknownLength(req, "")
+		}
+		req.Header.Del("Content-Type")
+		if rec := serve(f.h, req); rec.Code != http.StatusOK {
+			t.Fatalf("chunked %v: status %d: %s", chunked, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestAPI_BodyTooLarge413: request bodies are capped at 1 MiB; a larger one
+// is refused with 413, whether its length is declared or not.
+func TestAPI_BodyTooLarge413(t *testing.T) {
+	const target = "/api/v1/tools/pi/mcp-servers"
+	f := newFixture(t)
+	withCommandLen := func(name string, n int) string {
+		return `{"name":"` + name + `","transport":"stdio","command":"` + strings.Repeat("x", n) + `"}`
+	}
+	overhead := len(withCommandLen("big", 0))
+
+	big := withCommandLen("big", 1<<20-overhead+1) // 1 MiB + 1 byte
+	for _, chunked := range []bool{false, true} {
+		req := f.request(http.MethodPost, target, big)
+		if chunked {
+			unknownLength(req, big)
+		}
+		rec := serve(f.h, req)
+		p := decodeProblem(t, rec, http.StatusRequestEntityTooLarge)
+		if p.Type != "urn:artio:problem:request-too-large" || p.Detail != "the request body is larger than 1 MiB" {
+			t.Errorf("chunked %v: %+v", chunked, p)
+		}
+	}
+	if calls := f.mcp.CallLog(); len(calls) != 0 {
+		t.Fatalf("an oversized body reached the service: %q", calls)
+	}
+
+	// Exactly 1 MiB is allowed.
+	limit := withCommandLen("max", 1<<20-overhead)
+	if len(limit) != 1<<20 {
+		t.Fatalf("test body is %d bytes", len(limit))
+	}
+	if rec := serve(f.h, unknownLength(f.request(http.MethodPost, target, limit), limit)); rec.Code != http.StatusOK {
+		t.Fatalf("1 MiB body: status %d: %.200s", rec.Code, rec.Body)
 	}
 }

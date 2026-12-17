@@ -1,13 +1,19 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
 // The local server can run tool commands (an MCP entry is a command line),
@@ -23,6 +29,9 @@ import (
 //     sites' requests never carry it.
 //   - originCheck, on every unsafe method: Origin must be this server, so
 //     no cross-site form or fetch can change anything even with the cookie.
+//
+// Behind them jsonBody accepts API bodies only as application/json and of
+// at most 1 MiB, and the UI carries a Content-Security-Policy (spa.go).
 //
 // No response sets CORS headers, so other origins cannot read responses.
 
@@ -206,6 +215,70 @@ func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+const (
+	// maxBodyBytes caps an API request body. The largest real body, an MCP
+	// server with its env and headers, is a few KiB.
+	maxBodyBytes = 1 << 20
+	msgTooLarge  = "the request body is larger than 1 MiB"
+)
+
+// jsonBody guards API request bodies. A body larger than maxBodyBytes is
+// refused with 413, at once when its length is declared and as soon as the
+// handler reads past the cap when it is not (chunked). A request with a
+// body must declare it application/json (parameters such as charset are
+// fine) or gets 415: form and text/plain posts are what a page on another
+// site can send without a CORS preflight, so refusing them backs up the
+// Origin check. Bodyless requests, such as POST .../enable, need no
+// Content-Type.
+func jsonBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > maxBodyBytes {
+			writeProblem(w, kindTooLarge, msgTooLarge)
+			return
+		}
+		if r.Body == nil {
+			r.Body = http.NoBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		has, err := hasBody(r)
+		if err != nil {
+			problem(w, fmt.Errorf("%w: read request body: %w", domain.ErrInvalidArgument, err))
+			return
+		}
+		if has {
+			if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+				writeProblem(w, kindUnsupportedMedia, "a request body must be application/json")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hasBody reports whether r has a non-empty body. A body of unknown length
+// is peeked at for one byte, which is put back.
+func hasBody(r *http.Request) (bool, error) {
+	if r.ContentLength >= 0 {
+		return r.ContentLength > 0, nil
+	}
+	var b [1]byte
+	n, err := io.ReadFull(r.Body, b[:])
+	if n == 0 {
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		return false, err
+	}
+	r.Body = readCloser{io.MultiReader(bytes.NewReader(b[:n]), r.Body), r.Body}
+	return true, nil
+}
+
+// readCloser reads from Reader and closes Closer.
+type readCloser struct {
+	io.Reader
+	io.Closer
 }
 
 // noStore keeps API and auth responses out of every cache.
