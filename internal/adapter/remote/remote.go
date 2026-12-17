@@ -347,6 +347,59 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 	return files, sha, nil
 }
 
+// ListTree lists the files under dirs at a commit of repoURL, by repository
+// path, with their git object ids, and downloads no file content. ref is
+// fetched as FetchFiles fetches it: a full commit sha already in the cache is
+// not fetched again. An entry that is not a regular file (a symlink, a
+// submodule) is listed with an empty id. "." stands for the whole tree, and
+// a directory missing at that commit lists nothing.
+func (c *Client) ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error) {
+	if err := validateURL(repoURL); err != nil {
+		return nil, err
+	}
+	if err := validateRef(ref); err != nil {
+		return nil, err
+	}
+	for _, d := range dirs {
+		if d == "." { // the whole tree
+			continue
+		}
+		if err := validatePath(d); err != nil {
+			return nil, err
+		}
+	}
+	files := map[string]string{}
+	if len(dirs) == 0 {
+		return files, nil
+	}
+	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
+		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
+		if err != nil {
+			return err
+		}
+		out, err := c.cacheGit(ctx, repoURL, dir, append([]string{"--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--"}, dirs...)...)
+		if err != nil {
+			return fmt.Errorf("git ls-tree: %w", err)
+		}
+		for _, entry := range strings.Split(out, "\x00") {
+			meta, p, ok := strings.Cut(entry, "\t")
+			f := strings.Fields(meta) // mode, type, id; modes 100644 and 100755 are regular files
+			if !ok || len(f) != 3 {
+				continue
+			}
+			files[p] = ""
+			if (f[0] == "100644" || f[0] == "100755") && hexSHA.MatchString(f[2]) {
+				files[p] = f[2]
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
 // inCache runs f in the cache repository of repoURL, created when missing,
 // with that repository locked: one call at a time per repository, in this
 // process and across processes. The timeout starts once the lock is held, so

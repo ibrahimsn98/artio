@@ -199,6 +199,20 @@ func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 	return out, nil
 }
 
+// installPaths maps each user-scope plugin's ID to the directory of its
+// installed copy.
+func (a *Adapter) installPaths() (map[string]string, error) {
+	installed, err := a.installedPlugins()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(installed))
+	for _, p := range installed {
+		out[p.ID] = p.installPath
+	}
+	return out, nil
+}
+
 // npmPlugins returns the plugins in plugins/package.json#dependencies: the ID
 // is the package name (never split like name@marketplace; "@scope/pkg" is
 // one name), Source its version spec, and Version the installed version when

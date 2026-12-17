@@ -24,6 +24,12 @@ type Remote interface {
 	// missing at that commit, or not a regular file there, is left out. A
 	// missing ref gives domain.ErrNotFound and no sha.
 	FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error)
+	// ListTree lists the files under dirs at a commit, by repository path,
+	// with their git object ids, and downloads no file content; ref is
+	// fetched as FetchFiles fetches it. An entry that is not a regular file
+	// (a symlink, a submodule) is listed with an empty id. "." stands for
+	// the whole tree.
+	ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error)
 	// HTTPGet returns the body of a 200 response.
 	HTTPGet(ctx context.Context, url string) ([]byte, error)
 	// NPMLatest returns the latest published version of an npm package.

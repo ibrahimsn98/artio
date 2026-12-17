@@ -3,11 +3,14 @@ package shared
 import (
 	"cmp"
 	"context"
+	"crypto/sha1" //nolint:gosec // G505: git object ids are SHA-1, not a security check
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -99,6 +102,7 @@ type fakeFile struct {
 	data    []byte
 	sha     string
 	missing bool // the commit sha exists, the file does not
+	link    bool // a symlink: ListTree lists it with no id
 }
 
 var errNoFake = errors.New("fake remote: no canned answer")
@@ -139,7 +143,7 @@ func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]
 }
 
 // FetchFiles answers from files like FetchFile, by the same keys, leaving
-// out paths that are missing or have no answer; the commit sha is ref, or
+// out paths that are missing, links or have no answer; the commit sha is ref, or
 // shaB for HEAD. Its call, and its key in errs, is "fetchfiles
 // url#ref#path,path...".
 func (f *fakeRemote) FetchFiles(_ context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
@@ -148,11 +152,44 @@ func (f *fakeRemote) FetchFiles(_ context.Context, repoURL, ref string, paths []
 	}
 	files := map[string][]byte{}
 	for _, p := range paths {
-		if ff, ok := f.files[repoURL+"#"+ref+"#"+p]; ok && !ff.missing {
+		if ff, ok := f.files[repoURL+"#"+ref+"#"+p]; ok && !ff.missing && !ff.link {
 			files[p] = ff.data
 		}
 	}
 	return files, cmp.Or(ref, shaB), nil
+}
+
+// ListTree lists the files it has at url#ref under dirs ("." for all), by
+// the same keys as FetchFile, with their git object ids; a link has none.
+// Its call, and its key in errs, is "listtree url#ref#dir,dir...".
+func (f *fakeRemote) ListTree(_ context.Context, repoURL, ref string, dirs []string) (map[string]string, error) {
+	if err := f.record("listtree " + repoURL + "#" + ref + "#" + strings.Join(dirs, ",")); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for key, ff := range f.files {
+		p, ok := strings.CutPrefix(key, repoURL+"#"+ref+"#")
+		if !ok || ff.missing || !underAny(p, dirs) {
+			continue
+		}
+		out[p] = ""
+		if !ff.link {
+			out[p] = gitBlobID(ff.data)
+		}
+	}
+	return out, nil
+}
+
+// underAny reports whether the repository path p is under one of dirs.
+func underAny(p string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(d string) bool { return d == "." || strings.HasPrefix(p, d+"/") })
+}
+
+// gitBlobID is the object id git gives a file holding data, computed here
+// independently of the code under test.
+func gitBlobID(data []byte) string {
+	sum := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)) //nolint:gosec // G401: git object ids are SHA-1
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {

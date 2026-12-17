@@ -213,6 +213,9 @@ type ClaudeFormatInput struct {
 	// the identity is used. It is called once per marketplace, concurrently.
 	// nil means no local identity is known.
 	LocalManifest func(mkt string) (MarketplaceManifest, string, error)
+	// InstallPath returns the directory holding a plugin's installed copy,
+	// by plugin ID; "" (or a nil func) means it is not known.
+	InstallPath func(pluginID string) string
 }
 
 // remoteManifest is the upstream state of one marketplace.
@@ -239,7 +242,12 @@ type remoteManifest struct {
 // there: its plugin.json version, else the entry's. The plugin.json files of
 // a marketplace's plugins are read in one Remote.FetchFiles call, at the
 // commit its manifest was read from. A url or local marketplace has no
-// repository to read, so its relative entries stay StateUnknown.
+// repository to read, so its relative entries stay StateUnknown. When
+// neither declares a version, Claude Code has none to compare either, so
+// the plugin is compared by its files instead: its installed copy
+// (InstallPath) against its directory upstream, listed with one
+// Remote.ListTree call per marketplace. The same files make it StateUpToDate;
+// any difference leaves it StateUnknown, naming the files.
 //
 // Any other plugin compares its Version with the version its marketplace
 // entry lists (compareVersions). That version is taken as is, although Claude
@@ -298,6 +306,9 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 			waits = append(waits, *w)
 		case rw != nil:
 			rw.out = len(out)
+			if in.InstallPath != nil {
+				rw.install = in.InstallPath(p.ID)
+			}
 			reads = append(reads, *rw)
 		}
 		out = append(out, st)
@@ -310,10 +321,12 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 // inRepoWait is a plugin kept in its marketplace's git repository, whose
 // state waits on its plugin.json there.
 type inRepoWait struct {
-	out   int    // index of the plugin's status in the result
-	mkt   int    // index of the marketplace in the remote manifests
-	path  string // the plugin's plugin.json in the repository
-	entry string // the version the marketplace entry lists
+	out     int    // index of the plugin's status in the result
+	mkt     int    // index of the marketplace in the remote manifests
+	path    string // the plugin's plugin.json in the repository
+	dir     string // the plugin's directory in the repository
+	entry   string // the version the marketplace entry lists
+	install string // the directory of its installed copy; "" when not known
 }
 
 // readInRepo settles the plugins kept in their marketplace's repository by
@@ -324,19 +337,30 @@ func readInRepo(ctx context.Context, r Remote, out []domain.UpdateStatus, remote
 	for _, w := range reads {
 		paths[w.mkt] = append(paths[w.mkt], w.path)
 	}
-	mkts := make([]int, 0, len(paths))
-	for i, ps := range paths {
-		slices.Sort(ps)
-		paths[i] = slices.Compact(ps)
-		mkts = append(mkts, i)
-	}
-	res := resolveAll(mkts, func(i int) filesResult {
+	res := resolveAll(groupKeys(paths), func(i int) filesResult {
 		files, _, err := r.FetchFiles(ctx, remotes[i].repo, remotes[i].sha, paths[i])
 		return filesResult{files: files, err: err}
 	})
+	var versionless []inRepoWait
 	for _, w := range reads {
-		settleInRepo(&out[w.out], w, res[w.mkt])
+		if settleInRepo(&out[w.out], w, res[w.mkt]) && w.install != "" {
+			versionless = append(versionless, w)
+		}
 	}
+	compareInstalled(ctx, r, out, remotes, versionless)
+}
+
+// groupKeys sorts and de-duplicates each marketplace's list in byMkt and
+// returns the marketplaces.
+func groupKeys(byMkt map[int][]string) []int {
+	mkts := make([]int, 0, len(byMkt))
+	for i, l := range byMkt {
+		slices.Sort(l)
+		byMkt[i] = slices.Compact(l)
+		mkts = append(mkts, i)
+	}
+	slices.Sort(mkts)
+	return mkts
 }
 
 // filesResult is the outcome of one FetchFiles.
@@ -347,18 +371,19 @@ type filesResult struct {
 
 // settleInRepo compares a plugin kept in its marketplace's repository with
 // the version Claude Code computes for it there: its plugin.json version
-// first, then the marketplace entry's. Placeholders declare nothing.
-func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) {
+// first, then the marketplace entry's. Placeholders declare nothing. It
+// reports whether neither declares a version.
+func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) (versionless bool) {
 	if res.err != nil {
 		st.Error = "read plugin.json in the marketplace repository: " + res.err.Error()
-		return
+		return false
 	}
 	var declared string
 	if data, ok := res.files[w.path]; ok {
 		v, err := manifestVersion(fileResult{data: data})
 		if err != nil {
 			st.Error = fmt.Sprintf("read %s in the marketplace repository: %v", w.path, err)
-			return
+			return false
 		}
 		declared = v
 	}
@@ -371,13 +396,170 @@ func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) {
 	}
 	if latest == "" {
 		st.Error = "neither plugin.json nor the marketplace entry declares a version"
-		return
+		return true
 	}
 	st.Latest = latest
 	st.State = compareVersions(st.Current, latest)
 	if st.State == domain.StateUnknown {
 		st.Error = versionReason(st.Current, latest)
 	}
+	return false
+}
+
+// The most an installed copy may hold to be compared file by file.
+const (
+	installedMaxFiles = 2000
+	installedMaxBytes = 64 << 20
+)
+
+// compareInstalled settles plugins kept in their marketplace's repository
+// that declare no version, by their files: an installed copy holding the
+// same files as the plugin's directory upstream is up to date. JSON files
+// whose bytes differ are compared by their data, as Claude Code rewrites
+// some when it installs them. It lists the directories with one ListTree,
+// and reads such JSON files with one FetchFiles, per marketplace.
+func compareInstalled(ctx context.Context, r Remote, out []domain.UpdateStatus, remotes []remoteManifest, waits []inRepoWait) {
+	dirs := map[int][]string{}
+	for _, w := range waits {
+		dirs[w.mkt] = append(dirs[w.mkt], w.dir)
+	}
+	trees := resolveAll(groupKeys(dirs), func(i int) treeResult {
+		files, err := r.ListTree(ctx, remotes[i].repo, remotes[i].sha, dirs[i])
+		return treeResult{files: files, err: err}
+	})
+	diffs := make([]fileDiff, len(waits))
+	jsonPaths := map[int][]string{}
+	for k, w := range waits {
+		d := &diffs[k]
+		if err := trees[w.mkt].err; err != nil {
+			d.err = "list the plugin's files in the marketplace repository: " + err.Error()
+			continue
+		}
+		local, err := installedFiles(w.install, installedMaxFiles, installedMaxBytes)
+		if err != nil {
+			d.err = "read the installed copy: " + err.Error()
+			continue
+		}
+		d.differ, d.json = diffFiles(filesUnder(trees[w.mkt].files, w.dir), local)
+		for _, p := range d.json {
+			jsonPaths[w.mkt] = append(jsonPaths[w.mkt], repoPath(w.dir, p))
+		}
+	}
+	jsons := resolveAll(groupKeys(jsonPaths), func(i int) filesResult {
+		files, _, err := r.FetchFiles(ctx, remotes[i].repo, remotes[i].sha, jsonPaths[i])
+		return filesResult{files: files, err: err}
+	})
+	for k, w := range waits {
+		settleByFiles(&out[w.out], w, diffs[k], jsons[w.mkt])
+	}
+}
+
+// treeResult is the outcome of one ListTree.
+type treeResult struct {
+	files map[string]string
+	err   error
+}
+
+// fileDiff is how an installed copy differs from its plugin's directory
+// upstream, by paths relative to both.
+type fileDiff struct {
+	err    string   // why the two could not be compared
+	differ []string // files that differ
+	json   []string // JSON files on both sides whose bytes differ
+}
+
+// diffFiles compares a plugin's files upstream with its installed copy's,
+// both by relative path with their git object ids. A JSON file on both
+// sides whose bytes differ goes to json, to be compared by its data; any
+// other difference, a file that is not a regular one upstream included, to
+// differ. Both are sorted.
+func diffFiles(upstream, local map[string]string) (differ, json []string) {
+	for p, id := range upstream {
+		lid, ok := local[p]
+		switch {
+		case ok && lid == id:
+		case ok && id != "" && path.Ext(p) == ".json":
+			json = append(json, p)
+		default:
+			differ = append(differ, p)
+		}
+	}
+	for p := range local {
+		if _, ok := upstream[p]; !ok {
+			differ = append(differ, p)
+		}
+	}
+	slices.Sort(differ)
+	slices.Sort(json)
+	return differ, json
+}
+
+// settleByFiles decides a plugin from how its installed copy differs from
+// upstream: up to date when nothing does, once the JSON files whose bytes
+// differ are compared by their data.
+func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons filesResult) {
+	if d.err != "" {
+		st.Error = d.err
+		return
+	}
+	differ := d.differ
+	if len(d.json) > 0 {
+		if jsons.err != nil {
+			st.Error = "read the plugin's JSON files in the marketplace repository: " + jsons.err.Error()
+			return
+		}
+		for _, p := range d.json {
+			up, ok := jsons.files[repoPath(w.dir, p)]
+			local, err := os.ReadFile(filepath.Join(w.install, filepath.FromSlash(p))) //nolint:gosec // G304: a file of the plugin's installed copy
+			if !ok || err != nil || CatalogDigest(up) != CatalogDigest(local) {
+				differ = append(differ, p)
+			}
+		}
+		slices.Sort(differ)
+	}
+	if len(differ) > 0 {
+		st.Error = differReason(differ, st.Current)
+		return
+	}
+	st.State, st.Latest, st.Error = domain.StateUpToDate, st.Current, ""
+}
+
+// differReason names the files an installed copy differs in, the first
+// three of them. With no version recorded, an update has nothing to compare
+// and keeps the copy, so it says to reinstall.
+func differReason(paths []string, current string) string {
+	shown, more := paths, ""
+	if len(paths) > 3 {
+		shown, more = paths[:3], fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	reason := "installed copy differs from upstream: " + strings.Join(shown, ", ") + more
+	if isPlaceholderVersion(current) {
+		reason += "; with no version to compare, an update does not replace it: reinstall the plugin"
+	}
+	return reason
+}
+
+// filesUnder returns the files of tree under the repository directory dir
+// ("." for all), by path relative to it.
+func filesUnder(tree map[string]string, dir string) map[string]string {
+	if dir == "." {
+		return tree
+	}
+	out := map[string]string{}
+	for p, id := range tree {
+		if rel, ok := strings.CutPrefix(p, dir+"/"); ok {
+			out[rel] = id
+		}
+	}
+	return out
+}
+
+// repoPath is the repository path of the file p of the plugin at dir.
+func repoPath(dir, p string) string {
+	if dir == "." {
+		return p
+	}
+	return dir + "/" + p
 }
 
 // relativeSource returns the path of a plugin entry whose source is a path
@@ -651,7 +833,7 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 			st.Error = err.Error()
 			return st, nil, nil
 		}
-		return st, nil, &inRepoWait{mkt: i, path: pj, entry: entry.Version}
+		return st, nil, &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version}
 	}
 	st.Latest = entry.Version
 	st.State = compareVersions(p.Version, entry.Version)

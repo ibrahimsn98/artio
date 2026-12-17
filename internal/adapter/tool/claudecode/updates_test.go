@@ -3,6 +3,8 @@ package claudecode
 import (
 	"cmp"
 	"context"
+	"crypto/sha1" //nolint:gosec // G505: git object ids are SHA-1, not a security check
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -69,6 +71,27 @@ func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []stri
 		}
 	}
 	return files, cmp.Or(ref, shaB), nil
+}
+
+// ListTree lists the files it has at url#ref under dirs ("." for all), by
+// the same keys as FetchFile, with their git object ids.
+func (f *fakeRemote) ListTree(_ context.Context, url, ref string, dirs []string) (map[string]string, error) {
+	f.record("listtree " + url + "#" + ref + "#" + strings.Join(dirs, ","))
+	out := map[string]string{}
+	for key, data := range f.files {
+		p, ok := strings.CutPrefix(key, url+"#"+ref+"#")
+		if ok && slices.ContainsFunc(dirs, func(d string) bool { return d == "." || strings.HasPrefix(p, d+"/") }) {
+			out[p] = gitBlobID([]byte(data))
+		}
+	}
+	return out, nil
+}
+
+// gitBlobID is the object id git gives a file holding data, computed here
+// independently of the code under test.
+func gitBlobID(data []byte) string {
+	sum := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)) //nolint:gosec // G401: git object ids are SHA-1
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
@@ -301,5 +324,46 @@ func TestClaude_UpdatesCheck_ReadErrorFails(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"version": 1}`)
 	if _, err := a.Updates().Check(context.Background()); err == nil || !strings.Contains(err.Error(), "installed_plugins.json") {
 		t.Fatalf("err = %v, want an error naming installed_plugins.json", err)
+	}
+}
+
+// A plugin kept in its marketplace's repository that declares no version is
+// compared by its files: the installed copy at its installPath against its
+// directory upstream, leaving out Claude Code's markers.
+func TestClaude_UpdatesCheck_VersionlessPluginByFiles(t *testing.T) {
+	a, home, rem, _ := checkFixture(t)
+	const m1URL = "https://github.com/owner/m1.git"
+	rem.files[m1URL+"##"+manifestRel] = `{"name": "m1", "plugins": [{"name": "p3", "source": "./plugins/p3"}]}`
+	rem.files[m1URL+"#"+shaB+"#plugins/p3/.claude-plugin/plugin.json"] = `{"name": "p3"}`
+	rem.files[m1URL+"#"+shaB+"#plugins/p3/README.md"] = "p3\n"
+	install := filepath.Join(home, ".claude", "plugins", "cache", "m1", "p3", "unknown")
+	writeFile(t, filepath.Join(install, ".claude-plugin", "plugin.json"), `{"name": "p3"}`)
+	writeFile(t, filepath.Join(install, "README.md"), "p3\n")
+	writeFile(t, filepath.Join(install, ".in_use", "4242"), "")
+
+	p3 := func() domain.UpdateStatus {
+		t.Helper()
+		got, err := a.Updates().Check(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got, func(s domain.UpdateStatus) bool { return s.Ref == "p3@m1" })
+		if i < 0 {
+			t.Fatalf("no status for p3@m1 in %+v", got)
+		}
+		return got[i]
+	}
+	want := domain.UpdateStatus{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "p3@m1", Current: "unknown", Latest: "unknown", State: domain.StateUpToDate}
+	if got := p3(); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if !slices.Contains(rem.calls, "listtree "+m1URL+"#"+shaB+"#plugins/p3") {
+		t.Fatalf("remote calls = %v, want p3's directory listed at %s", rem.calls, shaB)
+	}
+
+	writeFile(t, filepath.Join(install, "README.md"), "p3, edited\n")
+	const reason = "installed copy differs from upstream: README.md; with no version to compare, an update does not replace it: reinstall the plugin"
+	if got := p3(); got.State != domain.StateUnknown || got.Error != reason {
+		t.Fatalf("got %+v, want unknown with %q", got, reason)
 	}
 }

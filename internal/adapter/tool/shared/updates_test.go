@@ -753,3 +753,169 @@ func TestCatalogDigest(t *testing.T) {
 		}
 	}
 }
+
+// versionlessManifest lists plugins kept in m1's repository that declare no
+// version, but for "versioned".
+const versionlessManifest = `{"name": "m1", "plugins": [
+  {"name": "same", "source": "./plugins/same"},
+  {"name": "fmt", "source": "./plugins/fmt"},
+  {"name": "marked", "source": "./plugins/marked"},
+  {"name": "changed", "source": "./plugins/changed"},
+  {"name": "extra", "source": "./plugins/extra"},
+  {"name": "missing", "source": "./plugins/missing"},
+  {"name": "link", "source": "./plugins/link"},
+  {"name": "many", "source": "./plugins/many"},
+  {"name": "shaver", "source": "./plugins/shaver"},
+  {"name": "gone", "source": "./plugins/gone"},
+  {"name": "noinstall", "source": "./plugins/noinstall"},
+  {"name": "versioned", "source": "./plugins/versioned"}
+]}`
+
+// versionlessFixture serves versionlessManifest's plugins upstream at shaB
+// and installs local copies under a temporary directory.
+func versionlessFixture(t *testing.T) (*fakeRemote, ClaudeFormatInput) {
+	t.Helper()
+	upstream := map[string]string{ // repository path: content
+		"plugins/same/README.md":      "same\n",
+		"plugins/fmt/.mcp.json":       `{"servers":{"a":1}}`,
+		"plugins/changed/README.md":   "new\n",
+		"plugins/missing/skills/x.md": "x",
+		"plugins/link/docs.md":        "", // symlinks upstream, below
+		"plugins/link/conf.json":      `{"a": 1}`,
+		"plugins/many/a.md":           "a",
+		"plugins/many/b.md":           "b",
+		"plugins/many/c.md":           "c",
+		"plugins/many/d.md":           "d",
+		"plugins/shaver/README.md":    "new\n",
+		"plugins/versioned/README.md": "v",
+	}
+	names := []string{"same", "fmt", "marked", "changed", "extra", "missing", "link", "many", "shaver", "gone", "noinstall", "versioned"}
+	for _, n := range names {
+		upstream["plugins/"+n+"/.claude-plugin/plugin.json"] = `{"name": "` + n + `"}`
+	}
+	upstream["plugins/versioned/.claude-plugin/plugin.json"] = `{"version": "1.0.0"}`
+	rem := &fakeRemote{files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(versionlessManifest), sha: shaB}}}
+	for p, body := range upstream {
+		rem.files[m1URL+"#"+shaB+"#"+p] = fakeFile{data: []byte(body), link: strings.HasPrefix(p, "plugins/link/") && !strings.HasSuffix(p, "plugin.json")}
+	}
+
+	cache := t.TempDir()
+	installs := map[string]string{}
+	local := func(name string, files map[string]string) {
+		dir := filepath.Join(cache, name)
+		installs[name+"@m1"] = dir
+		files[".claude-plugin/plugin.json"] = upstream["plugins/"+name+"/.claude-plugin/plugin.json"]
+		for p, body := range files {
+			writeFile(t, filepath.Join(dir, filepath.FromSlash(p)), body)
+		}
+	}
+	local("same", map[string]string{"README.md": "same\n"})
+	local("fmt", map[string]string{".mcp.json": "{\n  \"servers\": {\"a\": 1}\n}\n"})
+	local("marked", map[string]string{".in_use/123": "pid", ".orphaned_at": "1765000000000"})
+	local("changed", map[string]string{"README.md": "old\n"})
+	local("extra", map[string]string{"notes.txt": "local"})
+	local("missing", map[string]string{})
+	// Regular files here; a symlinked JSON file is not read upstream.
+	local("link", map[string]string{"docs.md": "docs", "conf.json": `{"a": 1}`})
+	local("many", map[string]string{})
+	local("shaver", map[string]string{"README.md": "old\n"})
+	local("versioned", map[string]string{"README.md": "v"})
+	installs["gone@m1"] = filepath.Join(cache, "gone")
+
+	var plugins []domain.Plugin
+	for _, n := range names {
+		plugins = append(plugins, plugin(n+"@m1", "unknown", shaA))
+	}
+	plugins[slices.Index(names, "shaver")].Version = "0123456789ab"
+	plugins[slices.Index(names, "versioned")].Version = "1.0.0"
+	return rem, ClaudeFormatInput{
+		Tool:          domain.ClaudeCode,
+		Marketplaces:  []domain.Marketplace{{Name: "m1", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1"}}},
+		Plugins:       plugins,
+		LocalManifest: localSHAs(map[string]string{"m1": shaB}),
+		InstallPath:   func(id string) string { return installs[id] },
+	}
+}
+
+func TestCheckClaudeFormat_VersionlessInRepoByFiles(t *testing.T) {
+	rem, in := versionlessFixture(t)
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	const reinstall = "; with no version to compare, an update does not replace it: reinstall the plugin"
+	check := func(ref, cur, latest string, state domain.UpdateState, errPrefix string) {
+		t.Helper()
+		st := got["plugin:"+ref]
+		if st.Current != cur || st.Latest != latest || st.State != state ||
+			(errPrefix == "") != (st.Error == "") || !strings.HasPrefix(st.Error, errPrefix) {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q...", ref, st, cur, latest, state, errPrefix)
+		}
+	}
+	// The same files as upstream: up to date.
+	check("same@m1", "unknown", "unknown", domain.StateUpToDate, "")
+	// JSON is compared by its data: Claude Code rewrites some files.
+	check("fmt@m1", "unknown", "unknown", domain.StateUpToDate, "")
+	// Claude Code's own markers are not the plugin's files.
+	check("marked@m1", "unknown", "unknown", domain.StateUpToDate, "")
+	check("changed@m1", "unknown", "", domain.StateUnknown, "installed copy differs from upstream: README.md"+reinstall)
+	check("extra@m1", "unknown", "", domain.StateUnknown, "installed copy differs from upstream: notes.txt"+reinstall)
+	check("missing@m1", "unknown", "", domain.StateUnknown, "installed copy differs from upstream: skills/x.md"+reinstall)
+	check("link@m1", "unknown", "", domain.StateUnknown, "installed copy differs from upstream: conf.json, docs.md"+reinstall)
+	check("many@m1", "unknown", "", domain.StateUnknown, "installed copy differs from upstream: a.md, b.md, c.md and 1 more"+reinstall)
+	// A version is recorded: an update can tell, so no advice to reinstall.
+	if st := got["plugin:shaver@m1"]; st.State != domain.StateUnknown || st.Error != "installed copy differs from upstream: README.md" {
+		t.Errorf("shaver@m1 = %+v, want unknown naming README.md only", st)
+	}
+	check("gone@m1", "unknown", "", domain.StateUnknown, "read the installed copy: ")
+	check("noinstall@m1", "unknown", "", domain.StateUnknown, "neither plugin.json nor the marketplace entry declares a version")
+	check("versioned@m1", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+
+	pj := func(n string) string { return "plugins/" + n + "/.claude-plugin/plugin.json" }
+	var all []string
+	for _, n := range []string{"changed", "extra", "fmt", "gone", "link", "many", "marked", "missing", "noinstall", "same", "shaver", "versioned"} {
+		all = append(all, pj(n))
+	}
+	calls := rem.callLog()
+	slices.Sort(calls)
+	want := []string{
+		"fetch " + m1URL + "##" + manifestRel,
+		// plugin.json first, then the files of those that declare no
+		// version and are installed, then JSON files whose bytes differ.
+		"fetchfiles " + m1URL + "#" + shaB + "#" + strings.Join(all, ","),
+		"fetchfiles " + m1URL + "#" + shaB + "#plugins/fmt/.mcp.json",
+		"listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/same,plugins/shaver",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("remote calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestCheckClaudeFormat_VersionlessInRepoReadFails(t *testing.T) {
+	cases := []struct {
+		name, key, ref, errPrefix string
+	}{
+		{"listing", "listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/same,plugins/shaver",
+			"same@m1", "list the plugin's files in the marketplace repository: connection reset"},
+		{"json", "fetchfiles " + m1URL + "#" + shaB + "#plugins/fmt/.mcp.json",
+			"fmt@m1", "read the plugin's JSON files in the marketplace repository: connection reset"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rem, in := versionlessFixture(t)
+			rem.errs = map[string]error{tc.key: errors.New("connection reset")}
+			st := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))["plugin:"+tc.ref]
+			if st.State != domain.StateUnknown || st.Error != tc.errPrefix {
+				t.Errorf("%s = %+v, want unknown with %q", tc.ref, st, tc.errPrefix)
+			}
+		})
+	}
+}
+
+func TestFilesUnder(t *testing.T) {
+	tree := map[string]string{"x/a": "1", "x/b/c": "2", "xy/d": "3", "e": "4"}
+	if got, want := filesUnder(tree, "x"), map[string]string{"a": "1", "b/c": "2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("under x: got %v, want %v", got, want)
+	}
+	if got := filesUnder(tree, "."); !reflect.DeepEqual(got, tree) {
+		t.Errorf("under .: got %v, want the whole tree", got)
+	}
+}

@@ -143,6 +143,20 @@ func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 	return out, nil
 }
 
+// installPaths maps each user-scope plugin's ID to the directory of its
+// installed copy.
+func (a *Adapter) installPaths() (map[string]string, error) {
+	installed, err := a.installedPlugins()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(installed))
+	for _, p := range installed {
+		out[p.ID] = p.installPath
+	}
+	return out, nil
+}
+
 // listPlugins returns the user-scope plugins. Enabled comes from
 // settings.json#enabledPlugins and is nil for a plugin it does not mention.
 func (a *Adapter) listPlugins() ([]domain.Plugin, error) {

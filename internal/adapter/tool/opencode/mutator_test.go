@@ -55,6 +55,11 @@ func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []stri
 	return nil, "", errUnreachable
 }
 
+func (f *fakeRemote) ListTree(_ context.Context, url, ref string, dirs []string) (map[string]string, error) {
+	f.record("listtree " + url + "#" + ref + "#" + strings.Join(dirs, ","))
+	return nil, errUnreachable
+}
+
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
 	f.record("get " + url)
 	return nil, errUnreachable

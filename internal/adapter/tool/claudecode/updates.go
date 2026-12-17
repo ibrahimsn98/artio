@@ -30,6 +30,10 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 	if err != nil {
 		return nil, err
 	}
+	installs, err := p.installPaths()
+	if err != nil {
+		return nil, err
+	}
 	byName := make(map[string]domain.Marketplace, len(mkts))
 	for _, m := range mkts {
 		byName[m.Name] = m
@@ -43,6 +47,7 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 			id, err := p.localIdentity(ctx, byName[name])
 			return shared.MarketplaceManifest{}, id, err
 		},
+		InstallPath: func(id string) string { return installs[id] },
 	})
 	return append(out, shared.CheckSharedSkills(ctx, p.o, skills, domain.ClaudeCode)...), nil
 }

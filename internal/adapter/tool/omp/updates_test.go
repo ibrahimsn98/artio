@@ -3,7 +3,10 @@ package omp
 import (
 	"cmp"
 	"context"
+	"crypto/sha1" //nolint:gosec // G505: git object ids are SHA-1, not a security check
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -64,6 +67,27 @@ func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []stri
 		}
 	}
 	return files, cmp.Or(ref, shaB), nil
+}
+
+// ListTree lists the files it has at url#ref under dirs ("." for all), by
+// the same keys as FetchFile, with their git object ids.
+func (f *fakeRemote) ListTree(_ context.Context, url, ref string, dirs []string) (map[string]string, error) {
+	f.record("listtree " + url + "#" + ref + "#" + strings.Join(dirs, ","))
+	out := map[string]string{}
+	for key, data := range f.files {
+		p, ok := strings.CutPrefix(key, url+"#"+ref+"#")
+		if ok && slices.ContainsFunc(dirs, func(d string) bool { return d == "." || strings.HasPrefix(p, d+"/") }) {
+			out[p] = gitBlobID([]byte(data))
+		}
+	}
+	return out, nil
+}
+
+// gitBlobID is the object id git gives a file holding data, computed here
+// independently of the code under test.
+func gitBlobID(data []byte) string {
+	sum := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)) //nolint:gosec // G401: git object ids are SHA-1
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
@@ -246,5 +270,28 @@ func TestOMP_UpdatesCheck_ReadErrorFails(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".omp", "plugins", "installed_plugins.json"), `{"version": 1}`)
 	if _, err := a.Updates().Check(context.Background()); err == nil || !strings.Contains(err.Error(), "installed_plugins.json") {
 		t.Fatalf("err = %v, want an error naming installed_plugins.json", err)
+	}
+}
+
+// A plugin kept in the marketplace's repository that declares no version is
+// compared by its files: the installed copy at its installPath against its
+// directory upstream.
+func TestOMP_UpdatesCheck_VersionlessPluginByFiles(t *testing.T) {
+	a, home, rem, _ := updateFixture(t, `{"name": "official", "plugins": [{"name": "gopls-lsp", "source": "./plugins/gopls-lsp"}]}`)
+	skill := filepath.Join(home, ".omp", "plugins", "cache", "official", "gopls-lsp", "1.0.0", "skills", "lsp", "SKILL.md")
+	rem.files[officialURL+"#"+shaB+"#plugins/gopls-lsp/skills/lsp/SKILL.md"] = readFile(t, skill)
+
+	if got, want := statuses(t, a)[1], item(domain.KindPlugin, "gopls-lsp@official", "1.0.0", "1.0.0", domain.StateUpToDate); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if !slices.Contains(rem.calls, "listtree "+officialURL+"#"+shaB+"#plugins/gopls-lsp") {
+		t.Fatalf("remote calls = %v, want gopls-lsp's directory listed at %s", rem.calls, shaB)
+	}
+
+	writeFile(t, skill, "edited")
+	// A version is recorded, so OMP can tell an update apart: no advice to reinstall.
+	const reason = "installed copy differs from upstream: skills/lsp/SKILL.md"
+	if got := statuses(t, a)[1]; got.State != domain.StateUnknown || got.Error != reason {
+		t.Fatalf("got %+v, want unknown with %q", got, reason)
 	}
 }
