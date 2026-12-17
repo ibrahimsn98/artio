@@ -2,8 +2,6 @@ package claudecode
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 
@@ -45,8 +43,9 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 }
 
 // localIdentity identifies a marketplace's local copy the way
-// CheckClaudeFormat identifies its upstream: the sha256 of the catalog file
-// for local and url sources (they are not git clones), else the clone's
+// CheckClaudeFormat identifies its upstream: the CatalogDigest of the
+// catalog file for local and url sources (they are not git clones; Claude
+// Code saves a url catalog without its final newline), else the clone's
 // HEAD commit.
 func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace) (string, error) {
 	if m.Location == "" {
@@ -58,8 +57,7 @@ func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace) (stri
 		if err != nil {
 			return "", err
 		}
-		sum := sha256.Sum256(b)
-		return hex.EncodeToString(sum[:]), nil
+		return shared.CatalogDigest(b), nil
 	}
 	return shared.GitHead(ctx, a.o, m.Location)
 }

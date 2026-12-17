@@ -209,7 +209,7 @@ type ClaudeFormatInput struct {
 	Marketplaces []domain.Marketplace
 	Plugins      []domain.Plugin
 	// LocalManifest returns a marketplace's local copy and its identity: the
-	// commit sha of a clone, or the sha256 (hex) of the catalog file. Only
+	// commit sha of a clone, or the CatalogDigest of the catalog file. Only
 	// the identity is used. It is called once per marketplace, concurrently.
 	// nil means no local identity is known.
 	LocalManifest func(mkt string) (MarketplaceManifest, string, error)
@@ -219,7 +219,7 @@ type ClaudeFormatInput struct {
 type remoteManifest struct {
 	manifest MarketplaceManifest
 	sha      string // commit sha, or the content hash for url and local sources
-	hash     string // sha256 (hex) of the manifest bytes
+	hash     string // CatalogDigest of the manifest
 	repo     string // the git repository read at commit sha; "" for url and local sources
 	err      error
 }
@@ -573,7 +573,7 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 	if err != nil {
 		return remoteManifest{err: err}
 	}
-	hash := sha256Hex(data)
+	hash := CatalogDigest(data)
 	if sha == "" {
 		sha, repo = hash, ""
 	}

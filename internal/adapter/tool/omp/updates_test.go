@@ -3,8 +3,6 @@ package omp
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -13,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
@@ -101,11 +100,6 @@ func (g *gitRunner) calls() []execx.Cmd {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return slices.Clone(g.cmds)
-}
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 // upstream is marketplace "official" on GitHub: gopls-lsp has a newer
@@ -205,6 +199,7 @@ func TestOMP_UpdatesCheck_GitClone(t *testing.T) {
 
 // A local-directory marketplace is compared by catalog hash, even when it
 // is itself a git checkout: its upstream identity is the file, not a commit.
+// The hash is of the catalog's data: OMP re-serializes its copy.
 func TestOMP_UpdatesCheck_LocalSourceUsesHash(t *testing.T) {
 	a, home, _, run := updateFixture(t, upstream)
 	src := filepath.Join(home, "dev", "lm")
@@ -212,12 +207,12 @@ func TestOMP_UpdatesCheck_LocalSourceUsesHash(t *testing.T) {
 	writeFile(t, filepath.Join(src, manifestRel), lm)
 	writeFile(t, filepath.Join(src, ".git", "HEAD"), "ref: refs/heads/main\n")
 	catalog := filepath.Join(home, ".omp", "plugins", "cache", "marketplaces", "lm", "marketplace.json")
-	writeFile(t, catalog, lm)
+	writeFile(t, catalog, "{\n  \"name\": \"lm\",\n  \"plugins\": []\n}")
 	writeFile(t, filepath.Join(home, ".omp", "marketplaces.json"), `{"version": 1, "marketplaces": [
   {"name": "lm", "sourceType": "local", "sourceUri": "`+src+`", "catalogPath": "`+catalog+`"}
 ]}`)
 	got := statuses(t, a)
-	if want := item(domain.KindMarketplace, "lm", sha256Hex([]byte(lm)), sha256Hex([]byte(lm)), domain.StateUpToDate); got[0] != want {
+	if want := item(domain.KindMarketplace, "lm", shared.CatalogDigest([]byte(lm)), shared.CatalogDigest([]byte(lm)), domain.StateUpToDate); got[0] != want {
 		t.Fatalf("got %+v, want %+v", got[0], want)
 	}
 	if calls := run.calls(); len(calls) != 0 {

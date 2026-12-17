@@ -3,8 +3,6 @@ package claudecode
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -14,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
@@ -141,7 +140,9 @@ func checkFixture(t *testing.T) (*Adapter, string, *fakeRemote, *gitRunner) {
 
 	rem := &fakeRemote{
 		files: map[string]string{"https://github.com/owner/m1.git##" + manifestRel: m1Upstream},
-		http:  map[string]string{"https://example.com/um.json": umManifest},
+		// Served with a final newline that Claude Code drops when it saves
+		// the catalog.
+		http: map[string]string{"https://example.com/um.json": umManifest + "\n"},
 		shas: map[string]string{
 			"https://github.com/owner/p3.git#":         "3333333333333333333333333333333333333333",
 			"https://github.com/owner/skills.git#HEAD": shaB,
@@ -153,19 +154,14 @@ func checkFixture(t *testing.T) (*Adapter, string, *fakeRemote, *gitRunner) {
 	return New(o), home, rem, run
 }
 
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 func TestClaude_UpdatesCheck(t *testing.T) {
 	a, home, rem, run := checkFixture(t)
 	got, err := a.Updates().Check(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	lmHash := sha256Hex([]byte(`{"name": "lm", "plugins": [{"name": "lp", "source": "./lp"}]}`))
-	umHash := sha256Hex([]byte(`{"name": "um", "plugins": []}`))
+	lmHash := shared.CatalogDigest([]byte(`{"name": "lm", "plugins": [{"name": "lp", "source": "./lp"}]}`))
+	umHash := shared.CatalogDigest([]byte(`{"name": "um", "plugins": []}`))
 	item := func(kind domain.ResourceKind, ref, cur, latest string, st domain.UpdateState) domain.UpdateStatus {
 		return domain.UpdateStatus{Tool: domain.ClaudeCode, Kind: kind, Ref: ref, Current: cur, Latest: latest, State: st}
 	}
@@ -178,7 +174,8 @@ func TestClaude_UpdatesCheck(t *testing.T) {
 		// upstream answer either.
 		{Tool: domain.ClaudeCode, Kind: domain.KindMarketplace, Ref: "team", State: domain.StateUnknown,
 			Error: "fetch marketplace manifest: " + errNoAnswer.Error()},
-		// A URL marketplace by its catalog's content hash too.
+		// A URL marketplace by its catalog's content hash too: its data, so
+		// the newline the saved copy lacks does not count.
 		item(domain.KindMarketplace, "um", umHash, umHash, domain.StateUpToDate),
 		item(domain.KindPlugin, "p1@m1", "1.0.0", "1.2.0", domain.StateAvailable),
 		item(domain.KindPlugin, "p2@m1", "2.0.0", "2.0.0", domain.StateUpToDate),
