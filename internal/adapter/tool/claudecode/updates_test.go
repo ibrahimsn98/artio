@@ -3,6 +3,8 @@ package claudecode
 import (
 	"cmp"
 	"context"
+	"crypto/sha1" //nolint:gosec // G505: git object ids are SHA-1, not a security check
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -69,6 +71,27 @@ func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []stri
 		}
 	}
 	return files, cmp.Or(ref, shaB), nil
+}
+
+// ListTree lists the files it has at url#ref under dirs ("." for all), by
+// the same keys as FetchFile, with their git object ids.
+func (f *fakeRemote) ListTree(_ context.Context, url, ref string, dirs []string) (map[string]string, error) {
+	f.record("listtree " + url + "#" + ref + "#" + strings.Join(dirs, ","))
+	out := map[string]string{}
+	for key, data := range f.files {
+		p, ok := strings.CutPrefix(key, url+"#"+ref+"#")
+		if ok && slices.ContainsFunc(dirs, func(d string) bool { return d == "." || strings.HasPrefix(p, d+"/") }) {
+			out[p] = gitBlobID([]byte(data))
+		}
+	}
+	return out, nil
+}
+
+// gitBlobID is the object id git gives a file holding data, computed here
+// independently of the code under test.
+func gitBlobID(data []byte) string {
+	sum := sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)) //nolint:gosec // G401: git object ids are SHA-1
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
