@@ -18,5 +18,13 @@ jobs:
           go-version: "1.27"
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          # Pinned: a new release can add checks and fail an unchanged tree.
+          # Bump it on purpose, after running the new version locally.
+          version: v2.16.0
       - run: make test build
+      - name: Test the dev build
+        run: go test -race -tags dev ./internal/adapter/httpapi/...
+      - name: Check that the generated code matches api/openapi.yaml
+        run: |
+          make gen
+          git diff --exit-code
