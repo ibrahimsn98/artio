@@ -115,6 +115,21 @@ func TestParseMarketplaceManifest(t *testing.T) {
 	}
 }
 
+// metadata.pluginRoot is the base directory a marketplace prepends to its
+// plugins' relative sources.
+func TestParseMarketplaceManifest_PluginRoot(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"name": "m", "metadata": {"pluginRoot": " ./plugins "}, "plugins": []}`: "./plugins",
+		`{"name": "m", "metadata": {}, "plugins": []}`:                            "",
+		`{"name": "m", "plugins": []}`:                                            "",
+	} {
+		m, err := ParseMarketplaceManifest([]byte(in))
+		if err != nil || m.PluginRoot != want {
+			t.Errorf("%s: pluginRoot %q, %v; want %q", in, m.PluginRoot, err, want)
+		}
+	}
+}
+
 func TestClaudeSource(t *testing.T) {
 	cases := []struct {
 		name string

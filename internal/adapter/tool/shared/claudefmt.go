@@ -77,12 +77,18 @@ type ManifestPlugin struct {
 
 // MarketplaceManifest is a Claude-format .claude-plugin/marketplace.json.
 type MarketplaceManifest struct {
-	Name    string
-	Plugins []ManifestPlugin
+	Name string
+	// PluginRoot is metadata.pluginRoot: the directory prepended to the
+	// plugins' relative sources, "" when unset.
+	PluginRoot string
+	Plugins    []ManifestPlugin
 }
 
 type manifestFile struct {
-	Name    string `json:"name"`
+	Name     string `json:"name"`
+	Metadata struct {
+		PluginRoot string `json:"pluginRoot"`
+	} `json:"metadata"`
 	Plugins []struct {
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
@@ -98,7 +104,9 @@ func ParseMarketplaceManifest(b []byte) (MarketplaceManifest, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return MarketplaceManifest{}, fmt.Errorf("parse marketplace manifest: %w", err)
 	}
-	m := MarketplaceManifest{Name: f.Name, Plugins: make([]ManifestPlugin, len(f.Plugins))}
+	m := MarketplaceManifest{
+		Name: f.Name, PluginRoot: strings.TrimSpace(f.Metadata.PluginRoot), Plugins: make([]ManifestPlugin, len(f.Plugins)),
+	}
 	for i, p := range f.Plugins {
 		m.Plugins[i] = ManifestPlugin{
 			Name: p.Name, Description: p.Description, Version: p.Version, Category: p.Category, Source: p.Source,
