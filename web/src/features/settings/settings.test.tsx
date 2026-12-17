@@ -36,10 +36,24 @@ function useSettings() {
 }
 
 it("settings validates durations", () => {
-  for (const ok of ["6h", "2m", "1h30m", "1.5s", "250ms", "0"]) {
+  for (const ok of ["6h", "2m", "1h30m", "1.5h", "500ms", "1.5s"]) {
     expect(durationSchema.safeParse(ok).success, ok).toBe(true);
   }
-  for (const bad of ["abc", "", "6", "-1h", "1d", "h", "1h 30m"]) {
+  for (const bad of [
+    "abc",
+    "",
+    "6",
+    "-1h",
+    "1d",
+    "h",
+    "1h 30m",
+    "0",
+    "0s",
+    "0h",
+    "1h0",
+    "0h0",
+    "0.0s",
+  ]) {
     expect(durationSchema.safeParse(bad).success, bad).toBe(false);
   }
 });
@@ -111,7 +125,9 @@ it("a save with a changed port shows the restart banner", async () => {
 it("a save without a port change shows no banner but refreshes tools", async () => {
   const { puts, toolGets } = useSettings();
   const user = userEvent.setup();
-  renderWithClient(<SettingsPage />);
+  const { queryClient } = renderWithClient(<SettingsPage />);
+  queryClient.setQueryData(["tool", "codex", "plugins"], []);
+  queryClient.setQueryData(["updates"], { stale: false, items: [] });
   const timeout = await screen.findByLabelText("Command timeout");
   await waitFor(() => expect(toolGets).toHaveLength(1));
   await user.clear(timeout);
@@ -121,6 +137,13 @@ it("a save without a port change shows no banner but refreshes tools", async () 
   expect(await screen.findAllByText("Settings saved.")).not.toHaveLength(0);
   await waitFor(() => expect(toolGets.length).toBeGreaterThan(1));
   expect(puts).toHaveLength(1);
+  for (const key of [["tool", "codex", "plugins"], ["updates"]]) {
+    await waitFor(() =>
+      expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(
+        true,
+      ),
+    );
+  }
   expect(
     screen.queryByText("Restart artio serve to use the new port."),
   ).toBeNull();

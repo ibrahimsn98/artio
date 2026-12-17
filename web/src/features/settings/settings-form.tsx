@@ -26,12 +26,14 @@ type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
 type Override = components["schemas"]["ToolOverride"];
 
-// Go time.ParseDuration for non-negative values: "6h", "1h30m", "1.5s", or a
-// bare "0". The server stays the authority; this only saves a round trip.
-const DURATION = /^(0|(\d+(\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h))+$/;
+// Go time.ParseDuration for positive values: one or more number+unit parts
+// ("6h", "1h30m", "1.5s"); every part needs a unit. The server rejects zero
+// (update staleness and command timeout must be > 0), so the form does too.
+const DURATION = /^((\d+(\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h))+$/;
 export const durationSchema = z
   .string()
-  .regex(DURATION, "Use a duration like 6h or 1h30m.");
+  .regex(DURATION, "Use a duration like 6h or 1h30m.")
+  .refine((v) => /[1-9]/.test(v), "Must be greater than zero.");
 
 const PORT_MESSAGE = "Enter a port from 1 to 65535.";
 const portSchema = z
