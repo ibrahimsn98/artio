@@ -51,10 +51,9 @@ function InstallConfirm({
     <ConfirmActionDialog
       open
       onOpenChange={(open) => {
-        if (open) return;
-        if (mutation.isSuccess) onDone();
-        else onBack();
+        if (!open) onBack();
       }}
+      onSuccess={onDone}
       title={`Install ${entry.name}`}
       description={`Install ${id} into ${tool.name}.`}
       confirmLabel={`Install ${entry.name}`}

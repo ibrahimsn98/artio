@@ -43,6 +43,7 @@ export function ConfirmActionDialog({
   destructive,
   confirmLabel,
   mutation,
+  onSuccess,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,6 +54,8 @@ export function ConfirmActionDialog({
   destructive?: boolean;
   confirmLabel: string;
   mutation: UseMutationResult<OpResult, ApiError | Error, void>;
+  // Defaults to closing the dialog; flows that chain dialogs override it.
+  onSuccess?: () => void;
 }) {
   // The mutation's pending flag updates asynchronously; this ref makes a
   // second click in the same tick a no-op.
@@ -68,7 +71,11 @@ export function ConfirmActionDialog({
     if (inFlight.current || pending) return;
     inFlight.current = true;
     mutation.mutate(undefined, {
-      onSuccess: close,
+      onSuccess: () => {
+        mutation.reset();
+        if (onSuccess) onSuccess();
+        else onOpenChange(false);
+      },
       onSettled: () => {
         inFlight.current = false;
       },

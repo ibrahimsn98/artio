@@ -145,11 +145,9 @@ function AddConfirm({
     <ConfirmActionDialog
       open
       onOpenChange={(open) => {
-        if (open) return;
-        // Success closes the whole flow; cancel returns to the form.
-        if (mutation.isSuccess) onDone();
-        else onBack();
+        if (!open) onBack();
       }}
+      onSuccess={onDone}
       title="Add marketplace"
       description={`Add ${source.value} to ${tool.name}.`}
       confirmLabel="Add"

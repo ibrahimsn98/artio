@@ -245,4 +245,6 @@ it("choosing a catalog entry confirms install of name@marketplace", async () => 
   ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Install c" }));
   await waitFor(() => expect(bodies).toEqual([{ id: "c@n" }]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });

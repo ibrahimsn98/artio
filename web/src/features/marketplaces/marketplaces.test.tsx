@@ -60,6 +60,9 @@ it("add marketplace validates github owner/repo", async () => {
       { source: { type: "github", value: "acme/market" } },
     ]),
   );
+  // The whole flow closes on success; it does not fall back to the form.
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
 it("type select offers github, git, url and local only", async () => {
