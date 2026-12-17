@@ -183,6 +183,38 @@ func TestFetchFile_LocalRepo(t *testing.T) {
 	}
 }
 
+// FetchFile downloads the one file it reads, not the rest of the commit, and
+// keeps the repository URL, which may carry credentials, off the disk.
+func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
+	url, _ := localRepo(t)
+	src := strings.TrimPrefix(url, "file://")
+	if err := os.WriteFile(filepath.Join(src, "big.bin"), []byte(strings.Repeat("x", 1<<16)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, src, "add", ".")
+	runGit(t, src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "big")
+	runGit(t, src, "config", "uploadpack.allowFilter", "true")
+	runGit(t, src, "config", "uploadpack.allowAnySHA1InWant", "true")
+	c := osClient(t)
+	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	if err != nil || string(got) != `{"name":"m"}` {
+		t.Fatalf("got %q %v", got, err)
+	}
+	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
+	if len(gitDirs) != 1 {
+		t.Fatalf("cache repositories = %v, want one", gitDirs)
+	}
+	repo := filepath.Dir(gitDirs[0])
+	objects := runGit(t, repo, "rev-list", "--objects", "--missing=print", "FETCH_HEAD")
+	if !strings.Contains("\n"+objects, "\n?") {
+		t.Errorf("every object of the commit was downloaded:\n%s", objects)
+	}
+	cfg, err := os.ReadFile(filepath.Join(repo, ".git", "config")) //nolint:gosec // G304: the test's own temp cache
+	if err != nil || strings.Contains(string(cfg), src) {
+		t.Errorf("cache config holds the repository url (%v):\n%s", err, cfg)
+	}
+}
+
 // A git killed mid-fetch, as at the timeout, leaves its lock files in the
 // cache repository. FetchFile holds its own lock on that repository, so any
 // git lock it finds is stale: it clears them instead of failing every call.

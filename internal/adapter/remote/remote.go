@@ -239,7 +239,10 @@ func notFoundStderr(err error) bool {
 }
 
 // FetchFile shallow-fetches ref (HEAD when empty) into the cache and returns
-// the content of path at that commit together with the commit sha.
+// the content of path at that commit together with the commit sha. The fetch
+// is blobless: it brings the commit and its trees, and git downloads the one
+// file read on demand, so a large repository costs little more than a small
+// one. A server without filter support sends the whole commit instead.
 func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -287,7 +290,9 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if err := clearStaleLocks(dir); err != nil {
 		return nil, "", err
 	}
-	if _, err := c.git(ctx, repoURL, "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags", repoURL, refOrHead(ref)); err != nil {
+	fetch := append(promisorArgs(repoURL), "-C", dir, "fetch", "--quiet", "--depth", "1", "--no-tags",
+		"--filter=blob:none", promisorRemote, refOrHead(ref))
+	if _, err := c.git(ctx, repoURL, fetch...); err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 		}
@@ -301,7 +306,7 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if !hexSHA.MatchString(sha) {
 		return nil, "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
-	content, err := c.git(ctx, repoURL, "-C", dir, "cat-file", "blob", "FETCH_HEAD:"+p)
+	content, err := c.git(ctx, repoURL, append(promisorArgs(repoURL), "-C", dir, "cat-file", "blob", "FETCH_HEAD:"+p)...)
 	if err != nil {
 		if notFoundStderr(err) {
 			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
@@ -309,6 +314,19 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}
 	return []byte(content), sha, nil
+}
+
+// promisorRemote names the remote FetchFile defines only on the command line
+// (promisorArgs), never in the cache repository's config, so the URL and any
+// credentials in it stay off the disk. Git passes -c settings on to the fetch
+// it runs to download a missing blob.
+const promisorRemote = "artio"
+
+// promisorArgs defines promisorRemote as repoURL, a promisor remote: one git
+// may download missing objects from.
+func promisorArgs(repoURL string) []string {
+	r := "remote." + promisorRemote + "."
+	return []string{"-c", r + "url=" + repoURL, "-c", r + "promisor=true"}
 }
 
 // clearStaleLocks removes the lock files a git killed mid-command, as at the
