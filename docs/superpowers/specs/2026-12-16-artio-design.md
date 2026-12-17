@@ -239,14 +239,16 @@ artio marketplace list|add|remove|update       --tool <id>
 artio plugin list [--available]|install|uninstall|enable|disable|update [--all]
 artio skill list|show|delete|update [--all]
 artio mcp list|show|add|edit|remove|enable|disable
-artio update check [--tool <id>]               refresh cache, print available updates
+artio update check [--tool <id>] [--all]       refresh cache, print available updates
+artio update list [--tool <id>] [--all]        print the cached report (no network), noting staleness
 artio config path|get|set
 artio version
 global: --tool <id> (required for writes; lists default to all tools), --output table|json, --yes, --no-color
 ```
 
 - Destructive actions confirm unless `--yes` is given.
-- `--output json` uses the same DTOs as the HTTP API.
+- `--output json` uses the same DTOs as the HTTP API. `update check` and `update list` print the
+  whole report, as `GET /updates` does; `--tool` narrows only the table.
 - A settings file that fails to load fails closed: every command except `config`, `version`,
   `help` and shell completion (`serve` included) refuses to run, naming the file's error, and exits
   with 2 like other invalid input. A tool the settings disable is reported as disabled

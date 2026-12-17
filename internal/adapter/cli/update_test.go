@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
 	"github.com/ibrahimsn98/artio/internal/app/apptest"
@@ -128,5 +129,111 @@ func TestUpdateCheck_RejectsArgs(t *testing.T) {
 	}
 	if err := h.run("update"); err != nil {
 		t.Fatalf("bare group prints help: %v", err)
+	}
+}
+
+// TestUpdateCheck_JSONIsTheWholeReport pins I6: --tool narrows what is
+// checked and the table, but JSON prints the whole merged report, as
+// GET /updates does.
+func TestUpdateCheck_JSONIsTheWholeReport(t *testing.T) {
+	h, _, opencode := updateHarness(t)
+	h.cache.Report = domain.UpdateReport{Items: []domain.UpdateStatus{
+		{Tool: domain.OpenCode, Kind: domain.KindSkill, Ref: "cached-oc", Current: "1", Latest: "2", State: domain.StateAvailable},
+	}}
+	if err := h.run("-o", "json", "update", "check", "--tool", "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	var got apidto.UpdateReport
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+		t.Fatalf("%v\n%s", err, h.out)
+	}
+	if len(got.Items) != 4 || !strings.Contains(h.out.String(), "cached-oc") || len(opencode.CallLog()) != 0 {
+		t.Fatalf("report = %s", h.out)
+	}
+}
+
+// cachedReport is a report checked at checkedAt with one item of each
+// state for two tools.
+func cachedReport(checkedAt time.Time) domain.UpdateReport {
+	return domain.UpdateReport{CheckedAt: checkedAt, Items: []domain.UpdateStatus{
+		{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "foo@bar", Current: "1.0", Latest: "1.1", State: domain.StateAvailable},
+		{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "same@bar", Current: "2.0", Latest: "2.0", State: domain.StateUpToDate},
+		{Tool: domain.ClaudeCode, Kind: domain.KindSkill, Ref: "mystery", State: domain.StateUnknown},
+		{Tool: domain.OpenCode, Kind: domain.KindSkill, Ref: "oc-skill", Current: "a", Latest: "b", State: domain.StateAvailable},
+		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "broken", State: domain.StateError, Error: "boom"},
+	}}
+}
+
+var checkedAt = time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)
+
+// TestUpdateList pins I6: "update list" prints the cached report, the CLI
+// side of GET /updates. It runs no check.
+func TestUpdateList(t *testing.T) {
+	fresh := checkedAt.Add(time.Hour)
+	stale := checkedAt.Add(7 * time.Hour) // the default window is 6h
+	for _, tt := range []struct {
+		name      string
+		now       time.Time
+		checkedAt time.Time
+		args      []string
+		want, not []string
+	}{
+		{"available only", fresh, checkedAt, nil,
+			[]string{"TOOL", "foo@bar", "1.1", "oc-skill"}, []string{"same@bar", "mystery", "broken", "Last checked", "No update check"}},
+		{"all", fresh, checkedAt, []string{"--all"},
+			[]string{"mystery", "broken", "boom", "unknown", "error"}, []string{"same@bar"}},
+		{"tool filters the table", fresh, checkedAt, []string{"--tool", "opencode"},
+			[]string{"oc-skill"}, []string{"foo@bar"}},
+		{"stale", stale, checkedAt, nil,
+			[]string{"Last checked 2026-12-17 09:30 UTC", "artio update check", "foo@bar"}, nil},
+		{"never checked", fresh, time.Time{}, nil,
+			[]string{"No update check has run yet", "artio update check"}, []string{"up to date"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h, claude, opencode := updateHarness(t)
+			h.setClock(tt.now)
+			h.cache.Report = cachedReport(tt.checkedAt)
+			if tt.checkedAt.IsZero() {
+				h.cache.Report.Items = nil
+			}
+			if err := h.run(append([]string{"update", "list"}, tt.args...)...); err != nil {
+				t.Fatal(err)
+			}
+			out := h.out.String()
+			for _, w := range tt.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("missing %q in %q", w, out)
+				}
+			}
+			for _, n := range tt.not {
+				if strings.Contains(out, n) {
+					t.Errorf("unexpected %q in %q", n, out)
+				}
+			}
+			if len(claude.CallLog())+len(opencode.CallLog()) != 0 {
+				t.Fatalf("list ran a check: %v %v", claude.CallLog(), opencode.CallLog())
+			}
+		})
+	}
+}
+
+func TestUpdateList_JSON(t *testing.T) {
+	for _, tt := range []struct {
+		now   time.Time
+		stale bool
+	}{{checkedAt.Add(time.Hour), false}, {checkedAt.Add(7 * time.Hour), true}} {
+		h, _, _ := updateHarness(t)
+		h.setClock(tt.now)
+		h.cache.Report = cachedReport(checkedAt)
+		if err := h.run("-o", "json", "update", "list", "--tool", "opencode"); err != nil {
+			t.Fatal(err)
+		}
+		var got apidto.UpdateReport
+		if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
+			t.Fatalf("%v\n%s", err, h.out)
+		}
+		if len(got.Items) != 5 || got.Stale != tt.stale || got.CheckedAt == nil || !got.CheckedAt.Equal(checkedAt) {
+			t.Fatalf("stale=%v: report = %s", tt.stale, h.out)
+		}
 	}
 }

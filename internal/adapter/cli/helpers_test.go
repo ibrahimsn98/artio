@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/ibrahimsn98/artio/internal/app"
 	"github.com/ibrahimsn98/artio/internal/app/apptest"
@@ -15,6 +16,7 @@ import (
 type harness struct {
 	d        Deps
 	out, err *bytes.Buffer
+	reg      *app.Registry
 	settings *apptest.FakeSettingsStore
 	cache    *apptest.FakeUpdateCache
 }
@@ -34,12 +36,18 @@ func newHarnessFor(t *testing.T, adapters ...*apptest.FakeAdapter) *harness {
 	t.Helper()
 	h := &harness{out: &bytes.Buffer{}, err: &bytes.Buffer{}, cache: &apptest.FakeUpdateCache{}}
 	reg := app.NewRegistry(portAdapters(adapters)...)
+	h.reg = reg
 	h.settings = &apptest.FakeSettingsStore{Settings: domain.DefaultSettings(), FilePath: "/cfg/artio/config.json"}
 	h.d = Deps{
 		App: app.New(reg, h.settings, h.cache, apptest.FixedClock{}),
 		Out: h.out, Err: h.err, In: bytes.NewReader(nil),
 	}
 	return h
+}
+
+// setClock rebuilds h's app around a clock fixed at now.
+func (h *harness) setClock(now time.Time) {
+	h.d.App = app.New(h.reg, h.settings, h.cache, apptest.FixedClock{T: now})
 }
 
 // run executes the root command with args and returns the error.
