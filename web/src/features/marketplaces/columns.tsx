@@ -1,6 +1,6 @@
 import type { components } from "@/api/schema";
 import type { DataTableColumn } from "@/components/data-table";
-import { type RowAction, RowActions } from "@/components/row-actions";
+import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 
 export type Marketplace = components["schemas"]["Marketplace"];
@@ -40,17 +40,6 @@ export function marketplaceColumns(
       enableSorting: false,
       accessorFn: (m) => (m.autoUpdate ? "yes" : "no"),
     },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Actions</span>,
-      enableSorting: false,
-      enableGlobalFilter: false,
-      cell: ({ row }) => (
-        <RowActions
-          name={row.original.name}
-          actions={actionsFor(row.original)}
-        />
-      ),
-    },
+    actionsColumn((r) => r.name, actionsFor),
   ];
 }

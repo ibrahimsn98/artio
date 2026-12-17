@@ -3,9 +3,8 @@ import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { api, unwrap } from "@/api/client";
-import { useOpMutation } from "@/api/mutations";
 import type { components } from "@/api/schema";
-import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import { OpConfirm } from "@/components/op-confirm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +28,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { targetFor } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
 
@@ -129,32 +127,26 @@ function AddConfirm({
   onBack: () => void;
   onDone: () => void;
 }) {
-  const mutation = useOpMutation<void>({
-    toolId: tool.id,
-    kind: "marketplaces",
-    toolName: tool.name,
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/tools/{tool}/marketplaces", {
-          params: { path: { tool: tool.id } },
-          body: { source },
-        }),
-      ),
-  });
   return (
-    <ConfirmActionDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onBack();
-      }}
-      onSuccess={onDone}
+    <OpConfirm
+      tool={tool}
+      tab="marketplaces"
+      action="add"
+      arg={source.value}
+      gitRef={source.ref}
+      request={async () =>
+        unwrap(
+          await api.POST("/tools/{tool}/marketplaces", {
+            params: { path: { tool: tool.id } },
+            body: { source },
+          }),
+        )
+      }
       title="Add marketplace"
       description={`Add ${source.value} to ${tool.name}.`}
       confirmLabel="Add"
-      mutation={mutation}
-      {...targetFor(tool, "marketplaces", "add", source.value, {
-        ref: source.ref,
-      })}
+      onClose={onBack}
+      onSuccess={onDone}
     />
   );
 }

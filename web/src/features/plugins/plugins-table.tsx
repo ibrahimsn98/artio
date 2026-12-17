@@ -1,16 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
-import { useOpMutation } from "@/api/mutations";
 import { resourceQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { DataTable, type Facet } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
+import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { Button } from "@/components/ui/button";
-import { supports, targetFor } from "@/lib/capabilities";
+import { supports } from "@/lib/capabilities";
 import { CatalogDialog } from "./catalog-dialog";
 import { type Plugin, pluginColumns } from "./columns";
 
@@ -40,52 +39,46 @@ function PluginActionDialog({
   onClose: () => void;
 }) {
   const path = { tool: tool.id, id: plugin.id };
-  const mutation = useOpMutation<void>({
-    toolId: tool.id,
-    kind: "plugins",
-    toolName: tool.name,
-    mutationFn: async () => {
-      switch (op) {
-        case "enable":
-          return unwrap(
-            await api.POST("/tools/{tool}/plugins/{id}/enable", {
-              params: { path },
-            }),
-          );
-        case "disable":
-          return unwrap(
-            await api.POST("/tools/{tool}/plugins/{id}/disable", {
-              params: { path },
-            }),
-          );
-        case "update":
-          return unwrap(
-            await api.POST("/tools/{tool}/plugins/{id}/update", {
-              params: { path },
-            }),
-          );
-        case "remove":
-          return unwrap(
-            await api.DELETE("/tools/{tool}/plugins/{id}", {
-              params: { path },
-            }),
-          );
-      }
-    },
-  });
   const copy = COPY[op];
   return (
-    <ConfirmActionDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+    <OpConfirm
+      tool={tool}
+      tab="plugins"
+      action={op}
+      arg={plugin.id}
+      request={async () => {
+        switch (op) {
+          case "enable":
+            return unwrap(
+              await api.POST("/tools/{tool}/plugins/{id}/enable", {
+                params: { path },
+              }),
+            );
+          case "disable":
+            return unwrap(
+              await api.POST("/tools/{tool}/plugins/{id}/disable", {
+                params: { path },
+              }),
+            );
+          case "update":
+            return unwrap(
+              await api.POST("/tools/{tool}/plugins/{id}/update", {
+                params: { path },
+              }),
+            );
+          case "remove":
+            return unwrap(
+              await api.DELETE("/tools/{tool}/plugins/{id}", {
+                params: { path },
+              }),
+            );
+        }
       }}
       title={copy.title}
       description={`${copy.verb} ${plugin.id} in ${tool.name}.`}
       destructive={op === "remove"}
       confirmLabel={copy.confirm}
-      mutation={mutation}
-      {...targetFor(tool, "plugins", op, plugin.id)}
+      onClose={onClose}
     />
   );
 }

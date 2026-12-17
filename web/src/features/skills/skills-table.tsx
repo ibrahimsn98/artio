@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
-import { useOpMutation } from "@/api/mutations";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { DataTable } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
+import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
-import { supports, targetFor } from "@/lib/capabilities";
+import { supports } from "@/lib/capabilities";
 import { type Skill, skillColumns } from "./columns";
 import { SkillSheet } from "./skill-sheet";
 
@@ -28,23 +27,6 @@ function SkillActionDialog({
   onClose: () => void;
 }) {
   const path = { tool: tool.id, name: skill.name };
-  const mutation = useOpMutation<void>({
-    toolId: tool.id,
-    kind: "skills",
-    toolName: tool.name,
-    mutationFn: async () =>
-      op === "remove"
-        ? unwrap(
-            await api.DELETE("/tools/{tool}/skills/{name}", {
-              params: { path },
-            }),
-          )
-        : unwrap(
-            await api.POST("/tools/{tool}/skills/{name}/update", {
-              params: { path },
-            }),
-          ),
-  });
   const description =
     op === "update"
       ? `Update ${skill.name} for ${tool.name}.`
@@ -52,17 +34,29 @@ function SkillActionDialog({
         ? "Removes the link; the shared skill stays in ~/.agents/skills."
         : `Delete ${skill.name} from ${tool.name}.`;
   return (
-    <ConfirmActionDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <OpConfirm
+      tool={tool}
+      tab="skills"
+      action={op}
+      arg={skill.name}
+      request={async () =>
+        op === "remove"
+          ? unwrap(
+              await api.DELETE("/tools/{tool}/skills/{name}", {
+                params: { path },
+              }),
+            )
+          : unwrap(
+              await api.POST("/tools/{tool}/skills/{name}/update", {
+                params: { path },
+              }),
+            )
+      }
       title={op === "update" ? "Update skill" : "Delete skill"}
       description={description}
       destructive={op === "remove"}
       confirmLabel={op === "update" ? "Update" : "Delete"}
-      mutation={mutation}
-      {...targetFor(tool, "skills", op, skill.name)}
+      onClose={onClose}
     />
   );
 }

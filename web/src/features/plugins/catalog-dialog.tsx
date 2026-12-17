@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
-import { useOpMutation } from "@/api/mutations";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { ErrorState } from "@/components/error-state";
+import { OpConfirm } from "@/components/op-confirm";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +14,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { targetFor } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
 type CatalogEntry = components["schemas"]["CatalogEntry"];
@@ -25,40 +23,36 @@ const idOf = (e: CatalogEntry) => `${e.name}@${e.marketplace}`;
 
 function InstallConfirm({
   tool,
-  entry,
+  id,
+  title,
   onBack,
   onDone,
 }: {
   tool: Tool;
-  entry: CatalogEntry;
+  id: string;
+  title: string;
   onBack: () => void;
   onDone: () => void;
 }) {
-  const id = idOf(entry);
-  const mutation = useOpMutation<void>({
-    toolId: tool.id,
-    kind: "plugins",
-    toolName: tool.name,
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/tools/{tool}/plugins", {
-          params: { path: { tool: tool.id } },
-          body: { id },
-        }),
-      ),
-  });
   return (
-    <ConfirmActionDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onBack();
-      }}
-      onSuccess={onDone}
-      title={`Install ${entry.name}`}
+    <OpConfirm
+      tool={tool}
+      tab="plugins"
+      action="add"
+      arg={id}
+      request={async () =>
+        unwrap(
+          await api.POST("/tools/{tool}/plugins", {
+            params: { path: { tool: tool.id } },
+            body: { id },
+          }),
+        )
+      }
+      title={title}
       description={`Install ${id} into ${tool.name}.`}
-      confirmLabel={`Install ${entry.name}`}
-      mutation={mutation}
-      {...targetFor(tool, "plugins", "add", id)}
+      confirmLabel={title}
+      onClose={onBack}
+      onSuccess={onDone}
     />
   );
 }
@@ -148,7 +142,8 @@ export function CatalogDialog({
       {open && choice ? (
         <InstallConfirm
           tool={tool}
-          entry={choice}
+          id={idOf(choice)}
+          title={`Install ${choice.name}`}
           onBack={() => setChoice(null)}
           onDone={close}
         />

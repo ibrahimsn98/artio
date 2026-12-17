@@ -1,16 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
-import { useOpMutation } from "@/api/mutations";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { DataTable } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
+import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { Button } from "@/components/ui/button";
-import { supports, targetFor } from "@/lib/capabilities";
+import { supports } from "@/lib/capabilities";
 import { AddMarketplaceDialog } from "./add-marketplace-dialog";
 import { type Marketplace, marketplaceColumns } from "./columns";
 
@@ -29,39 +28,31 @@ function MarketplaceActionDialog({
   onClose: () => void;
 }) {
   const path = { tool: tool.id, name: marketplace.name };
-  const mutation = useOpMutation<void>({
-    toolId: tool.id,
-    kind: "marketplaces",
-    toolName: tool.name,
-    mutationFn: async () =>
-      op === "remove"
-        ? unwrap(
-            await api.DELETE("/tools/{tool}/marketplaces/{name}", {
-              params: { path },
-            }),
-          )
-        : unwrap(
-            await api.POST("/tools/{tool}/marketplaces/{name}/update", {
-              params: { path },
-            }),
-          ),
-  });
+  const remove = op === "remove";
   return (
-    <ConfirmActionDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={op === "remove" ? "Remove marketplace" : "Update marketplace"}
-      description={
-        op === "remove"
-          ? `Remove ${marketplace.name} from ${tool.name}.`
-          : `Update ${marketplace.name} for ${tool.name}.`
+    <OpConfirm
+      tool={tool}
+      tab="marketplaces"
+      action={op}
+      arg={marketplace.name}
+      request={async () =>
+        remove
+          ? unwrap(
+              await api.DELETE("/tools/{tool}/marketplaces/{name}", {
+                params: { path },
+              }),
+            )
+          : unwrap(
+              await api.POST("/tools/{tool}/marketplaces/{name}/update", {
+                params: { path },
+              }),
+            )
       }
-      destructive={op === "remove"}
-      confirmLabel={op === "remove" ? "Remove" : "Update"}
-      mutation={mutation}
-      {...targetFor(tool, "marketplaces", op, marketplace.name)}
+      title={remove ? "Remove marketplace" : "Update marketplace"}
+      description={`${remove ? "Remove" : "Update"} ${marketplace.name} ${remove ? "from" : "for"} ${tool.name}.`}
+      destructive={remove}
+      confirmLabel={remove ? "Remove" : "Update"}
+      onClose={onClose}
     />
   );
 }
