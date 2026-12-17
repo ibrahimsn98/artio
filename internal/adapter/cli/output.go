@@ -26,12 +26,13 @@ func render(d Deps, format string, v any, table func(*tabwriter.Writer)) error {
 		if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
 			v = reflect.MakeSlice(rv.Type(), 0, 0).Interface()
 		}
-		b, err := json.MarshalIndent(v, "", "  ")
-		if err != nil {
+		enc := json.NewEncoder(d.Out)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false) // commands contain "<source>" placeholders
+		if err := enc.Encode(v); err != nil {
 			return fmt.Errorf("encode json: %w", err)
 		}
-		_, err = fmt.Fprintf(d.Out, "%s\n", b)
-		return err
+		return nil
 	}
 	w := tabwriter.NewWriter(d.Out, 0, 8, 2, ' ', 0)
 	table(w)

@@ -54,3 +54,13 @@ func TestRender_BadFormat(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRender_JSONNoHTMLEscape(t *testing.T) {
+	out := &bytes.Buffer{}
+	if err := render(Deps{Out: out}, "json", []string{"claude add -- <source>"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "<source>") {
+		t.Fatalf("got %q", out.String())
+	}
+}
