@@ -122,6 +122,10 @@ var listed = domain.Capability{Supported: true, Via: domain.ViaFile}
 // capabilities is Codex's action table. Each CLI Command shows the argv
 // mutator.go runs: options first, then "--", then the user's values. The
 // file-backed actions name config.toml.
+// gitOnlyNote marks the step of a capability's command that runs only for a
+// git marketplace.
+const gitOnlyNote = " (Git marketplaces only)"
+
 func (a *Adapter) capabilities() domain.Capabilities {
 	cfg := shared.File(a.configPath())
 	return domain.Capabilities{
@@ -137,9 +141,10 @@ func (a *Adapter) capabilities() domain.Capabilities {
 			domain.ActRemove:  shared.CLI("codex plugin remove -- <id>"),
 			domain.ActEnable:  cfg,
 			domain.ActDisable: cfg,
-			// Codex has no plugin update command: the marketplace is
-			// upgraded, then the plugin re-added.
-			domain.ActUpdate: shared.CLI("codex plugin marketplace upgrade -- <marketplace> && codex plugin add -- <id>"),
+			// Codex has no plugin update command: a git marketplace is
+			// upgraded, then the plugin re-added. Codex upgrades no other
+			// kind, and reads a local one in place.
+			domain.ActUpdate: shared.CLI("codex plugin marketplace upgrade -- <marketplace>" + gitOnlyNote + " && codex plugin add -- <id>"),
 		},
 		domain.KindSkill: shared.SkillCaps(a.skillsDir()),
 		domain.KindMCP: {

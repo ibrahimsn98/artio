@@ -48,10 +48,10 @@ describe("capabilities", () => {
 
   it("commandFor fills <marketplace> from after the last @", () => {
     expect(commandFor(codex, "plugins", "update", "foo@mkt")).toBe(
-      "codex plugin marketplace upgrade -- mkt && codex plugin add -- foo@mkt",
+      "codex plugin marketplace upgrade -- mkt (Git marketplaces only) && codex plugin add -- foo@mkt",
     );
     expect(commandFor(codex, "plugins", "update", "bare")).toBe(
-      "codex plugin marketplace upgrade -- bare && codex plugin add -- bare",
+      "codex plugin marketplace upgrade -- bare (Git marketplaces only) && codex plugin add -- bare",
     );
   });
 
@@ -80,7 +80,7 @@ describe("capabilities", () => {
     ).toBe("codex plugin marketplace add --ref=v$&1 -- o/r");
     // A value is never scanned for placeholders again.
     expect(commandFor(codex, "plugins", "update", "x<marketplace>@m")).toBe(
-      "codex plugin marketplace upgrade -- m && codex plugin add -- x<marketplace>@m",
+      "codex plugin marketplace upgrade -- m (Git marketplaces only) && codex plugin add -- x<marketplace>@m",
     );
     expect(
       commandFor(codex, "marketplaces", "add", "<ref>", { ref: "v1" }),

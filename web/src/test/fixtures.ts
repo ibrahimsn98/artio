@@ -267,7 +267,7 @@ export const tools: Tool[] = [
       {
         action: "update",
         command:
-          "codex plugin marketplace upgrade -- <marketplace> && codex plugin add -- <id>",
+          "codex plugin marketplace upgrade -- <marketplace> (Git marketplaces only) && codex plugin add -- <id>",
         kind: "plugin",
         supported: true,
         via: "cli",

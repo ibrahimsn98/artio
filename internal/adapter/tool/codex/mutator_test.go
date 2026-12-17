@@ -168,9 +168,9 @@ func TestCodex_CapabilityCommandsMatchArgv(t *testing.T) {
 			return err
 		}, map[string]string{"fmt@local-mkt": "<id>"}},
 		{domain.KindPlugin, domain.ActUpdate, func(a *Adapter) error {
-			_, err := a.Plugins().Update(ctx, "fmt@local-mkt")
+			_, err := a.Plugins().Update(ctx, "deploy@team")
 			return err
-		}, map[string]string{"fmt@local-mkt": "<id>", "local-mkt": "<marketplace>"}},
+		}, map[string]string{"deploy@team": "<id>", "team": "<marketplace>"}},
 		{domain.KindMCP, domain.ActRemove, func(a *Adapter) error {
 			_, err := a.MCP().Remove(ctx, "node_repl")
 			return err
@@ -191,11 +191,27 @@ func TestCodex_CapabilityCommandsMatchArgv(t *testing.T) {
 				cmds = append(cmds, strings.Join(words, " "))
 			}
 			got := a.capabilities().Get(tt.kind, tt.act)
-			if want := strings.Join(cmds, " && "); got.Command != want || got.Via != domain.ViaCLI {
+			// The note says when a step runs; it is not part of the argv.
+			if want := strings.Join(cmds, " && "); strings.ReplaceAll(got.Command, gitOnlyNote, "") != want || got.Via != domain.ViaCLI {
 				t.Fatalf("capability = %+v, want CLI command %q", got, want)
 			}
 		})
 	}
+
+	// From a local marketplace only the step without the note runs.
+	t.Run("plugin update from a local marketplace", func(t *testing.T) {
+		a, _, run := newTestAdapter(t)
+		if _, err := a.Plugins().Update(ctx, "fmt@local-mkt"); err != nil {
+			t.Fatal(err)
+		}
+		tmpl := a.capabilities().Get(domain.KindPlugin, domain.ActUpdate).Command
+		upgrade, add, ok := strings.Cut(tmpl, " && ")
+		calls := run.CallLog()
+		if !ok || !strings.HasSuffix(upgrade, gitOnlyNote) || len(calls) != 1 ||
+			"codex "+strings.ReplaceAll(strings.Join(calls[0].Args, " "), "fmt@local-mkt", "<id>") != add {
+			t.Fatalf("template %q, calls %+v: want only the step after the noted one", tmpl, calls)
+		}
+	})
 }
 
 func cmpOr(a, b string) string {
@@ -331,8 +347,9 @@ func TestCodex_ConfigDirOverride_CLIEnv(t *testing.T) {
 		"marketplace update": func() error { _, err := a.Marketplaces().Update(ctx, "team"); return err },
 		"plugin install":     func() error { _, err := a.Plugins().Install(ctx, "fmt@local-mkt"); return err },
 		"plugin uninstall":   func() error { _, err := a.Plugins().Uninstall(ctx, "fmt@local-mkt"); return err },
-		"plugin update":      func() error { _, err := a.Plugins().Update(ctx, "fmt@local-mkt"); return err },
-		"mcp remove":         func() error { _, err := a.MCP().Remove(ctx, "node_repl"); return err },
+		// From a git marketplace: both of its commands run.
+		"plugin update": func() error { _, err := a.Plugins().Update(ctx, "deploy@team"); return err },
+		"mcp remove":    func() error { _, err := a.MCP().Remove(ctx, "node_repl"); return err },
 	}
 	for name, op := range ops {
 		if err := op(); err != nil {
@@ -364,46 +381,88 @@ func TestCodex_ConfigDirOverride_CLIEnv(t *testing.T) {
 	}
 }
 
-func TestCodex_PluginUpdate_TwoCommands(t *testing.T) {
-	a, _, run := newTestAdapter(t)
-	run.Responses = []execxtest.FakeResponse{
-		{Result: execx.Result{Stdout: "upgraded local-mkt\n"}},
-		{Result: execx.Result{Stdout: "added fmt\n"}},
-	}
-	res, err := a.Plugins().Update(context.Background(), "fmt@local-mkt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := [][]string{
-		{"plugin", "marketplace", "upgrade", "--", "local-mkt"},
-		{"plugin", "add", "--", "fmt@local-mkt"},
-	}
-	calls := run.CallLog()
-	if len(calls) != 2 {
-		t.Fatalf("calls = %+v, want two", calls)
-	}
-	for i, c := range calls {
-		if !slices.Equal(c.Args, want[i]) {
-			t.Fatalf("call %d = %q, want %q", i, c.Args, want[i])
-		}
-	}
-	wantCmds := [][]string{append([]string{a.o.Binary}, want[0]...), append([]string{a.o.Binary}, want[1]...)}
-	if !reflect.DeepEqual(res.Commands, wantCmds) {
-		t.Fatalf("Commands = %q, want %q", res.Commands, wantCmds)
-	}
-	if res.Output != "upgraded local-mkt\nadded fmt\n" {
-		t.Fatalf("Output = %q", res.Output)
+// A plugin from a git marketplace (or one artio cannot tell is local) is
+// updated by upgrading its marketplace, then adding it again.
+func TestCodex_PluginUpdate_UpgradesMarketplaceFirst(t *testing.T) {
+	for _, tc := range []struct{ id, mkt string }{
+		{"deploy@team", "team"},
+		{"browser@openai-bundled", "openai-bundled"}, // not configured: codex decides
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			a, _, run := newTestAdapter(t)
+			run.Responses = []execxtest.FakeResponse{
+				{Result: execx.Result{Stdout: "upgraded " + tc.mkt + "\n"}},
+				{Result: execx.Result{Stdout: "added\n"}},
+			}
+			res, err := a.Plugins().Update(context.Background(), tc.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := [][]string{
+				{"plugin", "marketplace", "upgrade", "--", tc.mkt},
+				{"plugin", "add", "--", tc.id},
+			}
+			calls := run.CallLog()
+			if len(calls) != 2 {
+				t.Fatalf("calls = %+v, want two", calls)
+			}
+			for i, c := range calls {
+				if !slices.Equal(c.Args, want[i]) {
+					t.Fatalf("call %d = %q, want %q", i, c.Args, want[i])
+				}
+			}
+			wantCmds := [][]string{append([]string{a.o.Binary}, want[0]...), append([]string{a.o.Binary}, want[1]...)}
+			if !reflect.DeepEqual(res.Commands, wantCmds) {
+				t.Fatalf("Commands = %q, want %q", res.Commands, wantCmds)
+			}
+			if res.Output != "upgraded "+tc.mkt+"\nadded\n" {
+				t.Fatalf("Output = %q", res.Output)
+			}
+		})
 	}
 
 	// A failed upgrade stops there.
 	b, _, brun := newTestAdapter(t)
 	brun.Responses = []execxtest.FakeResponse{{
-		Result: execx.Result{Stderr: "not a git marketplace\n", ExitCode: 1},
-		Err:    &execx.ExitError{Cmd: []string{"codex"}, ExitCode: 1, Stderr: "not a git marketplace\n"},
+		Result: execx.Result{Stderr: "upgrade failed\n", ExitCode: 1},
+		Err:    &execx.ExitError{Cmd: []string{"codex"}, ExitCode: 1, Stderr: "upgrade failed\n"},
 	}}
-	res, err = b.Plugins().Update(context.Background(), "fmt@local-mkt")
+	res, err := b.Plugins().Update(context.Background(), "deploy@team")
 	if !errors.Is(err, domain.ErrCommandFailed) || len(res.Commands) != 1 || len(brun.CallLog()) != 1 {
 		t.Fatalf("res = %+v, err = %v, calls = %+v; want the upgrade's failure and no add", res, err, brun.CallLog())
+	}
+}
+
+// Codex upgrades only git marketplaces ("Only configured Git marketplaces
+// can be upgraded."), and a local one is read in place: a plugin from it is
+// only added again.
+func TestCodex_PluginUpdate_LocalMarketplaceOnlyAdds(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	run.Responses = []execxtest.FakeResponse{{Result: execx.Result{Stdout: "added fmt\n"}}}
+	res, err := a.Plugins().Update(context.Background(), "fmt@local-mkt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"plugin", "add", "--", "fmt@local-mkt"}
+	if calls := run.CallLog(); len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("calls = %+v, want only %q", calls, want)
+	}
+	if wantCmds := [][]string{append([]string{a.o.Binary}, want...)}; !reflect.DeepEqual(res.Commands, wantCmds) {
+		t.Fatalf("Commands = %q, want %q", res.Commands, wantCmds)
+	}
+	if res.Output != "added fmt\n" {
+		t.Fatalf("Output = %q", res.Output)
+	}
+}
+
+// config.toml that cannot be read fails the update before codex runs.
+func TestCodex_PluginUpdate_ConfigErrorRunsNothing(t *testing.T) {
+	a, home, run := newTestAdapter(t)
+	writeFile(t, configFile(home), "[broken\n")
+	_, err := a.Plugins().Update(context.Background(), "fmt@local-mkt")
+	var pe *fsx.ParseError
+	if !errors.As(err, &pe) || len(run.CallLog()) != 0 {
+		t.Fatalf("err = %v, calls = %+v; want a ParseError and no codex run", err, run.CallLog())
 	}
 }
 

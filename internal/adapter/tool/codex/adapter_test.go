@@ -153,7 +153,7 @@ func TestCodex_Info_Detected(t *testing.T) {
 			domain.ActRemove:  shared.CLI("codex plugin remove -- <id>"),
 			domain.ActEnable:  shared.File(cfg),
 			domain.ActDisable: shared.File(cfg),
-			domain.ActUpdate:  shared.CLI("codex plugin marketplace upgrade -- <marketplace> && codex plugin add -- <id>"),
+			domain.ActUpdate:  shared.CLI("codex plugin marketplace upgrade -- <marketplace> (Git marketplaces only) && codex plugin add -- <id>"),
 		},
 		domain.KindSkill: shared.SkillCaps(filepath.Join(home, ".codex", "skills")),
 		domain.KindMCP: {

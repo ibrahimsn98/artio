@@ -165,7 +165,8 @@ it("a codex plugin, always unknown, can be updated", async () => {
         ref: "browser@openai-bundled",
         state: "unknown",
         latest: "",
-        error: "Codex records no upstream version for plugins",
+        error:
+          "Codex records no upstream version for plugins from a Git marketplace",
       }),
     ],
   );
@@ -175,7 +176,7 @@ it("a codex plugin, always unknown, can be updated", async () => {
   await user.click(await screen.findByRole("menuitem", { name: "Update" }));
   expect(
     await screen.findByText(
-      "codex plugin marketplace upgrade -- openai-bundled && codex plugin add -- browser@openai-bundled",
+      "codex plugin marketplace upgrade -- openai-bundled (Git marketplaces only) && codex plugin add -- browser@openai-bundled",
     ),
   ).toBeTruthy();
 });
