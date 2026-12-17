@@ -4,7 +4,7 @@ DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 PKG     := github.com/ibrahimsn98/artio/internal/buildinfo
 LDFLAGS := -s -w -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT) -X $(PKG).Date=$(DATE)
 
-.PHONY: test lint build gen web web-install web-test web-lint
+.PHONY: test lint build gen web web-install web-test web-lint demo-home
 
 test:
 	go test -race ./...
@@ -32,3 +32,12 @@ web-test: web-install
 
 web-lint: web-install
 	pnpm --dir web lint
+
+# Assemble the e2e fixture home and a fake codex under DIR, so the UI can be
+# served without touching any real tool configuration.
+demo-home:
+	@test -n "$(DIR)" || { echo "usage: make demo-home DIR=<absolute dir>"; exit 1; }
+	ARTIO_DEMO_HOME="$(DIR)" go test ./internal/e2e -run '^TestDemoHome$$' -count=1
+	@echo
+	@echo "Serve the demo (only the fake codex is on PATH, no real tool runs):"
+	@echo "  make build && PATH=$(DIR)/fakebin bin/artio --home $(DIR)/home serve --no-open"

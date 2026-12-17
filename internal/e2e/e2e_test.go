@@ -70,7 +70,12 @@ type env struct {
 // newEnv assembles the merged home plus an isolated PATH.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	root := t.TempDir()
+	return newEnvAt(t, t.TempDir())
+}
+
+// newEnvAt is newEnv with a caller-chosen root directory.
+func newEnvAt(t *testing.T, root string) *env {
+	t.Helper()
 	e := &env{root: root, home: filepath.Join(root, "home")}
 	if err := os.MkdirAll(e.home, 0o750); err != nil {
 		t.Fatal(err)
