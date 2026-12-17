@@ -129,6 +129,7 @@ func TestCodex_Plugins_VersionFromCache(t *testing.T) {
 func TestCodex_Plugins_NoEnabledKeyAndHostileID(t *testing.T) {
 	a, home, _ := newTestAdapter(t)
 	writeFile(t, filepath.Join(home, ".codex", "plugins", "x", "1.0.0", "f"), "x")
+	writeFile(t, filepath.Join(home, ".codex", "plugins", "x", ".codex-remote-plugin-install.json"), "{}")
 	writeFile(t, configFile(home), `[plugins."quiet@m"]
 
 [plugins."x@.."]
@@ -141,6 +142,57 @@ enabled = true
 	want := []domain.Plugin{
 		{ID: "quiet@m", Name: "quiet", Marketplace: "m", Scope: domain.ScopeUser},
 		{ID: "x@..", Name: "x", Marketplace: "..", Enabled: ptr(true), Scope: domain.ScopeUser},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// addRemotePlugin puts in the cache a plugin Codex installed from the
+// user's ChatGPT account: a version directory and, beside it, the install
+// record. It returns the plugin's cache directory.
+func addRemotePlugin(t *testing.T, home, mkt, name, version string) string {
+	t.Helper()
+	base := filepath.Join(home, ".codex", "plugins", "cache", mkt, name)
+	writeFile(t, filepath.Join(base, ".codex-remote-plugin-install.json"), `{"schema_version":1,"remote_plugin_id":"plugin_connector_x"}`)
+	writeFile(t, filepath.Join(base, version, ".codex-plugin", "plugin.json"), `{"name":"`+name+`","version":"`+version+`"}`)
+	return base
+}
+
+// Plugins from the user's ChatGPT account are not in config.toml: they are
+// the cache's plugin directories with Codex's install record, under any
+// marketplace name. They have no enabled state in config.toml. A cached
+// plugin without the record is a leftover and is not listed.
+func TestCodex_Plugins_RemoteFromCache(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	cache := filepath.Join(home, ".codex", "plugins", "cache")
+	addRemotePlugin(t, home, "openai-curated-remote", "gmail", "0.1.10")
+	addRemotePlugin(t, home, "workspace-directory", "pages", "1.0.0")
+	// The record beside a plugin config.toml lists marks it too.
+	writeFile(t, filepath.Join(cache, "openai-bundled", "browser", ".codex-remote-plugin-install.json"), "{}")
+	// Not remote: no record, a record that is a directory, hidden
+	// directories, and a name that cannot make a plugin ID.
+	writeFile(t, filepath.Join(cache, "openai-curated-remote", "stale", "1.0.0", "f"), "x")
+	if err := os.MkdirAll(filepath.Join(cache, "m", "odd", ".codex-remote-plugin-install.json"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	addRemotePlugin(t, home, ".tmp", "x", "1.0.0")
+	addRemotePlugin(t, home, "m", ".staging", "1.0.0")
+	addRemotePlugin(t, home, "m", "a@b", "1.0.0")
+	addRemotePlugin(t, home, "m@n", "x", "1.0.0")
+
+	got, err := a.Plugins().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.Plugin{
+		{
+			ID: "browser@openai-bundled", Name: "browser", Marketplace: "openai-bundled", Version: "26.1212.41730",
+			Enabled: ptr(true), Scope: domain.ScopeUser, Remote: true,
+		},
+		{ID: "gmail@openai-curated-remote", Name: "gmail", Marketplace: "openai-curated-remote", Version: "0.1.10", Scope: domain.ScopeUser, Remote: true},
+		{ID: "lint@local-mkt", Name: "lint", Marketplace: "local-mkt", Enabled: ptr(false), Scope: domain.ScopeUser},
+		{ID: "pages@workspace-directory", Name: "pages", Marketplace: "workspace-directory", Version: "1.0.0", Scope: domain.ScopeUser, Remote: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
@@ -302,6 +354,21 @@ func TestCodex_Skills_SystemReadOnly(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+	// A remote plugin's skills are listed like any plugin's.
+	writeFile(t, filepath.Join(addRemotePlugin(t, home, "openai-curated-remote", "pages", "0.1.50"), "0.1.50", "skills", "p1", "SKILL.md"),
+		"---\nname: p1\ndescription: Pages skill.\n---\nBody.\n")
+	got, err = a.Skills().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, domain.Skill{
+		Name: "p1", Description: "Pages skill.",
+		Path:   filepath.Join(home, ".codex", "plugins", "cache", "openai-curated-remote", "pages", "0.1.50", "skills", "p1"),
+		Origin: domain.OriginPlugin, PluginID: "pages@openai-curated-remote", ReadOnly: true, Scope: domain.ScopeUser,
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with a remote plugin: got\n%+v\nwant\n%+v", got, want)
 	}
 	d, err := a.Skills().Get(context.Background(), "sys1")
 	if err != nil || !d.ReadOnly || d.Origin != domain.OriginSystem || !strings.Contains(d.Body, "Body of sys1.") {

@@ -33,7 +33,8 @@ const (
 //     cached version, and noUpstreamReason;
 //   - shared-installer skills are compared by commit (CheckSharedSkills).
 //
-// Local marketplaces cannot be upgraded and are not listed. Reading Codex's
+// Local marketplaces cannot be upgraded and are not listed, nor are plugins
+// from the user's ChatGPT account, which artio cannot update. Reading Codex's
 // files can fail the check; an upstream that cannot be reached only makes
 // its item unknown, with the error.
 func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
@@ -56,7 +57,9 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 	}
 	catalogs := map[string]localCatalogResult{}
 	for _, pl := range plugins {
-		out = append(out, pluginStatus(pl.Plugin, byName, catalogs))
+		if !pl.Remote {
+			out = append(out, pluginStatus(pl.Plugin, byName, catalogs))
+		}
 	}
 	return append(out, shared.CheckSharedSkills(ctx, p.o, skills, domain.Codex)...), nil
 }

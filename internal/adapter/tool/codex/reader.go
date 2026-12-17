@@ -33,6 +33,10 @@ const localCatalogPath = ".agents/plugins/marketplace.json"
 // directory.
 const pluginManifestPath = ".codex-plugin/plugin.json"
 
+// remoteRecord is the file Codex writes beside the version directories of a
+// plugin it installed from the user's ChatGPT account.
+const remoteRecord = ".codex-remote-plugin-install.json"
+
 // Each resource decodes only its own section of config.toml, so a value of
 // the wrong type in one section fails that resource alone.
 
@@ -125,8 +129,10 @@ func (a *Adapter) listMarketplaces() ([]domain.Marketplace, error) {
 	return out, nil
 }
 
-// installedPlugins returns the plugins in config.toml, sorted by ID. Enabled
-// is nil for a plugin table without an enabled key.
+// installedPlugins returns the plugins in config.toml and those Codex
+// installed from the user's ChatGPT account (remotePluginIDs), sorted by
+// ID. Enabled is nil for a plugin without a table, or whose table has no
+// enabled key.
 func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 	var cfg pluginsSection
 	if err := a.readConfig(&cfg); err != nil {
@@ -134,17 +140,61 @@ func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 	}
 	out := make([]installedPlugin, 0, len(cfg.Plugins))
 	for id, e := range cfg.Plugins {
-		name, mkt := shared.SplitPluginID(id)
-		version, dir := a.cachedVersion(mkt, name)
-		out = append(out, installedPlugin{
-			Plugin: domain.Plugin{
-				ID: id, Name: name, Marketplace: mkt, Version: version, Enabled: e.Enabled, Scope: domain.ScopeUser,
-			},
-			dir: dir,
-		})
+		out = append(out, a.cachedPlugin(id, e.Enabled))
+	}
+	for _, id := range a.remotePluginIDs() {
+		if _, ok := cfg.Plugins[id]; !ok {
+			out = append(out, a.cachedPlugin(id, nil))
+		}
 	}
 	slices.SortFunc(out, func(x, y installedPlugin) int { return strings.Compare(x.ID, y.ID) })
 	return out, nil
+}
+
+// cachedPlugin is plugin id with its cached version, marked Remote when
+// Codex installed it from the user's ChatGPT account.
+func (a *Adapter) cachedPlugin(id string, enabled *bool) installedPlugin {
+	name, mkt := shared.SplitPluginID(id)
+	version, dir := a.cachedVersion(mkt, name)
+	return installedPlugin{
+		Plugin: domain.Plugin{
+			ID: id, Name: name, Marketplace: mkt, Version: version, Enabled: enabled, Scope: domain.ScopeUser,
+			Remote: a.isRemote(mkt, name),
+		},
+		dir: dir,
+	}
+}
+
+// remotePluginIDs returns the ID of each plugin directory in the cache,
+// plugins/cache/<mkt>/<name>/, that holds remoteRecord: the plugins Codex
+// installed from the user's ChatGPT account, which config.toml does not
+// list. Hidden directories, and names with an "@", which would not split
+// back out of the ID, are skipped. A cache that cannot be read gives none.
+func (a *Adapter) remotePluginIDs() []string {
+	var ids []string
+	mkts, _ := os.ReadDir(a.cacheDir())
+	for _, m := range mkts {
+		plugins, _ := os.ReadDir(filepath.Join(a.cacheDir(), m.Name()))
+		for _, p := range plugins {
+			mkt, name := m.Name(), p.Name()
+			if strings.HasPrefix(mkt, ".") || strings.HasPrefix(name, ".") || strings.Contains(mkt+name, "@") || !a.isRemote(mkt, name) {
+				continue
+			}
+			ids = append(ids, name+"@"+mkt)
+		}
+	}
+	return ids
+}
+
+// isRemote reports whether Codex installed plugin <name>@<mkt> from the
+// user's ChatGPT account: its cache directory holds remoteRecord as a
+// regular file.
+func (a *Adapter) isRemote(mkt, name string) bool {
+	if !pathElem(mkt) || !pathElem(name) {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(a.cacheDir(), mkt, name, remoteRecord))
+	return err == nil && st.Mode().IsRegular()
 }
 
 // cachedVersion returns a plugin's version directory in

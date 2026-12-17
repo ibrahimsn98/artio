@@ -109,11 +109,29 @@ func (p pluginPort) Uninstall(ctx context.Context, id string) (domain.OpResult, 
 	return p.codex(ctx, "plugin", "remove", "--", id)
 }
 
+// remoteOnly explains why a plugin Codex installed from the user's ChatGPT
+// account is not updated, enabled or disabled.
+func remoteOnly(id string) error {
+	return fmt.Errorf("%w: plugin %q comes from your ChatGPT account, which Codex installs it from; it can only be uninstalled", domain.ErrNotSupported, id)
+}
+
+// checkNotRemote refuses a plugin from the user's ChatGPT account.
+func (a *Adapter) checkNotRemote(id, mkt string) error {
+	if name, _ := shared.SplitPluginID(id); a.isRemote(mkt, name) {
+		return remoteOnly(id)
+	}
+	return nil
+}
+
 // SetEnabled sets enabled in the plugin's [plugins."<id>"] table; only that
 // line changes. A plugin without a table is not installed, and none is
-// created for it.
+// created for it. A plugin from the user's ChatGPT account is refused.
 func (p pluginPort) SetEnabled(_ context.Context, id string, enabled bool) (domain.OpResult, error) {
-	if _, err := checkPluginID(id); err != nil {
+	mkt, err := checkPluginID(id)
+	if err != nil {
+		return domain.OpResult{}, err
+	}
+	if err := p.checkNotRemote(id, mkt); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.editConfig(false, func(d *tomledit.Doc) error {
@@ -135,10 +153,14 @@ func (p pluginPort) SetEnabled(_ context.Context, id string, enabled bool) (doma
 // upgrade stops there. The result carries both commands. A local
 // marketplace is not upgraded: Codex upgrades only git ones and reads a
 // local one in place, so its plugin is only added again. One artio cannot
-// tell is local (not configured, say) is upgraded, for codex to decide.
+// tell is local (not configured, say) is upgraded, for codex to decide. A
+// plugin from the user's ChatGPT account is refused.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
 	mkt, err := checkPluginID(id)
 	if err != nil {
+		return domain.OpResult{}, err
+	}
+	if err := p.checkNotRemote(id, mkt); err != nil {
 		return domain.OpResult{}, err
 	}
 	mkts, err := p.listMarketplaces()
@@ -159,9 +181,12 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 }
 
 // readOnlyError explains why a read-only skill cannot change.
-func readOnlyError(s domain.Skill) error {
+func (a *Adapter) readOnlyError(s domain.Skill) error {
 	if s.Origin == domain.OriginSystem {
 		return fmt.Errorf("%w: skill %q is built into codex", domain.ErrReadOnly, s.Name)
+	}
+	if name, mkt := shared.SplitPluginID(s.PluginID); a.isRemote(mkt, name) {
+		return fmt.Errorf("%w: skill %q comes from plugin %s, which Codex installs from your ChatGPT account", domain.ErrReadOnly, s.Name, s.PluginID)
 	}
 	return fmt.Errorf("%w: skill %q comes from plugin %s; update plugin %s instead", domain.ErrReadOnly, s.Name, s.PluginID, s.PluginID)
 }
@@ -178,7 +203,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 		return domain.OpResult{}, err
 	}
 	if s.ReadOnly {
-		return domain.OpResult{}, readOnlyError(s)
+		return domain.OpResult{}, p.readOnlyError(s)
 	}
 	return shared.DeleteSkill(p.skillsDir(), name)
 }
@@ -198,7 +223,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	case s.Origin == domain.OriginShared:
 		return shared.UpdateSharedSkill(ctx, p.o, name)
 	case s.ReadOnly:
-		return domain.OpResult{}, readOnlyError(s)
+		return domain.OpResult{}, p.readOnlyError(s)
 	default:
 		return domain.OpResult{}, fmt.Errorf("%w: skill %q has no source to update from", domain.ErrNotSupported, name)
 	}
