@@ -27,4 +27,10 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
+// Radix Select and Popper call these pointer and scroll APIs on open.
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => {};
+Element.prototype.releasePointerCapture ??= () => {};
+Element.prototype.scrollIntoView ??= () => {};
+
 export {};

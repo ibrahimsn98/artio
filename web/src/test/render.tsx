@@ -1,0 +1,38 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import type { ComponentType } from "react";
+import { useState } from "react";
+import type { TableSearch } from "@/components/data-table";
+import type { TabViewProps } from "@/components/tab-views";
+import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { toolById } from "./fixtures";
+
+// Renders a tab view with a real query client and URL-less table search state.
+export function renderTab(
+  View: ComponentType<TabViewProps>,
+  toolId: string,
+  initial: TableSearch = {},
+) {
+  function Host() {
+    const [search, setSearch] = useState<TableSearch>(initial);
+    return (
+      <View
+        tool={toolById(toolId)}
+        search={search}
+        onSearchChange={setSearch}
+      />
+    );
+  }
+  return render(
+    <ThemeProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider>
+          <Host />
+        </TooltipProvider>
+        <Toaster />
+      </QueryClientProvider>
+    </ThemeProvider>,
+  );
+}

@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { components } from "@/api/schema";
 import type { TableSearch } from "@/components/data-table";
+import { MarketplacesTable } from "@/features/marketplaces/marketplaces-table";
 import { kindLabel, type Tab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
@@ -23,7 +24,7 @@ function ComingSoon({ tab }: { tab: Tab }) {
 // when the tool is detected and supports listing that tab. Later tasks replace
 // these entries; they do not add routes.
 export const tabViews: Record<Tab, ComponentType<TabViewProps>> = {
-  marketplaces: () => <ComingSoon tab="marketplaces" />,
+  marketplaces: MarketplacesTable,
   plugins: () => <ComingSoon tab="plugins" />,
   skills: () => <ComingSoon tab="skills" />,
   mcp: () => <ComingSoon tab="mcp" />,
