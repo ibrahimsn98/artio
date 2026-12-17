@@ -424,9 +424,12 @@ type Tool struct {
 	Capabilities []Capability `json:"capabilities"`
 	ConfigDir    string       `json:"configDir"`
 	Detected     bool         `json:"detected"`
-	ID           ToolID       `json:"id"`
-	Name         string       `json:"name"`
-	Version      string       `json:"version"`
+
+	// DisplayDir The config directory for display, with the home directory shown as ~. Confirm dialogs and settings use configDir.
+	DisplayDir string `json:"displayDir"`
+	ID         ToolID `json:"id"`
+	Name       string `json:"name"`
+	Version    string `json:"version"`
 }
 
 // ToolID defines model for ToolId.

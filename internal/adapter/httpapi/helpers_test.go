@@ -39,6 +39,7 @@ type fixture struct {
 	updates  *apptest.FakeUpdates
 	settings *apptest.FakeSettingsStore
 	cache    *apptest.FakeUpdateCache
+	adapter  *apptest.FakeAdapter
 	dist     fstest.MapFS
 	cfg      Config
 	h        http.Handler
@@ -98,6 +99,7 @@ func newFixture(t *testing.T) *fixture {
 		MCPPort:          f.mcp,
 		UpdatesPort:      f.updates,
 	}
+	f.adapter = adapter
 	f.app = app.New(app.NewRegistry(adapter), f.settings, f.cache, apptest.FixedClock{T: testNow})
 	f.cfg = Config{Port: testPort, Token: loginToken, DistFS: f.dist}
 	f.h = NewServer(f.app, f.cfg)

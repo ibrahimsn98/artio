@@ -565,11 +565,14 @@ components:
         command: {type: string}
     Tool:
       type: object
-      required: [id, name, configDir, binary, version, detected, capabilities]
+      required: [id, name, configDir, displayDir, binary, version, detected, capabilities]
       properties:
         id: {$ref: '#/components/schemas/ToolId'}
         name: {type: string}
         configDir: {type: string}
+        displayDir:
+          type: string
+          description: The config directory for display, with the home directory shown as ~. Confirm dialogs and settings use configDir.
         binary: {type: string}
         version: {type: string}
         detected: {type: boolean}

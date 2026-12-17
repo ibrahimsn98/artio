@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
+	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
 func newToolsCmd(d Deps) *cobra.Command {
@@ -18,7 +19,10 @@ func newToolsCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return render(d, outputFlag(cmd), apidto.List(tools, apidto.ToolToDTO), func(w *tabwriter.Writer) {
+			// Without a home directory, displayDir is configDir unchanged.
+			home, _ := homeDir(cmd)
+			dto := apidto.List(tools, func(t domain.Tool) apidto.Tool { return apidto.ToolToDTO(t, home) })
+			return render(d, outputFlag(cmd), dto, func(w *tabwriter.Writer) {
 				header(w, "id", "name", "detected", "config dir", "version", "binary")
 				for _, t := range tools {
 					row(w, string(t.ID), t.Name, yesNo(t.Detected), t.ConfigDir, t.Version, t.Binary)

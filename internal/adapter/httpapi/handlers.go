@@ -20,6 +20,9 @@ import (
 // and (in strictReveal) the reveal parameter.
 type handlers struct {
 	app *app.App
+	// home is the home directory artio runs with; tools show their config
+	// directories relative to it (displayDir).
+	home string
 }
 
 var _ apidto.StrictServerInterface = (*handlers)(nil)
@@ -64,7 +67,9 @@ func (h *handlers) ListTools(ctx context.Context, _ apidto.ListToolsRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	return apidto.ListTools200JSONResponse(apidto.List(tools, apidto.ToolToDTO)), nil
+	return apidto.ListTools200JSONResponse(apidto.List(tools, func(t domain.Tool) apidto.Tool {
+		return apidto.ToolToDTO(t, h.home)
+	})), nil
 }
 
 // ListMarketplaces implements GET /tools/{tool}/marketplaces.

@@ -47,6 +47,9 @@ type Config struct {
 	DistFS fs.FS
 	// Dev adds the Vite dev server to the allowlists. Release builds ignore it.
 	Dev bool
+	// Home is the home directory artio runs with (--home, else the
+	// user's); GET /tools abbreviates it to ~ in displayDir.
+	Home string
 }
 
 // NewServer returns the server's handler: /auth, the REST API under
@@ -55,7 +58,7 @@ type Config struct {
 // /api, then originCheck, then jsonBody on /api.
 func NewServer(a *app.App, cfg Config) http.Handler {
 	g := newGuard(cfg)
-	api := noStore(g.cookieAuth(g.originCheck(jsonBody(apiHandler(a)))))
+	api := noStore(g.cookieAuth(g.originCheck(jsonBody(apiHandler(a, cfg.Home)))))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/api", api)
@@ -66,8 +69,8 @@ func NewServer(a *app.App, cfg Config) http.Handler {
 
 // apiHandler wires the strict handlers into the generated std-http router,
 // with every generated error path answering with a problem.
-func apiHandler(a *app.App) http.Handler {
-	strict := apidto.NewStrictHandlerWithOptions(&handlers{app: a},
+func apiHandler(a *app.App, home string) http.Handler {
+	strict := apidto.NewStrictHandlerWithOptions(&handlers{app: a, home: home},
 		[]apidto.StrictMiddlewareFunc{strictReveal},
 		apidto.StrictHTTPServerOptions{
 			// A body that does not decode.
@@ -95,6 +98,8 @@ type ServeOptions struct {
 	Dev bool
 	// DistFS holds the built web UI, with index.html at its root.
 	DistFS fs.FS
+	// Home is the home directory artio runs with (see Config.Home).
+	Home string
 	// Out receives the "artio UI: <url>" line. It is the only place a
 	// login token is ever shown, and no session id is shown at all: artio
 	// logs no request.
@@ -133,7 +138,7 @@ func Serve(ctx context.Context, a *app.App, o ServeOptions) error {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Handler:           NewServer(a, Config{Port: port, Token: token, DevToken: devToken, DistFS: o.DistFS, Dev: o.Dev}),
+		Handler:           NewServer(a, Config{Port: port, Token: token, DevToken: devToken, DistFS: o.DistFS, Dev: o.Dev, Home: o.Home}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: a mutation answers only when its tool commands

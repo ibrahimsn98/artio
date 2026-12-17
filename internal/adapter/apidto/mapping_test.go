@@ -180,7 +180,7 @@ func TestMapping_ReadOnlyTypes(t *testing.T) {
 	if mp.LastUpdated == nil || mp.Source.Type != apidto.SourceTypeUnknown {
 		t.Fatalf("marketplace = %+v", mp)
 	}
-	_ = apidto.ToolToDTO(domain.Tool{ID: domain.Pi})
+	_ = apidto.ToolToDTO(domain.Tool{ID: domain.Pi}, "")
 	_ = apidto.CatalogEntryToDTO(domain.CatalogEntry{Name: "c"})
 }
 
@@ -191,3 +191,33 @@ var _ = func(s apidto.StrictServerInterface) (apidto.ListPluginCatalogResponseOb
 }
 
 var _ apidto.ListPluginCatalog200JSONResponse = []apidto.CatalogEntry{}
+
+func TestDisplayDir(t *testing.T) {
+	cases := []struct {
+		name, dir, home, want string
+	}{
+		{"inside home", "/Users/alice/.claude", "/Users/alice", "~/.claude"},
+		{"nested inside home", "/Users/alice/.config/opencode", "/Users/alice", "~/.config/opencode"},
+		{"equal to home", "/Users/alice", "/Users/alice", "~"},
+		{"home with trailing slash", "/Users/alice/.codex", "/Users/alice/", "~/.codex"},
+		{"segment-aware prefix", "/Users/alice/.claude", "/Users/al", "/Users/alice/.claude"},
+		{"outside home", "/opt/tools/pi", "/Users/alice", "/opt/tools/pi"},
+		{"empty home", "/Users/alice/.claude", "", "/Users/alice/.claude"},
+		{"root home", "/Users/alice/.claude", "/", "/Users/alice/.claude"},
+		{"empty dir", "", "/Users/alice", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := apidto.DisplayDir(c.dir, c.home); got != c.want {
+				t.Fatalf("DisplayDir(%q, %q) = %q, want %q", c.dir, c.home, got, c.want)
+			}
+		})
+	}
+}
+
+func TestToolToDTO_DisplayDir(t *testing.T) {
+	got := apidto.ToolToDTO(domain.Tool{ID: domain.Pi, ConfigDir: "/home/u/.pi/agent"}, "/home/u")
+	if got.ConfigDir != "/home/u/.pi/agent" || got.DisplayDir != "~/.pi/agent" {
+		t.Fatalf("configDir = %q, displayDir = %q", got.ConfigDir, got.DisplayDir)
+	}
+}

@@ -5,7 +5,9 @@ package apidto
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -91,17 +93,42 @@ func CapabilitiesToDTO(c domain.Capabilities) []Capability {
 	return out
 }
 
-// ToolToDTO maps a tool.
-func ToolToDTO(t domain.Tool) Tool {
+// ToolToDTO maps a tool. home is the home directory artio runs with
+// (--home, else the user's), which DisplayDir abbreviates to ~.
+func ToolToDTO(t domain.Tool, home string) Tool {
 	return Tool{
 		ID:           ToolID(t.ID),
 		Name:         t.Name,
 		ConfigDir:    t.ConfigDir,
+		DisplayDir:   DisplayDir(t.ConfigDir, home),
 		Binary:       t.Binary,
 		Version:      t.Version,
 		Detected:     t.Detected,
 		Capabilities: CapabilitiesToDTO(t.Capabilities),
 	}
+}
+
+// DisplayDir shows dir with home abbreviated to ~: home itself is "~" and a
+// path inside it is "~/rest". The match is by whole path segments, so home
+// /Users/al does not abbreviate /Users/alice. A path outside home, an empty
+// or "/" home, and an empty dir are returned unchanged. It is for display
+// only; the server does not expand a typed ~.
+func DisplayDir(dir, home string) string {
+	if dir == "" || home == "" {
+		return dir
+	}
+	home = filepath.Clean(home)
+	if home == string(filepath.Separator) {
+		return dir
+	}
+	clean := filepath.Clean(dir)
+	if clean == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(clean, home+string(filepath.Separator)); ok {
+		return "~" + string(filepath.Separator) + rest
+	}
+	return dir
 }
 
 // MarketplaceSourceToDTO maps a source; an empty or unrecognised type becomes "unknown".

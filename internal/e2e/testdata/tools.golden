@@ -142,6 +142,7 @@
     ],
     "configDir": "$HOME/.claude",
     "detected": true,
+    "displayDir": "~/.claude",
     "id": "claude-code",
     "name": "Claude Code",
     "version": ""
@@ -293,6 +294,7 @@
     ],
     "configDir": "$HOME/.codex",
     "detected": true,
+    "displayDir": "~/.codex",
     "id": "codex",
     "name": "Codex",
     "version": "0.0.0-e2e"
@@ -440,6 +442,7 @@
     ],
     "configDir": "$HOME/.omp",
     "detected": true,
+    "displayDir": "~/.omp",
     "id": "omp",
     "name": "OMP",
     "version": ""
@@ -560,6 +563,7 @@
     ],
     "configDir": "$HOME/.config/opencode",
     "detected": true,
+    "displayDir": "~/.config/opencode",
     "id": "opencode",
     "name": "OpenCode",
     "version": ""
@@ -670,6 +674,7 @@
     ],
     "configDir": "$HOME/.pi/agent",
     "detected": true,
+    "displayDir": "~/.pi/agent",
     "id": "pi",
     "name": "Pi",
     "version": ""

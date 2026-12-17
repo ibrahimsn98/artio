@@ -66,7 +66,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 			return fmt.Errorf("embedded web UI: %w", err)
 		}
 		return httpapi.Serve(ctx, application, httpapi.ServeOptions{
-			Port: r.Port, NoOpen: r.NoOpen, Dev: r.Dev, DistFS: dist, Out: stdout,
+			Port: r.Port, NoOpen: r.NoOpen, Dev: r.Dev, DistFS: dist, Home: home, Out: stdout,
 		})
 	}
 

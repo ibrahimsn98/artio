@@ -383,6 +383,8 @@ export interface components {
             id: components["schemas"]["ToolId"];
             name: string;
             configDir: string;
+            /** @description The config directory for display, with the home directory shown as ~. Confirm dialogs and settings use configDir. */
+            displayDir: string;
             binary: string;
             version: string;
             detected: boolean;

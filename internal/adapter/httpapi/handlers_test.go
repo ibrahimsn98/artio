@@ -20,6 +20,21 @@ func TestAPI_ListTools200(t *testing.T) {
 	}
 }
 
+// GET /tools shows each config directory under the server's home as ~ in
+// displayDir and keeps configDir absolute.
+func TestAPI_ListToolsDisplayDir(t *testing.T) {
+	f := newFixture(t)
+	f.adapter.Tool.ConfigDir = "/home/u/.pi/agent"
+	f.cfg.Home = "/home/u"
+	f.h = NewServer(f.app, f.cfg)
+	f.session = login(t, f.h, loginToken)
+	var tools []apidto.Tool
+	decodeJSON(t, f.do(http.MethodGet, "/api/v1/tools", ""), &tools)
+	if len(tools) != 1 || tools[0].ConfigDir != "/home/u/.pi/agent" || tools[0].DisplayDir != "~/.pi/agent" {
+		t.Fatalf("tools = %+v", tools)
+	}
+}
+
 // TestAPI_AllOperations sends every operation of the contract once and
 // checks it answers 200 with JSON and reached the right port method.
 func TestAPI_AllOperations(t *testing.T) {

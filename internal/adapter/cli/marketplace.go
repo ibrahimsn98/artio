@@ -102,17 +102,21 @@ func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, e
 	return domain.MarketplaceSource{Type: typ, Value: value, Ref: ref}, nil
 }
 
+// homeDir returns --home, else the user's home directory.
+func homeDir(cmd *cobra.Command) (string, error) {
+	if home, _ := cmd.Flags().GetString("home"); home != "" {
+		return home, nil
+	}
+	return os.UserHomeDir()
+}
+
 // absLocalPath expands a leading "~/" against --home (the user's home
 // directory when unset) and makes a relative path absolute.
 func absLocalPath(cmd *cobra.Command, p string) (string, error) {
 	if p == "~" || strings.HasPrefix(p, "~/") {
-		home, _ := cmd.Flags().GetString("home")
-		if home == "" {
-			h, err := os.UserHomeDir()
-			if err != nil {
-				return "", usageErr("cannot expand ~ in %s: %v (use --home DIR)", p, err)
-			}
-			home = h
+		home, err := homeDir(cmd)
+		if err != nil {
+			return "", usageErr("cannot expand ~ in %s: %v (use --home DIR)", p, err)
 		}
 		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}
