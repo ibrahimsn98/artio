@@ -56,7 +56,7 @@ function request(tool: Tool, item: UpdateStatus) {
 function CheckNow({ checkedAt }: { checkedAt?: string }) {
   const check = useCheckUpdates();
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className="text-sm text-muted-foreground">
         {checkedAt
           ? `Last checked ${new Date(checkedAt).toLocaleString()}`
@@ -111,7 +111,7 @@ export function UpdatesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold">Updates</h2>
         <CheckNow checkedAt={updates.data?.checkedAt} />
       </div>

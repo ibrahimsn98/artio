@@ -24,14 +24,14 @@ function RootLayout() {
       <TooltipProvider>
         <SidebarProvider>
           <AppSidebar />
-          <SidebarInset>
+          <SidebarInset className="min-w-0">
             <header className="flex h-12 items-center gap-2 border-b px-4">
               <SidebarTrigger />
               <div className="ml-auto">
                 <ModeToggle />
               </div>
             </header>
-            <div className="flex-1 p-6">
+            <div className="min-w-0 flex-1 p-6">
               <Outlet />
             </div>
           </SidebarInset>

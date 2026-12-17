@@ -154,7 +154,7 @@ export function DataTable<T extends RowData>({
   const colCount = table.getAllLeafColumns().length;
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Input
           className="max-w-xs"
@@ -191,7 +191,7 @@ export function DataTable<T extends RowData>({
         })}
         {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
       </div>
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader>
             {headerGroups.map((group) => (
