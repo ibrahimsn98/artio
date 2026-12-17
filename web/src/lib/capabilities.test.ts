@@ -67,6 +67,26 @@ describe("capabilities", () => {
     );
   });
 
+  it("commandFor inserts values literally, in one pass", () => {
+    // String replacements would expand $' and $& as patterns.
+    expect(commandFor(pi, "plugins", "add", "git:host/a$'b")).toBe(
+      "pi install git:host/a$'b",
+    );
+    expect(commandFor(pi, "plugins", "add", "npm:x$&y")).toBe(
+      "pi install npm:x$&y",
+    );
+    expect(
+      commandFor(codex, "marketplaces", "add", "o/r", { ref: "v$&1" }),
+    ).toBe("codex plugin marketplace add --ref=v$&1 -- o/r");
+    // A value is never scanned for placeholders again.
+    expect(commandFor(codex, "plugins", "update", "x<marketplace>@m")).toBe(
+      "codex plugin marketplace upgrade -- m && codex plugin add -- x<marketplace>@m",
+    );
+    expect(
+      commandFor(codex, "marketplaces", "add", "<ref>", { ref: "v1" }),
+    ).toBe("codex plugin marketplace add --ref=v1 -- <ref>");
+  });
+
   it("commandFor returns undefined when unsupported", () => {
     expect(commandFor(claude, "mcp", "enable", "x")).toBeUndefined();
     expect(commandFor(claude, "skills", "list", "x")).toBeUndefined();

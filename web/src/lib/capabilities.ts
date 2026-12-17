@@ -61,6 +61,10 @@ export function supports(tool: Tool, tab: Tab, action: Action): boolean {
 // <marketplace> takes what follows its last "@" (the whole argument if none).
 // The optional group "[--ref=<ref>]" is kept filled when a ref is given and
 // removed, with its leading space, when not.
+//
+// Values go in literally and in one pass: replacer functions, so "$&" or
+// "$'" in an argument is not a replacement pattern, and a value is never
+// scanned again for placeholders.
 export function commandFor(
   tool: Tool,
   tab: Tab,
@@ -71,15 +75,22 @@ export function commandFor(
   const cap = find(tool, tab, action);
   if (!cap?.supported || !cap.command) return undefined;
   const at = arg.lastIndexOf("@");
-  const marketplace = at >= 0 ? arg.slice(at + 1) : arg;
-  return cap.command
-    .replace(/\s*\[([^[\]]*<ref>[^[\]]*)\]/g, (_, inner: string) =>
-      opts.ref ? ` ${inner.replaceAll("<ref>", opts.ref)}` : "",
-    )
-    .replaceAll("<id>", arg)
-    .replaceAll("<name>", arg)
-    .replaceAll("<source>", arg)
-    .replaceAll("<marketplace>", marketplace);
+  const values: Record<string, string> = {
+    id: arg,
+    name: arg,
+    source: arg,
+    marketplace: at >= 0 ? arg.slice(at + 1) : arg,
+    ref: opts.ref ?? "",
+  };
+  // The group is template text, so dropping or keeping it fills nothing yet.
+  const template = cap.command.replace(
+    /\s*\[([^[\]]*<ref>[^[\]]*)\]/g,
+    (_, inner: string) => (opts.ref ? ` ${inner}` : ""),
+  );
+  return template.replace(
+    /<(id|name|source|marketplace|ref)>/g,
+    (_, key: string) => values[key] ?? "",
+  );
 }
 
 // Plugins is the preferred landing tab; otherwise the first listable one.
