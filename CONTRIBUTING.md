@@ -37,14 +37,15 @@ CI runs the same checks, and fails if `make gen` leaves a diff.
 
 ## Working on the web UI
 
-Dev mode exists only behind the Go `dev` build tag. Run two processes:
+Dev mode exists only in builds with the Go `dev` build tag, and needs the
+`--dev` flag, which makes the server trust the Vite origin. Run two processes:
 
 ```sh
-go run -tags dev ./cmd/artio serve --no-open   # API on 127.0.0.1:7777
-pnpm --dir web dev                              # Vite on localhost:5173
+go run -tags dev ./cmd/artio serve --dev --no-open   # API on 127.0.0.1:7777
+pnpm --dir web dev                                    # Vite on localhost:5173
 ```
 
-Vite proxies `/api` and `/auth` to the Go server. The dev server prints a
+Vite proxies `/api` and `/auth` to the Go server. With `--dev`, `artio serve` prints a
 second single-use login link for `localhost:5173`; open that one. The session
 cookie is named `artio_session_<port>`.
 
