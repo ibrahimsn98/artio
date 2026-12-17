@@ -62,6 +62,23 @@ linters:
               desc: apidto may import only internal/domain and the oapi-codegen runtime
             - pkg: github.com/ibrahimsn98/artio/web
               desc: apidto may import only internal/domain and the oapi-codegen runtime
+        cli:
+          files:
+            - "**/internal/adapter/cli/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/tool
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/store
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/remote
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/httpapi
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
         adapters:
           files:
             - "**/internal/**"
