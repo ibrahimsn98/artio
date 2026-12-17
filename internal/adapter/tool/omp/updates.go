@@ -2,8 +2,6 @@ package omp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,8 +59,8 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 // marketplaces into the catalog's directory: the identity is the clone's
 // HEAD commit, and without a .git directory there is none (the root
 // marketplace.json is re-serialized by OMP, so hashing it would never match
-// upstream). Local and url sources are identified by the sha256 of the
-// catalog file.
+// upstream). Local and url sources are identified by the CatalogDigest of
+// the catalog file.
 func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace, catalogPath string) (string, error) {
 	if catalogPath == "" {
 		return "", fmt.Errorf("marketplace %q has no local copy", m.Name)
@@ -78,6 +76,5 @@ func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace, catal
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
+	return shared.CatalogDigest(b), nil
 }

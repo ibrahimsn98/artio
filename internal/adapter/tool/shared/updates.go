@@ -209,7 +209,7 @@ type ClaudeFormatInput struct {
 	Marketplaces []domain.Marketplace
 	Plugins      []domain.Plugin
 	// LocalManifest returns a marketplace's local copy and its identity: the
-	// commit sha of a clone, or the sha256 (hex) of the catalog file. Only
+	// commit sha of a clone, or the CatalogDigest of the catalog file. Only
 	// the identity is used. It is called once per marketplace, concurrently.
 	// nil means no local identity is known.
 	LocalManifest func(mkt string) (MarketplaceManifest, string, error)
@@ -219,7 +219,7 @@ type ClaudeFormatInput struct {
 type remoteManifest struct {
 	manifest MarketplaceManifest
 	sha      string // commit sha, or the content hash for url and local sources
-	hash     string // sha256 (hex) of the manifest bytes
+	hash     string // CatalogDigest of the manifest
 	repo     string // the git repository read at commit sha; "" for url and local sources
 	err      error
 }
@@ -573,7 +573,7 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 	if err != nil {
 		return remoteManifest{err: err}
 	}
-	hash := sha256Hex(data)
+	hash := CatalogDigest(data)
 	if sha == "" {
 		sha, repo = hash, ""
 	}
@@ -730,4 +730,19 @@ func gitURL(src domain.MarketplaceSource) string {
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// CatalogDigest identifies a marketplace catalog by its data: the sha256
+// (hex) of its JSON re-encoded with sorted object keys and no insignificant
+// whitespace, so a copy that a tool re-formatted when saving it still
+// matches its source. Bytes that are not one JSON value are hashed as they
+// are.
+func CatalogDigest(b []byte) string {
+	var v any
+	if err := json.Unmarshal(b, &v); err == nil {
+		if c, err := json.Marshal(v); err == nil {
+			b = c
+		}
+	}
+	return sha256Hex(b)
 }

@@ -352,7 +352,9 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 	dir := t.TempDir()
 	m4Path := filepath.Join(dir, manifestRel)
 	writeFile(t, m4Path, `{"name":"m4","plugins":[]}`)
-	m3Hash, m4Hash := sha256Hex([]byte(m3)), sha256Hex([]byte(`{"name":"m4","plugins":[]}`))
+	m3Hash, m4Hash := CatalogDigest([]byte(m3)), CatalogDigest([]byte(`{"name":"m4","plugins":[]}`))
+	// m3 as a server may send it: re-formatted, with a final newline.
+	const m3Served = "{\n  \"plugins\": [{\"source\": \"./z\", \"version\": \"2.0.0\", \"name\": \"@scope/z\"}],\n  \"name\": \"m3\"\n}\n"
 
 	rem := &fakeRemote{
 		files: map[string]fakeFile{
@@ -365,7 +367,7 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 			"https://github.com/owner/filehash.git##" + manifestRel:     {data: []byte(`{"name":"fh"}`), sha: shaA},
 			"https://github.com/owner/filehash-old.git##" + manifestRel: {data: []byte(`{"name":"fh2"}`), sha: shaA},
 		},
-		http: map[string][]byte{"https://example.com/m3.json": []byte(m3)},
+		http: map[string][]byte{"https://example.com/m3.json": []byte(m3), "https://example.com/m3fmt.json": []byte(m3Served)},
 	}
 	src := func(typ domain.SourceType, v, ref string) domain.MarketplaceSource {
 		return domain.MarketplaceSource{Type: typ, Value: v, Ref: ref}
@@ -375,6 +377,7 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 		Marketplaces: []domain.Marketplace{
 			{Name: "m1", Source: src(domain.SourceGitHub, "owner/m1", "")},
 			{Name: "m3", Source: src(domain.SourceURL, "https://example.com/m3.json", "")},
+			{Name: "m3fmt", Source: src(domain.SourceURL, "https://example.com/m3fmt.json", "")},
 			{Name: "m4", Source: src(domain.SourceLocal, dir, "")},
 			{Name: "m4file", Source: src(domain.SourceLocal, m4Path, "")},
 			{Name: "m5", Source: src(domain.SourceGit, "git@example.com:o/m5.git", "main")},
@@ -392,7 +395,7 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 			switch mkt {
 			case "m1":
 				return MarketplaceManifest{}, shaA, nil
-			case "m3":
+			case "m3", "m3fmt":
 				return MarketplaceManifest{}, m3Hash, nil
 			case "m4", "m4file":
 				return MarketplaceManifest{}, m4Hash, nil
@@ -403,9 +406,9 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 			case "localerr":
 				return MarketplaceManifest{}, "", errors.New("rev-parse failed")
 			case "filehash": // OMP-style local hash of the catalog file
-				return MarketplaceManifest{}, sha256Hex([]byte(`{"name":"fh"}`)), nil
+				return MarketplaceManifest{}, CatalogDigest([]byte(`{"name":"fh"}`)), nil
 			case "filehash-old":
-				return MarketplaceManifest{}, sha256Hex([]byte(`{"name":"older"}`)), nil
+				return MarketplaceManifest{}, CatalogDigest([]byte(`{"name":"older"}`)), nil
 			}
 			return MarketplaceManifest{}, "", nil
 		},
@@ -422,6 +425,8 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 	}
 	check("m1", shaA, shaB, domain.StateAvailable, "")
 	check("m3", m3Hash, m3Hash, domain.StateUpToDate, "")
+	// The same catalog data, written differently: still up to date.
+	check("m3fmt", m3Hash, m3Hash, domain.StateUpToDate, "")
 	check("m4", m4Hash, m4Hash, domain.StateUpToDate, "")
 	check("m4file", m4Hash, m4Hash, domain.StateUpToDate, "")
 	check("m5", shaC[:12], shaC, domain.StateUpToDate, "")
@@ -431,8 +436,8 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 	check("localerr", "", shaA, domain.StateUnknown, "rev-parse failed")
 	check("nosrc", "", "", domain.StateUnknown, "unsupported marketplace source")
 	check("relative", "", "", domain.StateUnknown, "is not absolute")
-	check("filehash", sha256Hex([]byte(`{"name":"fh"}`)), sha256Hex([]byte(`{"name":"fh"}`)), domain.StateUpToDate, "")
-	check("filehash-old", sha256Hex([]byte(`{"name":"older"}`)), sha256Hex([]byte(`{"name":"fh2"}`)), domain.StateAvailable, "")
+	check("filehash", CatalogDigest([]byte(`{"name":"fh"}`)), CatalogDigest([]byte(`{"name":"fh"}`)), domain.StateUpToDate, "")
+	check("filehash-old", CatalogDigest([]byte(`{"name":"older"}`)), CatalogDigest([]byte(`{"name":"fh2"}`)), domain.StateAvailable, "")
 
 	if st := got["plugin:@scope/z@m3"]; st.State != domain.StateUpToDate || st.Latest != "2.0.0" {
 		t.Errorf("@scope/z@m3 = %+v, want up to date from the HTTP manifest", st)
@@ -712,5 +717,39 @@ func TestCheckClaudeFormat_InRepoNeedsAGitMarketplace(t *testing.T) {
 	}
 	if calls := rem.callLog(); !slices.Equal(calls, []string{"get https://example.com/m.json"}) {
 		t.Fatalf("remote calls = %v, want only the url marketplace's manifest", calls)
+	}
+}
+
+func TestCatalogDigest(t *testing.T) {
+	const compact = `{"name":"m","plugins":[{"name":"p","version":1.0}]}`
+	same := []string{
+		compact + "\n",
+		"{\n  \"plugins\": [\n    {\"version\": 1, \"name\": \"p\"}\n  ],\n  \"name\": \"m\"\n}\n",
+		`{"name":"m","plugins":[{"name":"p","version":1e0}]}`,
+	}
+	for _, s := range same {
+		if CatalogDigest([]byte(s)) != CatalogDigest([]byte(compact)) {
+			t.Errorf("CatalogDigest(%q) differs from the same data written compactly", s)
+		}
+	}
+	differ := []string{
+		`{"name":"n","plugins":[{"name":"p","version":1.0}]}`,
+		`{"name":"m","plugins":[{"name":"p","version":"1.0"}]}`,
+		`{"name":"m","plugins":[{"name":"p","version":1.0}],"x":null}`,
+		`{"name":"m","plugins":[{"name":"p","version":1.0},{"name":"q"}]}`,
+	}
+	for _, s := range differ {
+		if CatalogDigest([]byte(s)) == CatalogDigest([]byte(compact)) {
+			t.Errorf("CatalogDigest(%q) equals a different catalog's", s)
+		}
+	}
+	if a, b := CatalogDigest([]byte(`[1,2]`)), CatalogDigest([]byte(`[2,1]`)); a == b {
+		t.Error("CatalogDigest ignores the order of array items")
+	}
+	// Bytes that are not one JSON value are hashed as they are.
+	for _, s := range []string{`{"name":`, `{} {}`, ``} {
+		if got, want := CatalogDigest([]byte(s)), sha256Hex([]byte(s)); got != want {
+			t.Errorf("CatalogDigest(%q) = %s, want the plain hash %s", s, got, want)
+		}
 	}
 }
