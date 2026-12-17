@@ -587,16 +587,16 @@ func TestFetchFiles_ReadsFilesWithOneDownload(t *testing.T) {
 	if commits, files := fetches(run.cmds); commits != 1 || files != 1 {
 		t.Errorf("fetched the commit %d times and file content %d times, want once each", commits, files)
 	}
-	for _, cmd := range run.cmds {
-		if slices.Contains(cmd.Args, "fetch") && !hasArgs(cmd.Args, "-c", "gc.autoDetach=false") {
-			t.Errorf("git %v may detach maintenance", cmd.Args)
-		}
-	}
+	assertForegroundMaintenance(t, run.cmds)
 	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
 	if len(gitDirs) != 1 {
 		t.Fatalf("cache repositories = %v, want one", gitDirs)
 	}
 	src := strings.TrimPrefix(url, "file://")
+	cfg, err := os.ReadFile(filepath.Join(gitDirs[0], "config")) //nolint:gosec // G304: the test's own temp cache
+	if err != nil || strings.Contains(string(cfg), src) {
+		t.Errorf("cache config holds the repository url (%v):\n%s", err, cfg)
+	}
 	missing := runGit(t, filepath.Dir(gitDirs[0]), "rev-list", "--objects", "--missing=print", sha)
 	if big := runGit(t, src, "rev-parse", "HEAD:big.bin"); !strings.Contains(missing, "?"+big) {
 		t.Errorf("big.bin (%s) was downloaded; objects:\n%s", big, missing)
@@ -622,6 +622,21 @@ func TestFetchFiles_ReusesACachedCommit(t *testing.T) {
 		}
 		if commits, files := fetches(run.cmds); commits != want[0] || files != want[1] {
 			t.Errorf("call %d fetched the commit %d times and file content %d times, want %d and %d", i+2, commits, files, want[0], want[1])
+		}
+		assertForegroundMaintenance(t, run.cmds)
+	}
+}
+
+// assertForegroundMaintenance fails for a git command that could run
+// maintenance in a detached process.
+func assertForegroundMaintenance(t *testing.T, cmds []execx.Cmd) {
+	t.Helper()
+	if len(cmds) == 0 {
+		t.Error("no git command ran")
+	}
+	for _, cmd := range cmds {
+		if !hasArgs(cmd.Args, "-c", "gc.autoDetach=false") || !hasArgs(cmd.Args, "-c", "maintenance.autoDetach=false") {
+			t.Errorf("git %v may detach maintenance", cmd.Args)
 		}
 	}
 }
