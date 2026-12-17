@@ -73,6 +73,7 @@ func NewRootCmd(d Deps) *cobra.Command {
 		newPluginCmd(d),
 		newSkillCmd(d),
 		newMCPCmd(d),
+		newUpdateCmd(d),
 	)
 	return root
 }
