@@ -601,7 +601,7 @@ components:
         scope: {$ref: '#/components/schemas/Scope'}
     Plugin:
       type: object
-      required: [id, name, marketplace, version, commitSha, source, scope, readOnly]
+      required: [id, name, marketplace, version, commitSha, source, scope, readOnly, remote]
       properties:
         id: {type: string}
         name: {type: string}
@@ -614,6 +614,12 @@ components:
         updatedAt: {type: string, format: date-time}
         scope: {$ref: '#/components/schemas/Scope'}
         readOnly: {type: boolean}
+        remote:
+          type: boolean
+          description: >-
+            Installed by the tool from the user's online account (Codex's
+            plugins from a ChatGPT account) rather than from a marketplace it
+            configures. It can only be uninstalled.
     CatalogEntry:
       type: object
       required: [name, marketplace, description, version, category, installed]

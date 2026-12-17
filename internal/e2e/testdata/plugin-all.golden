@@ -8,6 +8,7 @@
       "marketplace": "m1",
       "name": "p1",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "updatedAt": "2026-12-01T10:00:00Z",
@@ -21,6 +22,7 @@
       "marketplace": "m1",
       "name": "p2",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "updatedAt": "2026-11-02T10:00:00Z",
@@ -33,6 +35,7 @@
       "marketplace": "m1",
       "name": "p3",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "updatedAt": "2026-11-04T10:00:00Z",
@@ -47,6 +50,7 @@
       "marketplace": "openai-bundled",
       "name": "browser",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "version": "26.1212.41730"
@@ -58,6 +62,7 @@
       "marketplace": "local-mkt",
       "name": "lint",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "version": ""
@@ -71,6 +76,7 @@
       "marketplace": "",
       "name": "@scope/pkg",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "1.2.3",
       "version": ""
@@ -83,6 +89,7 @@
       "marketplace": "official",
       "name": "gopls-lsp",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "updatedAt": "2026-12-01T10:00:00Z",
@@ -95,6 +102,7 @@
       "marketplace": "",
       "name": "superpowers",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "^7.0.2",
       "version": "7.0.2"
@@ -107,6 +115,7 @@
       "marketplace": "",
       "name": "@scope/bar",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "version": "1.2.0"
@@ -117,6 +126,7 @@
       "marketplace": "",
       "name": "local.ts",
       "readOnly": true,
+      "remote": false,
       "scope": "user",
       "source": "$HOME/.config/opencode/plugins/local.ts",
       "version": ""
@@ -127,6 +137,7 @@
       "marketplace": "",
       "name": "opencode-foo",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "",
       "version": ""
@@ -139,6 +150,7 @@
       "marketplace": "",
       "name": "@foo/pi-tools",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "npm:@foo/pi-tools@1.0.0",
       "version": "1.0.0"
@@ -149,6 +161,7 @@
       "marketplace": "",
       "name": "git:github.com/u/r",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "git:github.com/u/r",
       "version": ""
@@ -159,6 +172,7 @@
       "marketplace": "",
       "name": "bar",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "npm:bar",
       "version": ""
@@ -169,6 +183,7 @@
       "marketplace": "",
       "name": "baz",
       "readOnly": false,
+      "remote": false,
       "scope": "user",
       "source": "npm:baz@2.0.0",
       "version": "2.0.0"

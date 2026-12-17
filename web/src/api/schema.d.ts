@@ -421,6 +421,8 @@ export interface components {
             updatedAt?: string;
             scope: components["schemas"]["Scope"];
             readOnly: boolean;
+            /** @description Installed by the tool from the user's online account (Codex's plugins from a ChatGPT account) rather than from a marketplace it configures. It can only be uninstalled. */
+            remote: boolean;
         };
         CatalogEntry: {
             name: string;

@@ -5,6 +5,7 @@
     "marketplace": "",
     "name": "@foo/pi-tools",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "npm:@foo/pi-tools@1.0.0",
     "version": "1.0.0"
@@ -15,6 +16,7 @@
     "marketplace": "",
     "name": "git:github.com/u/r",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "git:github.com/u/r",
     "version": ""
@@ -25,6 +27,7 @@
     "marketplace": "",
     "name": "bar",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "npm:bar",
     "version": ""
@@ -35,6 +38,7 @@
     "marketplace": "",
     "name": "baz",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "npm:baz@2.0.0",
     "version": "2.0.0"

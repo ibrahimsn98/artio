@@ -16,6 +16,10 @@ type Plugin struct {
 	UpdatedAt   time.Time
 	Scope       Scope
 	ReadOnly    bool
+	// Remote marks a plugin the tool installs from the user's online
+	// account (Codex's plugins from a ChatGPT account) rather than from a
+	// marketplace it configures. It can only be uninstalled.
+	Remote bool
 }
 
 // CatalogEntry is a plugin offered by a marketplace.

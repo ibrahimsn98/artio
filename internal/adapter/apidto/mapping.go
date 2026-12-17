@@ -191,6 +191,7 @@ func PluginToDTO(p domain.Plugin) Plugin {
 		UpdatedAt:   timePtr(p.UpdatedAt),
 		Scope:       Scope(p.Scope),
 		ReadOnly:    p.ReadOnly,
+		Remote:      p.Remote,
 	}
 }
 
