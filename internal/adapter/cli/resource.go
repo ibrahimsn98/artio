@@ -224,6 +224,12 @@ func fillPlaceholders(tmpl, arg string) string {
 // the file it edits. file, when set, is the path the action touches and is
 // always shown (skill delete passes the skill's real path).
 func confirmAction(cmd *cobra.Command, d Deps, id domain.ToolID, c domain.Capability, verb string, kind domain.ResourceKind, arg, file string) error {
+	return confirmActionNote(cmd, d, id, c, verb, kind, arg, file, "")
+}
+
+// confirmActionNote is confirmAction with a warning sentence, when not "",
+// before the question.
+func confirmActionNote(cmd *cobra.Command, d Deps, id domain.ToolID, c domain.Capability, verb string, kind domain.ResourceKind, arg, file, note string) error {
 	var effect string
 	switch {
 	case c.Via == domain.ViaCLI && c.Command != "":
@@ -234,6 +240,7 @@ func confirmAction(cmd *cobra.Command, d Deps, id domain.ToolID, c domain.Capabi
 	if file != "" {
 		effect = strings.TrimSpace(effect + " Path: " + file + ".")
 	}
+	effect = strings.TrimSpace(effect + " " + note)
 	if effect != "" {
 		effect = " " + oneLine(effect)
 	}
@@ -305,7 +312,12 @@ func updateAll(cmd *cobra.Command, d Deps, kind domain.ResourceKind, run func(co
 		return err
 	}
 	arg := strings.Join(refs, ", ")
-	if err := confirmAction(cmd, d, id, c, fmt.Sprintf("Update %d", len(refs)), kind, arg, ""); err != nil {
+	note := ""
+	if kind == domain.KindSkill {
+		// The report checks shared-installer skills only.
+		note = sharedSkillsWarning
+	}
+	if err := confirmActionNote(cmd, d, id, c, fmt.Sprintf("Update %d", len(refs)), kind, arg, "", note); err != nil {
 		return err
 	}
 	results, err := run(cmd.Context(), id)

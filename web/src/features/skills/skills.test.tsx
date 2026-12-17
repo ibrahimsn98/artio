@@ -178,6 +178,12 @@ it("update only for shared skills", async () => {
   expect(
     await screen.findByText("npx --yes skills@1 update -g alpha"),
   ).toBeTruthy();
+  // A shared skill is linked into every tool: the update reaches them all.
+  expect(
+    screen.getByText(
+      "Update alpha for Claude Code. Shared skill: updating it affects every tool that links it.",
+    ),
+  ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Update" }));
   await waitFor(() => expect(updated).toBe(1));
   await openActions(user, "beta");

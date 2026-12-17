@@ -11,6 +11,7 @@ import type { RowAction } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { SHARED_SKILL_WARNING } from "@/features/skills/copy";
 import { supports, type Tab } from "@/lib/capabilities";
 import { type UpdateStatus, updateColumns } from "./columns";
 
@@ -142,7 +143,12 @@ export function UpdatesTable({
           arg={active.item.ref}
           request={request(active.tool, active.item)}
           title={`Update ${active.item.kind}`}
-          description={`Update ${active.item.ref} for ${active.tool.name}.`}
+          description={
+            // The report checks shared-installer skills only.
+            active.item.kind === "skill"
+              ? `Update ${active.item.ref} for ${active.tool.name}. ${SHARED_SKILL_WARNING}`
+              : `Update ${active.item.ref} for ${active.tool.name}.`
+          }
           confirmLabel="Update"
           onClose={() => setActive(null)}
         />

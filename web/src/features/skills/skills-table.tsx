@@ -10,6 +10,7 @@ import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { supports } from "@/lib/capabilities";
 import { type Skill, skillColumns } from "./columns";
+import { SHARED_SKILL_WARNING } from "./copy";
 
 // The sheet pulls in react-markdown and remark-gfm, so load it on first open.
 const SkillSheet = lazy(() =>
@@ -33,7 +34,9 @@ function SkillActionDialog({
   const path = { tool: tool.id, name: skill.name };
   const description =
     op === "update"
-      ? `Update ${skill.name} for ${tool.name}.`
+      ? skill.origin === "shared"
+        ? `Update ${skill.name} for ${tool.name}. ${SHARED_SKILL_WARNING}`
+        : `Update ${skill.name} for ${tool.name}.`
       : skill.origin === "shared"
         ? "Removes the link; the shared skill stays in ~/.agents/skills."
         : `Delete ${skill.name} from ${tool.name}.`;

@@ -205,6 +205,26 @@ it("offers update unless the item is up to date", async () => {
   expect(await screen.findByRole("menuitem", { name: "Update" })).toBeTruthy();
 });
 
+it("a skill update warns that it reaches every tool that links the skill", async () => {
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(report(false, [item({ kind: "skill", ref: "sk" })])),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  await user.click(
+    await screen.findByRole("button", { name: "Actions for sk" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText(
+      "Update sk for Claude Code. Shared skill: updating it affects every tool that links it.",
+    ),
+  ).toBeTruthy();
+});
+
 it("check now posts without a body and shows the last checked time", async () => {
   useReport();
   const bodies: string[] = [];

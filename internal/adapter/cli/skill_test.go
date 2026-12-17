@@ -176,3 +176,50 @@ func TestSkillUpdate_NotSupportedExit4(t *testing.T) {
 		t.Fatalf("err = %v, stderr %q", err, h.err)
 	}
 }
+
+// A shared-installer skill lives once in ~/.agents/skills and is linked
+// into each tool, so updating it changes it everywhere: the prompt says so.
+func TestSkillUpdate_SharedWarnsEveryTool(t *testing.T) {
+	shared := skillDetail("alpha", "/s/alpha")
+	shared.Origin = domain.OriginShared
+	h, fs := skillHarness(t, nil, shared, skillDetail("beta", "/s/beta"))
+	h.ttyHarness("n\n")
+	if err := h.run("--tool", "claude-code", "skill", "update", "alpha"); err == nil || err.Error() != "aborted" {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(h.err.String(), sharedSkillWarning) {
+		t.Fatalf("prompt = %q, want the shared-skill warning", h.err)
+	}
+	for _, c := range fs.CallLog() {
+		if strings.HasPrefix(c, "Update") {
+			t.Fatalf("declined, calls = %v", fs.CallLog())
+		}
+	}
+
+	h.err.Reset()
+	h.ttyHarness("n\n")
+	_ = h.run("--tool", "claude-code", "skill", "update", "beta")
+	if strings.Contains(h.err.String(), sharedSkillWarning) || !strings.Contains(h.err.String(), "beta") {
+		t.Fatalf("own skill prompt = %q, want no shared-skill warning", h.err)
+	}
+}
+
+// --all updates only shared skills (the report checks no other kind), so
+// its prompt carries the warning too.
+func TestSkillUpdateAll_WarnsEveryTool(t *testing.T) {
+	h, _ := skillHarness(t, nil, skillDetail("alpha", "/s/alpha"))
+	h.cache.Report.Items = []domain.UpdateStatus{
+		{Tool: domain.ClaudeCode, Kind: domain.KindSkill, Ref: "alpha", State: domain.StateAvailable},
+	}
+	h.ttyHarness("n\n")
+	if err := h.run("--tool", "claude-code", "skill", "update", "--all"); err == nil || err.Error() != "aborted" {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(h.err.String(), sharedSkillsWarning) {
+		t.Fatalf("prompt = %q, want the shared-skills warning", h.err)
+	}
+	if sharedSkillWarning != "Shared skill: updating it affects every tool that links it." ||
+		sharedSkillsWarning != "Shared skills: updating them affects every tool that links them." {
+		t.Fatalf("warnings = %q, %q", sharedSkillWarning, sharedSkillsWarning)
+	}
+}

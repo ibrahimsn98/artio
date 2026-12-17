@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -10,6 +9,13 @@ import (
 
 	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
 	"github.com/ibrahimsn98/artio/internal/domain"
+)
+
+// A shared-installer skill lives once in ~/.agents/skills and every tool
+// links it, so an update changes it for all of them; the prompt says so.
+const (
+	sharedSkillWarning  = "Shared skill: updating it affects every tool that links it."
+	sharedSkillsWarning = "Shared skills: updating them affects every tool that links them."
 )
 
 func newSkillCmd(d Deps) *cobra.Command {
@@ -144,12 +150,39 @@ func newSkillUpdateCmd(d Deps) *cobra.Command {
 			if all {
 				return updateAll(cmd, d, domain.KindSkill, d.App.Skills.UpdateAll)
 			}
-			return destructive(cmd, d, domain.KindSkill, domain.ActUpdate, "Update", args[0],
-				func(ctx context.Context, id domain.ToolID) (domain.OpResult, error) {
-					return d.App.Skills.Update(ctx, id, args[0])
-				})
+			return updateSkill(cmd, d, args[0])
 		},
 	}
 	cmd.Flags().Bool("all", false, "update every skill with an available update")
 	return cmd
+}
+
+// updateSkill is destructive for one skill, looked up first so that a shared
+// skill's prompt warns that the update reaches every tool that links it.
+func updateSkill(cmd *cobra.Command, d Deps, name string) error {
+	id, err := requireTool(cmd)
+	if err != nil {
+		return err
+	}
+	ctx := cmd.Context()
+	_, c, err := authorize(ctx, d, id, domain.KindSkill, domain.ActUpdate)
+	if err != nil {
+		return err
+	}
+	sk, err := d.App.Skills.Get(ctx, id, name)
+	if err != nil {
+		return err
+	}
+	note := ""
+	if sk.Origin == domain.OriginShared {
+		note = sharedSkillWarning
+	}
+	if err := confirmActionNote(cmd, d, id, c, "Update", domain.KindSkill, name, "", note); err != nil {
+		return err
+	}
+	res, err := d.App.Skills.Update(ctx, id, name)
+	if err != nil {
+		return err
+	}
+	return printResult(cmd, d, id, res)
 }
