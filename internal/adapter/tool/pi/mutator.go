@@ -214,9 +214,10 @@ func (p mcpPort) Add(_ context.Context, s domain.MCPServer) (domain.OpResult, er
 	})
 }
 
-// Update replaces a server with s, member by member: keys s does not have
-// (Extra keys included) are removed, members whose value is unchanged keep
-// their bytes and place, and new ones are appended.
+// Update replaces a server with s, member by member (see
+// shared.UpdateMembers): keys s does not have (Extra keys included) are
+// removed, members whose value is unchanged keep their bytes and place, and
+// new ones are appended.
 func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult, error) {
 	if err := checkServer(s); err != nil {
 		return domain.OpResult{}, err
@@ -229,30 +230,7 @@ func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult,
 		if !ok {
 			return p.notFound(s.Name)
 		}
-		want := serverObject(s, stored)
-		if stored == nil { // a null server: nothing to keep
-			return d.Set(mcpPointer(s.Name), want)
-		}
-		keep := make(map[string]bool, len(want))
-		for _, m := range want {
-			keep[m.Key] = true
-		}
-		for _, k := range slices.Sorted(maps.Keys(stored)) {
-			if !keep[k] {
-				if err := d.Remove(mcpPointer(s.Name, k)); err != nil {
-					return err
-				}
-			}
-		}
-		for _, m := range want {
-			if old, ok := stored[m.Key]; ok && shared.SameJSON(old, m.Val) {
-				continue
-			}
-			if err := d.Set(mcpPointer(s.Name, m.Key), m.Val); err != nil {
-				return err
-			}
-		}
-		return nil
+		return shared.UpdateMembers(d, []string{"mcpServers", s.Name}, stored, serverObject(s, stored))
 	})
 }
 

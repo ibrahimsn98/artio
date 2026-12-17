@@ -406,9 +406,10 @@ func (p mcpPort) Add(ctx context.Context, s domain.MCPServer) (domain.OpResult, 
 	})
 }
 
-// Update replaces a server with s, member by member: keys s does not have
-// (Extra keys included) are removed, members whose value is unchanged keep
-// their bytes and place, and new ones are appended.
+// Update replaces a server with s, member by member (see
+// shared.UpdateMembers): keys s does not have (Extra keys included) are
+// removed, members whose value is unchanged keep their bytes and place, and
+// new ones are appended.
 func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResult, error) {
 	if err := checkServer(s); err != nil {
 		return domain.OpResult{}, err
@@ -421,31 +422,7 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 		if !ok {
 			return p.mcpNotFound(s.Name)
 		}
-		want := serverObject(s, sh, stored)
-		if stored == nil { // a null server: nothing to keep
-			return d.Set(jsonedit.Pointer(sh.serverTokens(s.Name)...), want)
-		}
-		at := func(key string) string { return jsonedit.Pointer(sh.serverTokens(s.Name, key)...) }
-		keep := make(map[string]bool, len(want))
-		for _, m := range want {
-			keep[m.Key] = true
-		}
-		for _, k := range slices.Sorted(maps.Keys(stored)) {
-			if !keep[k] {
-				if err := d.Remove(at(k)); err != nil {
-					return err
-				}
-			}
-		}
-		for _, m := range want {
-			if old, ok := stored[m.Key]; ok && shared.SameJSON(old, m.Val) {
-				continue
-			}
-			if err := d.Set(at(m.Key), m.Val); err != nil {
-				return err
-			}
-		}
-		return nil
+		return shared.UpdateMembers(d, sh.serverTokens(s.Name), stored, serverObject(s, sh, stored))
 	})
 }
 

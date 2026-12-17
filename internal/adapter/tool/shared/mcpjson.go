@@ -102,6 +102,32 @@ func MCPToClaudeJSON(s domain.MCPServer) map[string]any {
 	return out
 }
 
+// claudeKeyOrder is the order MCPToClaudeObject writes the typed keys in.
+var claudeKeyOrder = []string{"type", "command", "args", "env", "url", "headers"}
+
+// MCPToClaudeObject is MCPToClaudeJSON as an ordered object, for
+// UpdateMembers: the typed keys first, then Extra's keys in name order.
+// stored is the server as the file holds it, nil for a new one: a stored
+// server without a "type" whose transport s keeps gets none, since the
+// tool infers it from command or url.
+func MCPToClaudeObject(s domain.MCPServer, stored map[string]any) Object {
+	m := MCPToClaudeJSON(s)
+	if _, hadType := stored["type"]; stored != nil && !hadType && MCPFromClaudeJSON(s.Name, stored).Transport == s.Transport {
+		delete(m, "type")
+	}
+	o := make(Object, 0, len(m))
+	for _, k := range claudeKeyOrder {
+		if v, ok := m[k]; ok {
+			o = append(o, Member{Key: k, Val: v})
+			delete(m, k)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		o = append(o, Member{Key: k, Val: m[k]})
+	}
+	return o
+}
+
 // stringMap converts an "env" or "headers" JSON object (map[string]any
 // after decoding, or map[string]string); ok is false only when v is not an
 // object. Every member is kept in the result, never split off into Extra,

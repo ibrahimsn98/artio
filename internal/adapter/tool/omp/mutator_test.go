@@ -431,6 +431,46 @@ func TestOMP_MCPEdit_KeepsExtraKeys(t *testing.T) {
 	}
 }
 
+// TestOMP_MCPEdit_LayoutGolden pins I1: an edit changes the server member
+// by member, so changing one env value changes only that value's bytes. The
+// comment inside the server, the key order, the inline arrays and objects
+// survive, and no "type" is added to a server that had none.
+func TestOMP_MCPEdit_LayoutGolden(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	input := readFile(t, filepath.Join("testdata", "mcp_edit_layout.input"))
+	writeFile(t, mcpFile(home), input)
+	cur, err := a.MCP().Get(context.Background(), "fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur.Env["API_KEY"] = "rotated-key"
+	if _, err := a.MCP().Update(context.Background(), cur); err != nil {
+		t.Fatal(err)
+	}
+	got := readFile(t, mcpFile(home))
+	want := readFile(t, filepath.Join("testdata", "mcp_edit_layout.golden"))
+	if got != want {
+		t.Fatalf("mcp.json differs from testdata/mcp_edit_layout.golden\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	// What the golden proves, spelled out: only the edited value changed.
+	if want != strings.Replace(input, `"fixture-key"`, `"rotated-key"`, 1) {
+		t.Fatal("the golden must differ from the input by the edited value only")
+	}
+
+	// Switching the transport does write the type the file now needs.
+	cur.Transport, cur.Command, cur.Args, cur.Env, cur.URL = domain.TransportHTTP, "", nil, nil, "https://fs.example.com/mcp"
+	if _, err := a.MCP().Update(context.Background(), cur); err != nil {
+		t.Fatal(err)
+	}
+	got = readFile(t, mcpFile(home))
+	if !strings.Contains(got, `"type": "http"`) || strings.Contains(got, `"command"`) || !strings.Contains(got, "// started by OMP itself") {
+		t.Fatalf("after the switch:\n%s", got)
+	}
+	if back, err := a.MCP().Get(context.Background(), "fs"); err != nil || back.Transport != domain.TransportHTTP || back.URL != cur.URL {
+		t.Fatalf("Get = %+v, %v", back, err)
+	}
+}
+
 func TestOMP_MCPEdit_MissingAndMasked(t *testing.T) {
 	a, home, _ := newTestAdapter(t)
 	orig := readFile(t, mcpFile(home))

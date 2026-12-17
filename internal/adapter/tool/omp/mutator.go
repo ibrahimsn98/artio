@@ -170,19 +170,24 @@ func (p mcpPort) Add(_ context.Context, s domain.MCPServer) (domain.OpResult, er
 	})
 }
 
-// Update replaces a server's config. s is the whole server, including the
-// keys artio does not model (Extra).
+// Update replaces a server's config with s, the whole server including the
+// keys artio does not model (Extra), member by member (see
+// shared.UpdateMembers): keys s does not have are removed, unchanged
+// members keep their bytes, place and comments, and new ones are appended.
+// A server without a "type" gets none while its transport stays the same.
 func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult, error) {
 	if err := s.Validate(); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.editMCP(false, func(d *jsonedit.Doc) error {
-		if ok, err := present(d, s.Name); err != nil {
+		var cur any
+		if ok, err := d.Get(mcpPointer(s.Name), &cur); err != nil {
 			return err
 		} else if !ok {
 			return p.notFound(s.Name)
 		}
-		return d.Set(mcpPointer(s.Name), shared.MCPToClaudeJSON(s))
+		stored, _ := cur.(map[string]any) // not an object: replaced whole
+		return shared.UpdateMembers(d, []string{"mcpServers", s.Name}, stored, shared.MCPToClaudeObject(s, stored))
 	})
 }
 
