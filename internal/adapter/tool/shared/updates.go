@@ -220,6 +220,7 @@ type remoteManifest struct {
 	manifest MarketplaceManifest
 	sha      string // commit sha, or the content hash for url and local sources
 	hash     string // sha256 (hex) of the manifest bytes
+	repo     string // the git repository read at commit sha; "" for url and local sources
 	err      error
 }
 
@@ -233,11 +234,18 @@ type remoteManifest struct {
 // upstream one: the commit sha, or the manifest hash when the local identity
 // is a file hash.
 //
-// A plugin compares its Version with the version its marketplace entry lists
-// (compareVersions). That version is taken as is, although Claude Code
-// prefers the plugin.json version when both are set (its docs advise against
-// setting both). When the comparison is StateUnknown and the entry gives a
-// git source (github, git, git-subdir or url), the plugin is compared
+// A plugin kept in its marketplace's git repository (an entry whose source is
+// a relative path) is compared with the version Claude Code computes for it
+// there: its plugin.json version, else the entry's. The plugin.json files of
+// a marketplace's plugins are read in one Remote.FetchFiles call, at the
+// commit its manifest was read from. A url or local marketplace has no
+// repository to read, so its relative entries stay StateUnknown.
+//
+// Any other plugin compares its Version with the version its marketplace
+// entry lists (compareVersions). That version is taken as is, although Claude
+// Code prefers the plugin.json version when both are set (its docs advise
+// against setting both). When the comparison is StateUnknown and the entry
+// gives a git source (github, git, git-subdir or url), the plugin is compared
 // upstream the way Claude Code computes a version: from the plugin's own
 // plugin.json, from the commit only when it declares none. The installed
 // commit is compared with the upstream one (the pinned "sha", else LsRemote
@@ -276,21 +284,140 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 		out = append(out, marketplaceStatus(in.Tool, m.Name, locals[i], localErrs[i], remotes[i]))
 	}
 
-	var waits []upstreamWait
+	var (
+		waits []upstreamWait
+		reads []inRepoWait
+	)
 	for _, p := range in.Plugins {
-		st, w := pluginStatus(in.Tool, p, byName, remotes)
-		if w != nil {
-			if o.Remote == nil {
-				st.State, st.Error = domain.StateUnknown, errNoRemote.Error()
-			} else {
-				w.out = len(out)
-				waits = append(waits, *w)
-			}
+		st, w, rw := pluginStatus(in.Tool, p, byName, remotes)
+		switch {
+		case (w != nil || rw != nil) && o.Remote == nil:
+			st.State, st.Error = domain.StateUnknown, errNoRemote.Error()
+		case w != nil:
+			w.out = len(out)
+			waits = append(waits, *w)
+		case rw != nil:
+			rw.out = len(out)
+			reads = append(reads, *rw)
 		}
 		out = append(out, st)
 	}
 	resolveUpstream(ctx, o.Remote, out, waits)
+	readInRepo(ctx, o.Remote, out, remotes, reads)
 	return out
+}
+
+// inRepoWait is a plugin kept in its marketplace's git repository, whose
+// state waits on its plugin.json there.
+type inRepoWait struct {
+	out   int    // index of the plugin's status in the result
+	mkt   int    // index of the marketplace in the remote manifests
+	path  string // the plugin's plugin.json in the repository
+	entry string // the version the marketplace entry lists
+}
+
+// readInRepo settles the plugins kept in their marketplace's repository by
+// their plugin.json there, read with one FetchFiles call per marketplace at
+// the commit its manifest was read from.
+func readInRepo(ctx context.Context, r Remote, out []domain.UpdateStatus, remotes []remoteManifest, reads []inRepoWait) {
+	paths := map[int][]string{}
+	for _, w := range reads {
+		paths[w.mkt] = append(paths[w.mkt], w.path)
+	}
+	mkts := make([]int, 0, len(paths))
+	for i, ps := range paths {
+		slices.Sort(ps)
+		paths[i] = slices.Compact(ps)
+		mkts = append(mkts, i)
+	}
+	res := resolveAll(mkts, func(i int) filesResult {
+		files, _, err := r.FetchFiles(ctx, remotes[i].repo, remotes[i].sha, paths[i])
+		return filesResult{files: files, err: err}
+	})
+	for _, w := range reads {
+		settleInRepo(&out[w.out], w, res[w.mkt])
+	}
+}
+
+// filesResult is the outcome of one FetchFiles.
+type filesResult struct {
+	files map[string][]byte
+	err   error
+}
+
+// settleInRepo compares a plugin kept in its marketplace's repository with
+// the version Claude Code computes for it there: its plugin.json version
+// first, then the marketplace entry's. Placeholders declare nothing.
+func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) {
+	if res.err != nil {
+		st.Error = "read plugin.json in the marketplace repository: " + res.err.Error()
+		return
+	}
+	var declared string
+	if data, ok := res.files[w.path]; ok {
+		v, err := manifestVersion(fileResult{data: data})
+		if err != nil {
+			st.Error = fmt.Sprintf("read %s in the marketplace repository: %v", w.path, err)
+			return
+		}
+		declared = v
+	}
+	latest := ""
+	for _, v := range []string{declared, strings.TrimSpace(w.entry)} {
+		if !isPlaceholderVersion(v) {
+			latest = v
+			break
+		}
+	}
+	if latest == "" {
+		st.Error = "neither plugin.json nor the marketplace entry declares a version"
+		return
+	}
+	st.Latest = latest
+	st.State = compareVersions(st.Current, latest)
+	if st.State == domain.StateUnknown {
+		st.Error = versionReason(st.Current, latest)
+	}
+}
+
+// relativeSource returns the path of a plugin entry whose source is a path
+// string: a plugin kept in the marketplace's own repository.
+func relativeSource(raw json.RawMessage) (string, bool) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// inRepoManifestPath is where a plugin kept in its marketplace's repository
+// has its plugin.json there. Its source resolves from the marketplace root as
+// Claude Code documents it: a path starting with "./" (or ".") from the root,
+// a bare name under the marketplace's pluginRoot. A path with "..", or one
+// git could not read, is an error saying so.
+func inRepoManifestPath(pluginRoot, source string) (string, error) {
+	shown := fmt.Sprintf("%q", source)
+	var dir string
+	switch {
+	case source == "." || strings.HasPrefix(source, "./"):
+		dir = source
+	case pluginRoot != "" && source != "":
+		shown = fmt.Sprintf("%q under pluginRoot %q", source, pluginRoot)
+		dir = pluginRoot + "/" + source
+	default:
+		return "", fmt.Errorf(`marketplace entry path %s does not start with "./"`, shown)
+	}
+	if slices.Contains(strings.Split(dir, "/"), "..") {
+		return "", fmt.Errorf(`marketplace entry path %s contains ".."`, shown)
+	}
+	if path.IsAbs(dir) {
+		return "", fmt.Errorf("marketplace entry path %s is not relative", shown)
+	}
+	dir = path.Clean(dir)
+	if strings.HasPrefix(dir, "-") || strings.ContainsAny(dir, "\x00\r\n") {
+		return "", fmt.Errorf("marketplace entry path %s is not a usable path", shown)
+	}
+	return path.Join(dir, pluginManifestPath), nil
 }
 
 // pluginManifestPath is where a plugin keeps its manifest, under its root.
@@ -415,16 +542,17 @@ func isHex(s string) bool {
 // fetchClaudeManifest reads a marketplace's upstream manifest.
 func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceSource) remoteManifest {
 	var (
-		data []byte
-		sha  string
-		err  error
+		data      []byte
+		sha, repo string
+		err       error
 	)
 	switch src.Type {
 	case domain.SourceGitHub, domain.SourceGit:
 		if o.Remote == nil {
 			return remoteManifest{err: errNoRemote}
 		}
-		data, sha, err = o.Remote.FetchFile(ctx, gitURL(src), src.Ref, claudeManifestPath)
+		repo = gitURL(src)
+		data, sha, err = o.Remote.FetchFile(ctx, repo, src.Ref, claudeManifestPath)
 	case domain.SourceURL:
 		if o.Remote == nil {
 			return remoteManifest{err: errNoRemote}
@@ -447,9 +575,9 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 	}
 	hash := sha256Hex(data)
 	if sha == "" {
-		sha = hash
+		sha, repo = hash, ""
 	}
-	return remoteManifest{manifest: m, sha: sha, hash: hash}
+	return remoteManifest{manifest: m, sha: sha, hash: hash, repo: repo}
 }
 
 // readLocalManifest reads a local marketplace: a directory holding
@@ -494,7 +622,7 @@ func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r
 // manifest, as far as it can without a remote call. A non-nil wait means the
 // state hangs on the plugin's upstream repository (see resolveUpstream), with
 // Current already set to the installed commit when one is recorded.
-func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *upstreamWait) {
+func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *upstreamWait, *inRepoWait) {
 	st := domain.UpdateStatus{Tool: tool, Kind: domain.KindPlugin, Ref: p.ID, Current: p.Version, State: domain.StateUnknown}
 	name, mkt := p.Name, p.Marketplace
 	if name == "" || mkt == "" {
@@ -504,51 +632,59 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 	i, ok := byName[mkt]
 	if !ok {
 		st.Error = fmt.Sprintf("marketplace %q is not registered", mkt)
-		return st, nil
+		return st, nil, nil
 	}
 	r := remotes[i]
 	if r.err != nil {
 		st.Error = fmt.Sprintf("marketplace %q: %v", mkt, r.err)
-		return st, nil
+		return st, nil, nil
 	}
 	idx := slices.IndexFunc(r.manifest.Plugins, func(e ManifestPlugin) bool { return e.Name == name })
 	if idx < 0 {
 		st.Error = fmt.Sprintf("not listed in marketplace %q", mkt)
-		return st, nil
+		return st, nil, nil
 	}
 	entry := r.manifest.Plugins[idx]
+	if rel, ok := relativeSource(entry.Source); ok && r.repo != "" {
+		pj, err := inRepoManifestPath(r.manifest.PluginRoot, rel)
+		if err != nil {
+			st.Error = err.Error()
+			return st, nil, nil
+		}
+		return st, nil, &inRepoWait{mkt: i, path: pj, entry: entry.Version}
+	}
 	st.Latest = entry.Version
 	st.State = compareVersions(p.Version, entry.Version)
 	if st.State != domain.StateUnknown {
-		return st, nil
+		return st, nil, nil
 	}
 	declared := declaredVersion(p)
 	src, ok := pluginGitSource(entry.Source)
 	if p.CommitSHA == "" && (declared == "" || !ok) {
 		st.Error = versionReason(p.Version, entry.Version) + ", and no installed commit is recorded"
-		return st, nil
+		return st, nil, nil
 	}
 	if !ok {
 		st.Error = noUpstreamReason(entry.Source)
-		return st, nil
+		return st, nil, nil
 	}
 	w := &upstreamWait{url: src.URL, ref: src.Ref, sha: src.SHA, commit: p.CommitSHA, version: declared}
 	if src.Source == "git-subdir" {
 		w.path = src.Path
 	}
 	if p.CommitSHA == "" {
-		return st, w
+		return st, w, nil
 	}
 	st.Current, st.Latest = p.CommitSHA, ""
 	if src.SHA == "" {
-		return st, w
+		return st, w, nil
 	}
 	st.Latest = src.SHA
 	st.State = commitState(st.Current, st.Latest)
 	if st.State != domain.StateAvailable || declared == "" {
-		return st, nil
+		return st, nil, nil
 	}
-	return st, w
+	return st, w, nil
 }
 
 // noUpstreamReason explains a plugin entry whose source is not a git

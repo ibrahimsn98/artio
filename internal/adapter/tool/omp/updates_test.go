@@ -175,7 +175,10 @@ func TestOMP_UpdatesCheck(t *testing.T) {
 	if calls := run.calls(); len(calls) != 0 {
 		t.Fatalf("runner calls = %+v, want none: no git without a .git directory, and never omp", calls)
 	}
-	if want := []string{"fetch " + officialURL + "##" + manifestRel}; !slices.Equal(rem.calls, want) {
+	if want := []string{
+		"fetch " + officialURL + "##" + manifestRel,
+		"fetchfiles " + officialURL + "#" + shaB + "#plugins/gopls-lsp/.claude-plugin/plugin.json",
+	}; !slices.Equal(rem.calls, want) {
 		t.Fatalf("remote calls = %v, want %v", rem.calls, want)
 	}
 }

@@ -203,6 +203,9 @@ func TestClaude_UpdatesCheck(t *testing.T) {
 	wantRemote := []string{
 		"fetch https://git.example.com/team/plugins.git##" + manifestRel,
 		"fetch https://github.com/owner/m1.git##" + manifestRel,
+		// p1 and p2 are kept in m1's repository: their plugin.json there,
+		// in one read at the commit m1's manifest came from.
+		"fetchfiles https://github.com/owner/m1.git#" + shaB + "#plugins/p1/.claude-plugin/plugin.json,plugins/p2/.claude-plugin/plugin.json",
 		"get https://example.com/um.json",
 		"ls https://github.com/owner/p3.git#",
 		"ls https://github.com/owner/skills.git#HEAD",
