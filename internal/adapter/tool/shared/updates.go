@@ -387,13 +387,7 @@ func settleInRepo(st *domain.UpdateStatus, w inRepoWait, res filesResult) (versi
 		}
 		declared = v
 	}
-	latest := ""
-	for _, v := range []string{declared, strings.TrimSpace(w.entry)} {
-		if !isPlaceholderVersion(v) {
-			latest = v
-			break
-		}
-	}
+	latest := firstVersion(declared, w.entry)
 	if latest == "" {
 		st.Error = "neither plugin.json nor the marketplace entry declares a version"
 		return true
@@ -573,11 +567,21 @@ func relativeSource(raw json.RawMessage) (string, bool) {
 }
 
 // inRepoManifestPath is where a plugin kept in its marketplace's repository
-// has its plugin.json there. Its source resolves from the marketplace root as
-// Claude Code documents it: a path starting with "./" (or ".") from the root,
-// a bare name under the marketplace's pluginRoot. A path with "..", or one
-// git could not read, is an error saying so.
+// has its plugin.json there, under the directory inRepoDir resolves.
 func inRepoManifestPath(pluginRoot, source string) (string, error) {
+	dir, err := inRepoDir(pluginRoot, source)
+	if err != nil {
+		return "", err
+	}
+	return path.Join(dir, pluginManifestPath), nil
+}
+
+// inRepoDir is the directory of a plugin kept in its marketplace, relative
+// to the marketplace root, slash-separated. Its source resolves from the root
+// as Claude Code documents it: a path starting with "./" (or ".") from the
+// root, a bare name under the marketplace's pluginRoot. A path with "..", or
+// one git could not read, is an error saying so.
+func inRepoDir(pluginRoot, source string) (string, error) {
 	shown := fmt.Sprintf("%q", source)
 	var dir string
 	switch {
@@ -599,7 +603,7 @@ func inRepoManifestPath(pluginRoot, source string) (string, error) {
 	if strings.HasPrefix(dir, "-") || strings.ContainsAny(dir, "\x00\r\n") {
 		return "", fmt.Errorf("marketplace entry path %s is not a usable path", shown)
 	}
-	return path.Join(dir, pluginManifestPath), nil
+	return dir, nil
 }
 
 // pluginManifestPath is where a plugin keeps its manifest, under its root.
@@ -714,6 +718,17 @@ func declaredVersion(p domain.Plugin) string {
 		return ""
 	}
 	return v
+}
+
+// firstVersion returns the first of vs, trimmed, that is not a placeholder;
+// "" when each is one.
+func firstVersion(vs ...string) string {
+	for _, v := range vs {
+		if v = strings.TrimSpace(v); !isPlaceholderVersion(v) {
+			return v
+		}
+	}
+	return ""
 }
 
 // isHex reports whether s is a non-empty run of hex digits.

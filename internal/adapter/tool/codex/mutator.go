@@ -132,11 +132,21 @@ func (p pluginPort) SetEnabled(_ context.Context, id string, enabled bool) (doma
 
 // Update updates a plugin. Codex has no plugin update command: this
 // upgrades the plugin's marketplace, then adds the plugin again. A failed
-// upgrade stops there. The result carries both commands.
+// upgrade stops there. The result carries both commands. A local
+// marketplace is not upgraded: Codex upgrades only git ones and reads a
+// local one in place, so its plugin is only added again. One artio cannot
+// tell is local (not configured, say) is upgraded, for codex to decide.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
 	mkt, err := checkPluginID(id)
 	if err != nil {
 		return domain.OpResult{}, err
+	}
+	mkts, err := p.listMarketplaces()
+	if err != nil {
+		return domain.OpResult{}, err
+	}
+	if slices.ContainsFunc(mkts, func(m domain.Marketplace) bool { return m.Name == mkt && m.Source.Type == domain.SourceLocal }) {
+		return p.codex(ctx, "plugin", "add", "--", id)
 	}
 	out, err := p.codex(ctx, "plugin", "marketplace", "upgrade", "--", mkt)
 	if err != nil {

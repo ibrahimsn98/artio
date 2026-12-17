@@ -2,6 +2,11 @@ package codex
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	"golang.org/x/sync/errgroup"
 
@@ -15,16 +20,17 @@ const updateParallelism = 4
 // Why Codex items are StateUnknown even when every lookup succeeds.
 const (
 	noRevisionReason = "Codex records no installed revision for marketplaces"
-	noUpstreamReason = "Codex records no upstream version for plugins"
+	noUpstreamReason = "Codex records no upstream version for plugins from a Git marketplace"
 )
 
-// Check reports the update state of what Codex lists. Codex records no
-// installed revision for a git marketplace and no upstream version for a
-// plugin, so neither can be compared:
+// Check reports the update state of what Codex lists:
 //   - a git marketplace is StateUnknown with Latest, its upstream head at
-//     its ref (Remote.LsRemote), and noRevisionReason;
-//   - a plugin is StateUnknown with Current, its cached version, and
-//     noUpstreamReason;
+//     its ref (Remote.LsRemote), and noRevisionReason: Codex records no
+//     installed revision for it;
+//   - a plugin from a local marketplace compares its cached version with the
+//     version it declares there (shared.LocalPluginStatus);
+//   - a plugin from a git marketplace is StateUnknown with Current, its
+//     cached version, and noUpstreamReason;
 //   - shared-installer skills are compared by commit (CheckSharedSkills).
 //
 // Local marketplaces cannot be upgraded and are not listed. Reading Codex's
@@ -44,13 +50,68 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 		return nil, err
 	}
 	out := p.checkMarketplaces(ctx, mkts)
+	byName := make(map[string]domain.Marketplace, len(mkts))
+	for _, m := range mkts {
+		byName[m.Name] = m
+	}
+	catalogs := map[string]localCatalogResult{}
 	for _, pl := range plugins {
-		out = append(out, domain.UpdateStatus{
-			Tool: domain.Codex, Kind: domain.KindPlugin, Ref: pl.ID, Current: pl.Version, State: domain.StateUnknown,
-			Error: noUpstreamReason,
-		})
+		out = append(out, pluginStatus(pl.Plugin, byName, catalogs))
 	}
 	return append(out, shared.CheckSharedSkills(ctx, p.o, skills, domain.Codex)...), nil
+}
+
+// localCatalogResult is a local marketplace's catalog, or why it could not
+// be read.
+type localCatalogResult struct {
+	manifest shared.MarketplaceManifest
+	err      error
+}
+
+// pluginStatus compares a plugin with what its marketplace offers. Only a
+// local marketplace can tell: its catalog is read once into catalogs, by
+// marketplace name.
+func pluginStatus(pl domain.Plugin, mkts map[string]domain.Marketplace, catalogs map[string]localCatalogResult) domain.UpdateStatus {
+	st := domain.UpdateStatus{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: pl.ID, Current: pl.Version, State: domain.StateUnknown}
+	m, ok := mkts[pl.Marketplace]
+	switch {
+	case !ok:
+		st.Error = fmt.Sprintf("marketplace %q is not configured", pl.Marketplace)
+	case isGit(m.Source):
+		st.Error = noUpstreamReason
+	case m.Source.Type != domain.SourceLocal:
+		st.Error = fmt.Sprintf("marketplace %q has a source artio cannot read", m.Name)
+	default:
+		c, ok := catalogs[m.Name]
+		if !ok {
+			c.manifest, c.err = readLocalCatalog(m.Source.Value)
+			catalogs[m.Name] = c
+		}
+		if c.err != nil {
+			st.Error = c.err.Error()
+			return st
+		}
+		return shared.LocalPluginStatus(domain.Codex, pl, m.Source.Value, c.manifest, pluginManifestPath)
+	}
+	return st
+}
+
+// readLocalCatalog reads the catalog of the local marketplace at root. An
+// error names the catalog by its path in the marketplace, with the cause
+// alone.
+func readLocalCatalog(root string) (shared.MarketplaceManifest, error) {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(localCatalogPath))) //nolint:gosec // G304: the marketplace's configured directory
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		err = pe.Err
+	}
+	if err == nil {
+		m, perr := shared.ParseMarketplaceManifest(b)
+		if perr == nil {
+			return m, nil
+		}
+		err = perr
+	}
+	return shared.MarketplaceManifest{}, fmt.Errorf("read %s in the marketplace: %w", localCatalogPath, err)
 }
 
 // checkMarketplaces looks up the upstream head of each git marketplace, at
