@@ -9,10 +9,20 @@ export const MASK = "••••••";
 
 const NAME = /^[^\s]+$/;
 
+// A row of the active group. A value holding the mask plus other text would be
+// stored as a new secret (the server only recognises the exact mask), so it is
+// rejected: the user must replace the whole masked value.
 const kvRow = z.object({
   key: z.string().min(1, "Key is required"),
-  value: z.string(),
+  value: z
+    .string()
+    .refine(
+      (v) => v === MASK || !v.includes(MASK),
+      "Replace the whole masked value.",
+    ),
 });
+// Rows of the inactive group are never validated or sent.
+const looseRow = z.object({ key: z.string(), value: z.string() });
 export type KvRow = z.infer<typeof kvRow>;
 
 const kvList = z.array(kvRow).superRefine((rows, ctx) => {
@@ -36,9 +46,9 @@ const shared = {
   name: z.string().regex(NAME, "Name is required and must not contain spaces"),
   command: z.string(),
   args: z.array(z.string()),
-  env: z.array(kvRow),
+  env: z.array(looseRow),
   url: z.string(),
-  headers: z.array(kvRow),
+  headers: z.array(looseRow),
 };
 
 export const TRANSPORTS = ["stdio", "http", "sse", "ws"] as const;

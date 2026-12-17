@@ -347,3 +347,69 @@ it("reveal requests that server only and clears the cache on close", async () =>
   ).toBeUndefined();
   expect(urls).toHaveLength(1);
 });
+
+it("a blank row in the hidden group does not block submit", async () => {
+  useList([]);
+  const bodies: unknown[] = [];
+  server.use(
+    http.post("/api/v1/tools/claude-code/mcp-servers", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json(ok);
+    }),
+  );
+  const user = userEvent.setup();
+  renderTab(McpTable, "claude-code");
+  await user.click(
+    await screen.findByRole("button", { name: "Add MCP server" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Name"), "svc");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Add env variable" }),
+  );
+  await user.click(within(dialog).getByRole("combobox", { name: "Transport" }));
+  await user.click(await screen.findByRole("option", { name: "http" }));
+  await user.type(
+    within(dialog).getByLabelText("URL"),
+    "https://x.example.com",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toEqual({
+    name: "svc",
+    transport: "http",
+    url: "https://x.example.com",
+  });
+});
+
+it("typing after a mask is rejected", async () => {
+  useList([api]);
+  const bodies = capturePut("claude-code", "api");
+  const user = userEvent.setup();
+  renderTab(McpTable, "claude-code");
+  const dialog = await openEdit(user);
+  const value = within(dialog).getByLabelText("env value 1");
+  await user.click(value);
+  await user.keyboard("{End}sk-new");
+  expect((value as HTMLInputElement).value).toBe(`${MASK}sk-new`);
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(
+    await within(dialog).findByText("Replace the whole masked value."),
+  ).toBeTruthy();
+  expect(bodies).toEqual([]);
+});
+
+it("focusing a masked value selects it so typing replaces it", async () => {
+  useList([api]);
+  const bodies = capturePut("claude-code", "api");
+  const user = userEvent.setup();
+  renderTab(McpTable, "claude-code");
+  const dialog = await openEdit(user);
+  await user.click(within(dialog).getByLabelText("env value 1"));
+  await user.keyboard("sk-new");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]?.env).toEqual({ K: "sk-new", OTHER: MASK });
+});

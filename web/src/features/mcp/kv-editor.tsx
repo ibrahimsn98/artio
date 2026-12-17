@@ -5,11 +5,12 @@ import {
   Controller,
   type UseFormRegister,
   useFieldArray,
+  useFormState,
 } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { McpFormInput, McpFormValues } from "./mcp-schema";
+import { MASK, type McpFormInput, type McpFormValues } from "./mcp-schema";
 
 type Group = "env" | "headers";
 
@@ -20,9 +21,11 @@ function ValueInput({
   index,
   register,
   name,
+  error,
 }: {
   label: string;
   index: number;
+  error?: string;
   register: UseFormRegister<McpFormInput>;
   name: `${Group}.${number}.value`;
 }) {
@@ -36,7 +39,13 @@ function ValueInput({
         aria-label={`${label} value ${n}`}
         autoComplete="off"
         className="pr-9"
+        aria-invalid={error !== undefined}
+        // Typing into a masked value must replace it, not append to it.
+        onFocus={(e) => {
+          if (e.currentTarget.value === MASK) e.currentTarget.select();
+        }}
       />
+      {error ? <FieldError errors={[{ message: error }]} /> : null}
       <Button
         type="button"
         variant="ghost"
@@ -65,6 +74,10 @@ export function KvEditor({
   addLabel: string;
 }) {
   const { fields, append, remove } = useFieldArray({ control, name });
+  const { errors } = useFormState({ control, name });
+  const rowErrors = errors[name] as
+    | ({ value?: { message?: string } } | undefined)[]
+    | undefined;
   return (
     <div className="space-y-2">
       {fields.map((f, i) => (
@@ -91,6 +104,7 @@ export function KvEditor({
             index={i}
             register={register}
             name={`${name}.${i}.value`}
+            error={rowErrors?.[i]?.value?.message}
           />
           <Button
             type="button"
