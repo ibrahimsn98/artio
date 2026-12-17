@@ -78,8 +78,9 @@ type ManifestPlugin struct {
 // MarketplaceManifest is a Claude-format .claude-plugin/marketplace.json.
 type MarketplaceManifest struct {
 	Name string
-	// PluginRoot is metadata.pluginRoot: the directory prepended to the
-	// plugins' relative sources, "" when unset.
+	// PluginRoot is metadata.pluginRoot: the directory a plugin source that
+	// is a bare name resolves under, "" when unset. A source starting with
+	// "./" resolves from the marketplace root instead.
 	PluginRoot string
 	Plugins    []ManifestPlugin
 }
