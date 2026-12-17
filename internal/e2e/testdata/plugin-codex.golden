@@ -1,0 +1,24 @@
+[
+  {
+    "commitSha": "",
+    "enabled": true,
+    "id": "browser@openai-bundled",
+    "marketplace": "openai-bundled",
+    "name": "browser",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "version": "26.1212.41730"
+  },
+  {
+    "commitSha": "",
+    "enabled": false,
+    "id": "lint@local-mkt",
+    "marketplace": "local-mkt",
+    "name": "lint",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "version": ""
+  }
+]

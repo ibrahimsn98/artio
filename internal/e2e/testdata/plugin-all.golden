@@ -1,0 +1,177 @@
+{
+  "claude-code": [
+    {
+      "commitSha": "1111111111111111111111111111111111111111",
+      "enabled": true,
+      "id": "p1@m1",
+      "installedAt": "2026-11-01T10:00:00Z",
+      "marketplace": "m1",
+      "name": "p1",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "updatedAt": "2026-12-01T10:00:00Z",
+      "version": "1.0.0"
+    },
+    {
+      "commitSha": "2222222222222222222222222222222222222222",
+      "enabled": false,
+      "id": "p2@m1",
+      "installedAt": "2026-11-02T10:00:00Z",
+      "marketplace": "m1",
+      "name": "p2",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "updatedAt": "2026-11-02T10:00:00Z",
+      "version": "2.0.0"
+    },
+    {
+      "commitSha": "3333333333333333333333333333333333333333",
+      "id": "p3@m1",
+      "installedAt": "2026-11-03T10:00:00Z",
+      "marketplace": "m1",
+      "name": "p3",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "updatedAt": "2026-11-04T10:00:00Z",
+      "version": "unknown"
+    }
+  ],
+  "codex": [
+    {
+      "commitSha": "",
+      "enabled": true,
+      "id": "browser@openai-bundled",
+      "marketplace": "openai-bundled",
+      "name": "browser",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "version": "26.1212.41730"
+    },
+    {
+      "commitSha": "",
+      "enabled": false,
+      "id": "lint@local-mkt",
+      "marketplace": "local-mkt",
+      "name": "lint",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "version": ""
+    }
+  ],
+  "omp": [
+    {
+      "commitSha": "",
+      "enabled": false,
+      "id": "@scope/pkg",
+      "marketplace": "",
+      "name": "@scope/pkg",
+      "readOnly": false,
+      "scope": "user",
+      "source": "1.2.3",
+      "version": ""
+    },
+    {
+      "commitSha": "1111111111111111111111111111111111111111",
+      "enabled": true,
+      "id": "gopls-lsp@official",
+      "installedAt": "2026-11-01T10:00:00Z",
+      "marketplace": "official",
+      "name": "gopls-lsp",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "updatedAt": "2026-12-01T10:00:00Z",
+      "version": "1.0.0"
+    },
+    {
+      "commitSha": "",
+      "enabled": true,
+      "id": "superpowers",
+      "marketplace": "",
+      "name": "superpowers",
+      "readOnly": false,
+      "scope": "user",
+      "source": "^7.0.2",
+      "version": "7.0.2"
+    }
+  ],
+  "opencode": [
+    {
+      "commitSha": "",
+      "id": "@scope/bar@1.2.0",
+      "marketplace": "",
+      "name": "@scope/bar",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "version": "1.2.0"
+    },
+    {
+      "commitSha": "",
+      "id": "local.ts",
+      "marketplace": "",
+      "name": "local.ts",
+      "readOnly": true,
+      "scope": "user",
+      "source": "$HOME/.config/opencode/plugins/local.ts",
+      "version": ""
+    },
+    {
+      "commitSha": "",
+      "id": "opencode-foo",
+      "marketplace": "",
+      "name": "opencode-foo",
+      "readOnly": false,
+      "scope": "user",
+      "source": "",
+      "version": ""
+    }
+  ],
+  "pi": [
+    {
+      "commitSha": "",
+      "id": "npm:@foo/pi-tools@1.0.0",
+      "marketplace": "",
+      "name": "@foo/pi-tools",
+      "readOnly": false,
+      "scope": "user",
+      "source": "npm:@foo/pi-tools@1.0.0",
+      "version": "1.0.0"
+    },
+    {
+      "commitSha": "",
+      "id": "git:github.com/u/r",
+      "marketplace": "",
+      "name": "git:github.com/u/r",
+      "readOnly": false,
+      "scope": "user",
+      "source": "git:github.com/u/r",
+      "version": ""
+    },
+    {
+      "commitSha": "",
+      "id": "npm:bar",
+      "marketplace": "",
+      "name": "bar",
+      "readOnly": false,
+      "scope": "user",
+      "source": "npm:bar",
+      "version": ""
+    },
+    {
+      "commitSha": "",
+      "id": "npm:baz@2.0.0",
+      "marketplace": "",
+      "name": "baz",
+      "readOnly": false,
+      "scope": "user",
+      "source": "npm:baz@2.0.0",
+      "version": "2.0.0"
+    }
+  ]
+}

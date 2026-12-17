@@ -1,0 +1,45 @@
+[
+  {
+    "description": "Shared skill installed by the skills CLI.",
+    "name": "s2",
+    "origin": "shared",
+    "path": "$HOME/.codex/skills/s2",
+    "readOnly": false,
+    "scope": "user",
+    "source": {
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": "owner/skills",
+      "url": "https://github.com/owner/skills.git"
+    },
+    "symlink": true,
+    "target": "$HOME/.agents/skills/s2"
+  },
+  {
+    "description": "Built-in skill.",
+    "name": "sys1",
+    "origin": "system",
+    "path": "$HOME/.codex/skills/.system/sys1",
+    "readOnly": true,
+    "scope": "user",
+    "symlink": false
+  },
+  {
+    "description": "User skill.",
+    "name": "u1",
+    "origin": "user",
+    "path": "$HOME/.codex/skills/u1",
+    "readOnly": false,
+    "scope": "user",
+    "symlink": false
+  },
+  {
+    "description": "Browser plugin skill.",
+    "name": "b1",
+    "origin": "plugin",
+    "path": "$HOME/.codex/plugins/cache/openai-bundled/browser/26.1212.41730/skills/b1",
+    "pluginId": "browser@openai-bundled",
+    "readOnly": true,
+    "scope": "user",
+    "symlink": false
+  }
+]

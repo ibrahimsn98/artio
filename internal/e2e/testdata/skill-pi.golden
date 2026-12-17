@@ -1,0 +1,26 @@
+[
+  {
+    "description": "Pi user skill.",
+    "name": "p1",
+    "origin": "user",
+    "path": "$HOME/.pi/agent/skills/p1",
+    "readOnly": false,
+    "scope": "user",
+    "symlink": false
+  },
+  {
+    "description": "Shared skill installed by the skills CLI.",
+    "name": "shared1",
+    "origin": "shared",
+    "path": "$HOME/.pi/agent/skills/shared1",
+    "readOnly": false,
+    "scope": "user",
+    "source": {
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": "owner/skills",
+      "url": "https://github.com/owner/skills.git"
+    },
+    "symlink": true,
+    "target": "$HOME/.agents/skills/shared1"
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "commitSha": "",
+    "id": "npm:@foo/pi-tools@1.0.0",
+    "marketplace": "",
+    "name": "@foo/pi-tools",
+    "readOnly": false,
+    "scope": "user",
+    "source": "npm:@foo/pi-tools@1.0.0",
+    "version": "1.0.0"
+  },
+  {
+    "commitSha": "",
+    "id": "git:github.com/u/r",
+    "marketplace": "",
+    "name": "git:github.com/u/r",
+    "readOnly": false,
+    "scope": "user",
+    "source": "git:github.com/u/r",
+    "version": ""
+  },
+  {
+    "commitSha": "",
+    "id": "npm:bar",
+    "marketplace": "",
+    "name": "bar",
+    "readOnly": false,
+    "scope": "user",
+    "source": "npm:bar",
+    "version": ""
+  },
+  {
+    "commitSha": "",
+    "id": "npm:baz@2.0.0",
+    "marketplace": "",
+    "name": "baz",
+    "readOnly": false,
+    "scope": "user",
+    "source": "npm:baz@2.0.0",
+    "version": "2.0.0"
+  }
+]

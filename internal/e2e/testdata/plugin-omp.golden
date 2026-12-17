@@ -1,0 +1,37 @@
+[
+  {
+    "commitSha": "",
+    "enabled": false,
+    "id": "@scope/pkg",
+    "marketplace": "",
+    "name": "@scope/pkg",
+    "readOnly": false,
+    "scope": "user",
+    "source": "1.2.3",
+    "version": ""
+  },
+  {
+    "commitSha": "1111111111111111111111111111111111111111",
+    "enabled": true,
+    "id": "gopls-lsp@official",
+    "installedAt": "2026-11-01T10:00:00Z",
+    "marketplace": "official",
+    "name": "gopls-lsp",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "updatedAt": "2026-12-01T10:00:00Z",
+    "version": "1.0.0"
+  },
+  {
+    "commitSha": "",
+    "enabled": true,
+    "id": "superpowers",
+    "marketplace": "",
+    "name": "superpowers",
+    "readOnly": false,
+    "scope": "user",
+    "source": "^7.0.2",
+    "version": "7.0.2"
+  }
+]

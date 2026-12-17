@@ -1,0 +1,50 @@
+[
+  {
+    "args": [
+      "-y",
+      "some-server"
+    ],
+    "command": "npx",
+    "env": {
+      "API_TOKEN": "••••••"
+    },
+    "name": "local",
+    "scope": "user",
+    "transport": "stdio"
+  },
+  {
+    "command": "off-server",
+    "enabled": false,
+    "name": "off",
+    "scope": "user",
+    "transport": "stdio"
+  },
+  {
+    "headers": {
+      "Authorization": "••••••"
+    },
+    "name": "remote",
+    "scope": "user",
+    "transport": "http",
+    "url": "https://example.com/mcp"
+  },
+  {
+    "extra": {
+      "type": "streamable-http"
+    },
+    "name": "stream",
+    "scope": "user",
+    "transport": "http",
+    "url": "https://stream.example.com/mcp"
+  },
+  {
+    "command": "tuned-server",
+    "extra": {
+      "cwd": "/work/dir",
+      "timeout": 120
+    },
+    "name": "tuned",
+    "scope": "user",
+    "transport": "stdio"
+  }
+]

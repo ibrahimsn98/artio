@@ -1,0 +1,168 @@
+{
+  "claude-code": [
+    {
+      "description": "User skill, turned off in settings.",
+      "enabled": false,
+      "name": "s1",
+      "origin": "user",
+      "path": "$HOME/.claude/skills/s1",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Shared skill installed by the skills CLI.",
+      "enabled": true,
+      "name": "s2",
+      "origin": "shared",
+      "path": "$HOME/.claude/skills/s2",
+      "readOnly": false,
+      "scope": "user",
+      "source": {
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": "owner/skills",
+        "url": "https://github.com/owner/skills.git"
+      },
+      "symlink": true,
+      "target": "$HOME/.agents/skills/s2"
+    },
+    {
+      "description": "Skill shipped by plugin p1.",
+      "enabled": true,
+      "name": "ps",
+      "origin": "plugin",
+      "path": "$HOME/.claude/plugins/cache/m1/p1/1.0.0/skills/ps",
+      "pluginId": "p1@m1",
+      "readOnly": true,
+      "scope": "user",
+      "symlink": false
+    }
+  ],
+  "codex": [
+    {
+      "description": "Shared skill installed by the skills CLI.",
+      "name": "s2",
+      "origin": "shared",
+      "path": "$HOME/.codex/skills/s2",
+      "readOnly": false,
+      "scope": "user",
+      "source": {
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": "owner/skills",
+        "url": "https://github.com/owner/skills.git"
+      },
+      "symlink": true,
+      "target": "$HOME/.agents/skills/s2"
+    },
+    {
+      "description": "Built-in skill.",
+      "name": "sys1",
+      "origin": "system",
+      "path": "$HOME/.codex/skills/.system/sys1",
+      "readOnly": true,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "User skill.",
+      "name": "u1",
+      "origin": "user",
+      "path": "$HOME/.codex/skills/u1",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Browser plugin skill.",
+      "name": "b1",
+      "origin": "plugin",
+      "path": "$HOME/.codex/plugins/cache/openai-bundled/browser/26.1212.41730/skills/b1",
+      "pluginId": "browser@openai-bundled",
+      "readOnly": true,
+      "scope": "user",
+      "symlink": false
+    }
+  ],
+  "omp": [
+    {
+      "description": "User skill.",
+      "name": "s1",
+      "origin": "user",
+      "path": "$HOME/.omp/agent/skills/s1",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Skill shipped by plugin gopls-lsp.",
+      "name": "lsp",
+      "origin": "plugin",
+      "path": "$HOME/.omp/plugins/cache/official/gopls-lsp/1.0.0/skills/lsp",
+      "pluginId": "gopls-lsp@official",
+      "readOnly": true,
+      "scope": "user",
+      "symlink": false
+    }
+  ],
+  "opencode": [
+    {
+      "description": "Skill in the plural skills directory.",
+      "name": "k1",
+      "origin": "user",
+      "path": "$HOME/.config/opencode/skills/k1",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Skill in the singular skill directory.",
+      "name": "k2",
+      "origin": "user",
+      "path": "$HOME/.config/opencode/skill/k2",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Shared skill installed by the skills CLI.",
+      "name": "shared1",
+      "origin": "shared",
+      "path": "$HOME/.config/opencode/skills/shared1",
+      "readOnly": false,
+      "scope": "user",
+      "source": {
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": "owner/skills",
+        "url": "https://github.com/owner/skills.git"
+      },
+      "symlink": true,
+      "target": "$HOME/.agents/skills/shared1"
+    }
+  ],
+  "pi": [
+    {
+      "description": "Pi user skill.",
+      "name": "p1",
+      "origin": "user",
+      "path": "$HOME/.pi/agent/skills/p1",
+      "readOnly": false,
+      "scope": "user",
+      "symlink": false
+    },
+    {
+      "description": "Shared skill installed by the skills CLI.",
+      "name": "shared1",
+      "origin": "shared",
+      "path": "$HOME/.pi/agent/skills/shared1",
+      "readOnly": false,
+      "scope": "user",
+      "source": {
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": "owner/skills",
+        "url": "https://github.com/owner/skills.git"
+      },
+      "symlink": true,
+      "target": "$HOME/.agents/skills/shared1"
+    }
+  ]
+}

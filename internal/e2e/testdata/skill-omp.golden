@@ -1,0 +1,21 @@
+[
+  {
+    "description": "User skill.",
+    "name": "s1",
+    "origin": "user",
+    "path": "$HOME/.omp/agent/skills/s1",
+    "readOnly": false,
+    "scope": "user",
+    "symlink": false
+  },
+  {
+    "description": "Skill shipped by plugin gopls-lsp.",
+    "name": "lsp",
+    "origin": "plugin",
+    "path": "$HOME/.omp/plugins/cache/official/gopls-lsp/1.0.0/skills/lsp",
+    "pluginId": "gopls-lsp@official",
+    "readOnly": true,
+    "scope": "user",
+    "symlink": false
+  }
+]

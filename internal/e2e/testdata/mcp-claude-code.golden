@@ -1,0 +1,35 @@
+[
+  {
+    "headers": {
+      "Authorization": "••••••"
+    },
+    "name": "docs",
+    "scope": "user",
+    "transport": "http",
+    "url": "https://mcp.example.com/mcp"
+  },
+  {
+    "args": [
+      "-y",
+      "@modelcontextprotocol/server-filesystem",
+      "/tmp"
+    ],
+    "command": "npx",
+    "env": {
+      "API_KEY": "••••••"
+    },
+    "extra": {
+      "alwaysLoad": true,
+      "timeout": 600000
+    },
+    "name": "fs",
+    "scope": "user",
+    "transport": "stdio"
+  },
+  {
+    "command": "plain-server",
+    "name": "plain",
+    "scope": "user",
+    "transport": "stdio"
+  }
+]

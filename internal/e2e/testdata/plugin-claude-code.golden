@@ -1,0 +1,40 @@
+[
+  {
+    "commitSha": "1111111111111111111111111111111111111111",
+    "enabled": true,
+    "id": "p1@m1",
+    "installedAt": "2026-11-01T10:00:00Z",
+    "marketplace": "m1",
+    "name": "p1",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "updatedAt": "2026-12-01T10:00:00Z",
+    "version": "1.0.0"
+  },
+  {
+    "commitSha": "2222222222222222222222222222222222222222",
+    "enabled": false,
+    "id": "p2@m1",
+    "installedAt": "2026-11-02T10:00:00Z",
+    "marketplace": "m1",
+    "name": "p2",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "updatedAt": "2026-11-02T10:00:00Z",
+    "version": "2.0.0"
+  },
+  {
+    "commitSha": "3333333333333333333333333333333333333333",
+    "id": "p3@m1",
+    "installedAt": "2026-11-03T10:00:00Z",
+    "marketplace": "m1",
+    "name": "p3",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "updatedAt": "2026-11-04T10:00:00Z",
+    "version": "unknown"
+  }
+]
