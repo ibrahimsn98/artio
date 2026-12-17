@@ -3,6 +3,7 @@ package shared
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -99,7 +100,17 @@ const m1Manifest = `{
     {"name": "ghsrc", "source": {"source": "github", "repo": "o/ghsrc", "ref": "v1"}},
     {"name": "pinned", "version": "unknown", "source": {"source": "url", "url": "https://example.com/pinned.git", "sha": "aaaaaaa"}},
     {"name": "rel", "source": "./plugins/rel"},
-    {"name": "lsfail", "source": {"source": "git", "url": "https://example.com/lsfail.git"}}
+    {"name": "lsfail", "source": {"source": "git", "url": "https://example.com/lsfail.git"}},
+    {"name": "kept", "source": {"source": "url", "url": "https://example.com/kept.git", "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},
+    {"name": "bumped", "source": {"source": "url", "url": "https://example.com/bumped.git"}},
+    {"name": "sub", "source": {"source": "git-subdir", "url": "https://example.com/mono.git", "path": "plugins/sub", "ref": "main"}},
+    {"name": "noversion", "source": {"source": "url", "url": "https://example.com/noversion.git"}},
+    {"name": "still", "source": {"source": "url", "url": "https://example.com/still.git"}},
+    {"name": "derived", "source": {"source": "url", "url": "https://example.com/derived.git"}},
+    {"name": "nocommit", "source": {"source": "url", "url": "https://example.com/nocommit.git", "ref": "v2"}},
+    {"name": "bare", "source": {"source": "url", "url": "https://example.com/bare.git"}},
+    {"name": "broken", "source": {"source": "url", "url": "https://example.com/broken.git"}},
+    {"name": "garbled", "source": {"source": "url", "url": "https://example.com/garbled.git"}}
   ]
 }`
 
@@ -203,6 +214,86 @@ func TestCheckClaudeFormat_UnknownVersionComparesCommit(t *testing.T) {
 	}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("remote calls = %v, want %v", calls, want)
+	}
+}
+
+// A plugin that declares a version is compared by the version its upstream
+// plugin.json declares, as Claude Code does: a new commit that keeps the
+// version is no update. The commit decides only when the version is derived
+// from the installed commit, or the upstream declares none.
+func TestCheckClaudeFormat_DeclaredVersionReadsUpstreamManifest(t *testing.T) {
+	const pj = ".claude-plugin/plugin.json"
+	manifest := func(body string) fakeFile { return fakeFile{data: []byte(body), sha: shaB} }
+	rem := m1Remote()
+	for _, u := range []string{"bumped", "noversion", "still", "derived", "broken", "garbled"} {
+		rem.shas["https://example.com/"+u+".git#"] = shaB
+	}
+	rem.shas["https://example.com/mono.git#main"] = shaB
+	rem.files["https://example.com/kept.git#"+shaB+"#"+pj] = manifest(`{"name": "kept", "version": "0.4.0"}`)
+	rem.files["https://example.com/bumped.git##"+pj] = manifest(`{"name": "bumped", "version": "1.1.0"}`)
+	rem.files["https://example.com/mono.git#main#plugins/sub/"+pj] = manifest(`{"name": "sub", "version": "2.0.0"}`)
+	rem.files["https://example.com/nocommit.git#v2#"+pj] = manifest(`{"name": "nocommit", "version": "3.0.0"}`)
+	rem.files["https://example.com/bare.git##"+pj] = manifest(`{"name": "bare"}`)
+	rem.files["https://example.com/garbled.git##"+pj] = manifest(`{`)
+	rem.errs["fetch https://example.com/noversion.git##"+pj] = fmt.Errorf("%w: %s", domain.ErrNotFound, pj)
+	rem.errs["fetch https://example.com/broken.git##"+pj] = errors.New("authentication failed")
+	in := m1Input(
+		plugin("kept@m1", "0.4.0", shaA),                    // pinned commit moved, same version
+		plugin("bumped@m1", "1.0.0", shaA),                  // moved, and the version went up
+		plugin("sub@m1", "2.0.0", shaA),                     // git-subdir: plugin.json under its path
+		plugin("noversion@m1", "1.0.0", shaA),               // no plugin.json upstream: the commit decides
+		plugin("still@m1", "1.0.0", shaB),                   // same commit: no manifest read
+		plugin("derived@m1", "aaaaaaaaaaaa-0123abcd", shaA), // version derived from the commit
+		plugin("nocommit@m1", "3.0.0", ""),                  // no installed commit: read at the ref
+		plugin("bare@m1", "1.0.0", ""),                      // neither side has anything to compare
+		plugin("broken@m1", "1.0.0", shaA),
+		plugin("garbled@m1", "1.0.0", shaA),
+	)
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	check := func(ref, cur, latest string, state domain.UpdateState, errMsg string) {
+		t.Helper()
+		st := got["plugin:"+ref]
+		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != errMsg {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q", ref, st, cur, latest, state, errMsg)
+		}
+	}
+	check("kept@m1", "0.4.0", "0.4.0", domain.StateUpToDate, "")
+	check("bumped@m1", "1.0.0", "1.1.0", domain.StateAvailable, "")
+	check("sub@m1", "2.0.0", "2.0.0", domain.StateUpToDate, "")
+	check("noversion@m1", shaA, shaB, domain.StateAvailable, "")
+	check("still@m1", shaB, shaB, domain.StateUpToDate, "")
+	check("derived@m1", shaA, shaB, domain.StateAvailable, "")
+	check("nocommit@m1", "3.0.0", "3.0.0", domain.StateUpToDate, "")
+	check("bare@m1", "1.0.0", "", domain.StateUnknown,
+		"the upstream plugin.json declares no version, and no installed commit is recorded")
+	check("broken@m1", shaA, shaB, domain.StateUnknown, "read upstream plugin.json: authentication failed")
+	if st := got["plugin:garbled@m1"]; st.State != domain.StateUnknown || !strings.HasPrefix(st.Error, "read upstream plugin.json: ") {
+		t.Errorf("garbled@m1 = %+v, want unknown with a parse error", st)
+	}
+
+	calls := rem.callLog()
+	slices.Sort(calls)
+	want := []string{
+		"fetch https://example.com/bare.git##" + pj,
+		"fetch https://example.com/broken.git##" + pj,
+		"fetch https://example.com/bumped.git##" + pj,
+		"fetch https://example.com/garbled.git##" + pj,
+		"fetch https://example.com/kept.git#" + shaB + "#" + pj,
+		"fetch https://example.com/mono.git#main#plugins/sub/" + pj,
+		"fetch https://example.com/nocommit.git#v2#" + pj,
+		"fetch https://example.com/noversion.git##" + pj,
+		"fetch " + m1URL + "##" + manifestRel,
+		"ls https://example.com/broken.git#",
+		"ls https://example.com/bumped.git#",
+		"ls https://example.com/derived.git#",
+		"ls https://example.com/garbled.git#",
+		"ls https://example.com/mono.git#main",
+		"ls https://example.com/noversion.git#",
+		"ls https://example.com/still.git#",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("remote calls =\n%v\nwant\n%v", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -350,6 +441,45 @@ func TestCheckClaudeFormat_NoRemote(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestDeclaredVersion(t *testing.T) {
+	for _, tc := range []struct{ version, commit, want string }{
+		{" 1.0.4 ", shaA, "1.0.4"},
+		{"1.0.0-beta.1", shaA, "1.0.0-beta.1"},
+		{"2.0.0", "", "2.0.0"},
+		{"", shaA, ""},
+		{"unknown", shaA, ""},
+		{"0.0.0", "", ""},
+		{"aaaaaaaaaaaa", shaA, ""},          // Claude Code's version from a commit
+		{"AAAAAAAAAAAA-f37d92d1", shaA, ""}, // ... from a git-subdir commit
+		{"aaaaaaaaaaaa", shaB, "aaaaaaaaaaaa"},
+		{"aaaaaaaaaaaa", "", "aaaaaaaaaaaa"},
+		{"20240101", shaA, "20240101"},
+	} {
+		if got := declaredVersion(plugin("p@m", tc.version, tc.commit)); got != tc.want {
+			t.Errorf("declaredVersion(%q, %q) = %q, want %q", tc.version, tc.commit, got, tc.want)
+		}
+	}
+}
+
+// A pinned commit that moved settles nothing for a plugin that declares a
+// version: without a remote to read its plugin.json, it stays unknown.
+func TestCheckClaudeFormat_NoRemoteKeepsMovedPinUnknown(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, manifestRel), m1Manifest)
+	in := ClaudeFormatInput{
+		Tool:         domain.ClaudeCode,
+		Marketplaces: []domain.Marketplace{{Name: "m1", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: dir}}},
+		Plugins:      []domain.Plugin{plugin("kept@m1", "0.4.0", shaA), plugin("pinned@m1", "0.0.0", shaA)},
+	}
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{}, in))
+	if st := got["plugin:kept@m1"]; st.State != domain.StateUnknown || st.Error != errNoRemote.Error() {
+		t.Errorf("kept@m1 = %+v, want unknown with %q", st, errNoRemote)
+	}
+	if st := got["plugin:pinned@m1"]; st.State != domain.StateUpToDate {
+		t.Errorf("pinned@m1 = %+v, want up to date by its pinned commit, without a remote", st)
 	}
 }
 
