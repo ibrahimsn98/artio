@@ -4,13 +4,17 @@ package app
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/ibrahimsn98/artio/internal/app/port"
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
 
-// Registry holds the tool adapters, ordered by domain.AllToolIDs.
+// Registry holds the tool adapters, ordered by domain.AllToolIDs. It is
+// safe for concurrent use: Replace swaps the whole set while requests read
+// it, and an adapter a caller already holds stays usable.
 type Registry struct {
+	mu       sync.RWMutex
 	ordered  []port.ToolAdapter
 	byID     map[domain.ToolID]port.ToolAdapter
 	disabled map[domain.ToolID]bool
@@ -19,41 +23,48 @@ type Registry struct {
 // NewRegistry builds a registry. Adapters with unknown IDs are kept after the
 // known ones, in the order given.
 func NewRegistry(adapters ...port.ToolAdapter) *Registry {
-	r := &Registry{byID: make(map[domain.ToolID]port.ToolAdapter, len(adapters))}
+	r := &Registry{}
+	r.Replace(adapters, nil)
+	return r
+}
+
+// Replace swaps in a new set: adapters, ordered as NewRegistry orders them,
+// and disabled, the tools the settings turn off (tools.<id>.disabled),
+// which the composition root leaves out and Get reports as disabled. The
+// composition root calls it when the settings change.
+func (r *Registry) Replace(adapters []port.ToolAdapter, disabled []domain.ToolID) {
+	byID := make(map[domain.ToolID]port.ToolAdapter, len(adapters))
 	for _, a := range adapters {
-		r.byID[a.ID()] = a
+		byID[a.ID()] = a
 	}
+	ordered := make([]port.ToolAdapter, 0, len(byID))
 	seen := make(map[domain.ToolID]bool, len(adapters))
 	for _, id := range domain.AllToolIDs() {
-		if a, ok := r.byID[id]; ok {
-			r.ordered = append(r.ordered, a)
+		if a, ok := byID[id]; ok {
+			ordered = append(ordered, a)
 			seen[id] = true
 		}
 	}
 	for _, a := range adapters {
 		if !seen[a.ID()] {
 			seen[a.ID()] = true
-			r.ordered = append(r.ordered, r.byID[a.ID()])
+			ordered = append(ordered, byID[a.ID()])
 		}
 	}
-	return r
-}
-
-// Disable records the tools the settings turn off (tools.<id>.disabled),
-// which the composition root leaves out of the registry, so that Get can
-// say why they are missing.
-func (r *Registry) Disable(ids ...domain.ToolID) {
-	if r.disabled == nil {
-		r.disabled = make(map[domain.ToolID]bool, len(ids))
+	off := make(map[domain.ToolID]bool, len(disabled))
+	for _, id := range disabled {
+		off[id] = true
 	}
-	for _, id := range ids {
-		r.disabled[id] = true
-	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ordered, r.byID, r.disabled = ordered, byID, off
 }
 
 // Get returns the adapter for id, or an error wrapping domain.ErrNotFound
 // that says when the settings disable the tool.
 func (r *Registry) Get(id domain.ToolID) (port.ToolAdapter, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	a, ok := r.byID[id]
 	if !ok {
 		if r.disabled[id] {
@@ -75,6 +86,8 @@ func (disabledError) Unwrap() error { return domain.ErrNotFound }
 
 // All returns the adapters in domain.AllToolIDs order.
 func (r *Registry) All() []port.ToolAdapter {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return append([]port.ToolAdapter(nil), r.ordered...)
 }
 

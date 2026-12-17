@@ -164,6 +164,8 @@ ports. Only `cmd/artio` knows concrete types.
   Checks never touch tool files.
 - `SettingsStore`: `~/.config/artio/config.json` (honours `XDG_CONFIG_HOME`). Holds the port,
   per-tool overrides (config dir, binary path, disabled), and the update staleness window.
+  A saved change (`config set`, `PUT /settings`) rebuilds the tool adapters at once, so a running
+  server picks it up. Only a port change waits for the next `artio serve`.
 - `UpdateCache`: `~/.cache/artio/updates.json` (honours `XDG_CACHE_HOME`). Disposable.
 
 ### Write path rules (all tools)

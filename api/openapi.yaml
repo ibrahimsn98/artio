@@ -737,10 +737,11 @@ components:
         disabled: {type: boolean}
     Settings:
       type: object
+      description: A saved change applies at once (tools are rebuilt with the new overrides, disabled set and command timeout), except port.
       required: [port, updateStaleAfter, commandTimeout, tools]
       properties:
         path: {type: string, readOnly: true}
-        port: {type: integer}
+        port: {type: integer, description: First port artio serve tries. A change applies on the next artio serve; the running server keeps its port.}
         updateStaleAfter: {type: string, description: 'Go duration, e.g. "6h".'}
         commandTimeout: {type: string, description: 'Go duration, e.g. "2m".'}
         tools:

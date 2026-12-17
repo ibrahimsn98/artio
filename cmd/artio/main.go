@@ -53,21 +53,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 		home = h
 	}
 
-	configFile, cacheFile := jsonfile.DefaultPaths(getenv, home)
-	settingsStore := jsonfile.NewSettingsStore(configFile)
-
-	// A settings file that fails to load must not lock the user out of
-	// "artio config path" (or of fixing it), so the graph is still wired,
-	// from the defaults; the CLI then refuses every command that would act
-	// on the tools with those defaults (see cli.Deps.SettingsErr).
-	settings, settingsErr := settingsStore.Load(context.Background())
-	if settingsErr != nil {
-		settings = domain.DefaultSettings()
-	}
-
-	reg := app.NewRegistry(buildAdapters(home, settings, getenv, filepath.Dir(cacheFile))...)
-	reg.Disable(disabledTools(settings)...)
-	application := app.New(reg, settingsStore, jsonfile.NewUpdateCache(cacheFile), systemClock{})
+	g := wire(home, getenv)
+	application := g.app
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -84,7 +71,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 
 	root := cli.NewRootCmd(cli.Deps{
 		App: application, Out: stdout, Err: stderr, In: stdin, IsTTY: isTTY, Serve: serve,
-		SettingsErr: settingsErr,
+		SettingsErr: g.settingsErr,
 	})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
@@ -94,12 +81,44 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 	return 0
 }
 
-// buildAdapters constructs the tool adapters, applying the per-tool overrides
-// and skipping tools the user disabled.
-func buildAdapters(home string, st domain.Settings, getenv func(string) string, cacheDir string) []port.ToolAdapter {
-	rem := &remote.Client{Runner: execx.OSRunner{}, CacheDir: filepath.Join(cacheDir, "repos")}
-	timeout := time.Duration(st.CommandTimeout)
+// graph is the object graph run executes the command line against.
+type graph struct {
+	app         *app.App
+	reg         *app.Registry
+	settingsErr error // why the settings file failed to load; nil when it loaded
+}
 
+// wire builds the graph for home. A settings file that fails to load must
+// not lock the user out of "artio config path" (or of fixing it), so the
+// graph is still wired, from the defaults; the CLI then refuses every
+// command that would act on the tools with those defaults (see
+// cli.Deps.SettingsErr). Every saved settings change rebuilds the tool
+// adapters, so a running server picks it up; only the port waits for the
+// next "artio serve".
+func wire(home string, getenv func(string) string) graph {
+	configFile, cacheFile := jsonfile.DefaultPaths(getenv, home)
+	settingsStore := jsonfile.NewSettingsStore(configFile)
+	settings, settingsErr := settingsStore.Load(context.Background())
+	if settingsErr != nil {
+		settings = domain.DefaultSettings()
+	}
+	tools := newToolSet(home, getenv, filepath.Dir(cacheFile))
+	reg := app.NewRegistry()
+	reg.Replace(tools(settings))
+	application := app.New(reg, settingsStore, jsonfile.NewUpdateCache(cacheFile), systemClock{})
+	application.Settings.OnChange(func(st domain.Settings) { reg.Replace(tools(st)) })
+	return graph{app: application, reg: reg, settingsErr: settingsErr}
+}
+
+// toolSet builds the registry's contents for st: the adapters of the tools
+// st does not disable, with its per-tool overrides and command timeout, and
+// the tools it disables.
+type toolSet func(st domain.Settings) (adapters []port.ToolAdapter, disabled []domain.ToolID)
+
+// newToolSet returns the toolSet for home. Every set shares one remote
+// client, so its repository cache stays one cache.
+func newToolSet(home string, getenv func(string) string, cacheDir string) toolSet {
+	rem := &remote.Client{Runner: execx.OSRunner{}, CacheDir: filepath.Join(cacheDir, "repos")}
 	constructors := map[domain.ToolID]func(shared.Options) port.ToolAdapter{
 		domain.ClaudeCode: func(o shared.Options) port.ToolAdapter { return claudecode.New(o) },
 		domain.Codex:      func(o shared.Options) port.ToolAdapter { return codex.New(o) },
@@ -107,34 +126,27 @@ func buildAdapters(home string, st domain.Settings, getenv func(string) string, 
 		domain.OpenCode:   func(o shared.Options) port.ToolAdapter { return opencode.New(o) },
 		domain.Pi:         func(o shared.Options) port.ToolAdapter { return pi.New(o) },
 	}
-	var out []port.ToolAdapter
-	for _, id := range domain.AllToolIDs() {
-		ov := st.Tools[id]
-		if ov.Disabled {
-			continue
+	return func(st domain.Settings) ([]port.ToolAdapter, []domain.ToolID) {
+		var adapters []port.ToolAdapter
+		var disabled []domain.ToolID
+		for _, id := range domain.AllToolIDs() {
+			ov := st.Tools[id]
+			if ov.Disabled {
+				disabled = append(disabled, id)
+				continue
+			}
+			adapters = append(adapters, constructors[id](shared.Options{
+				Home:      home,
+				ConfigDir: ov.ConfigDir,
+				Binary:    ov.Binary,
+				Getenv:    getenv,
+				Runner:    execx.OSRunner{},
+				Remote:    rem,
+				Timeout:   time.Duration(st.CommandTimeout),
+			}))
 		}
-		out = append(out, constructors[id](shared.Options{
-			Home:      home,
-			ConfigDir: ov.ConfigDir,
-			Binary:    ov.Binary,
-			Getenv:    getenv,
-			Runner:    execx.OSRunner{},
-			Remote:    rem,
-			Timeout:   timeout,
-		}))
+		return adapters, disabled
 	}
-	return out
-}
-
-// disabledTools lists the tools st turns off, which buildAdapters skips.
-func disabledTools(st domain.Settings) []domain.ToolID {
-	var out []domain.ToolID
-	for _, id := range domain.AllToolIDs() {
-		if st.Tools[id].Disabled {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // homeFromArgs finds --home DIR or --home=DIR before cobra parses the line,

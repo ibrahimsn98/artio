@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -28,18 +30,22 @@ func TestHomeFromArgs(t *testing.T) {
 	}
 }
 
-func TestBuildAdapters_SkipsDisabled(t *testing.T) {
+func TestToolSet_SkipsDisabled(t *testing.T) {
 	st := domain.DefaultSettings()
 	st.Tools = map[domain.ToolID]domain.ToolOverride{
 		domain.Codex: {Disabled: true},
 		domain.Pi:    {ConfigDir: "/x"},
 	}
 	ids := map[domain.ToolID]bool{}
-	for _, a := range buildAdapters(t.TempDir(), st, func(string) string { return "" }, t.TempDir()) {
+	adapters, disabled := newToolSet(t.TempDir(), func(string) string { return "" }, t.TempDir())(st)
+	for _, a := range adapters {
 		ids[a.ID()] = true
 	}
 	if ids[domain.Codex] || len(ids) != 4 || !ids[domain.Pi] {
 		t.Fatalf("ids = %v", ids)
+	}
+	if len(disabled) != 1 || disabled[0] != domain.Codex {
+		t.Fatalf("disabled = %v", disabled)
 	}
 }
 
@@ -117,4 +123,40 @@ func TestRun_DisabledToolMessage(t *testing.T) {
 func noToolBinaries(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", t.TempDir())
+}
+
+// TestWire_SettingsChangeRebuildsTools pins I7: a settings change made
+// through the app (as PUT /settings does on a running server) reaches the
+// registry without a restart.
+func TestWire_SettingsChangeRebuildsTools(t *testing.T) {
+	noToolBinaries(t)
+	home := t.TempDir()
+	env := map[string]string{"XDG_CONFIG_HOME": home + "/cfg", "XDG_CACHE_HOME": home + "/cache"}
+	g := wire(home, func(k string) string { return env[k] })
+	if g.settingsErr != nil {
+		t.Fatal(g.settingsErr)
+	}
+	if _, err := g.reg.Get(domain.OMP); err != nil {
+		t.Fatalf("omp before: %v", err)
+	}
+	if err := g.app.Settings.Set(context.Background(), "tools.omp.disabled", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.reg.Get(domain.OMP); err == nil || !strings.Contains(err.Error(), "disabled in settings") {
+		t.Fatalf("omp after disabling: err = %v", err)
+	}
+	if _, err := g.app.MCP.List(context.Background(), domain.OMP, false); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("MCP.List(omp) after disabling: err = %v", err)
+	}
+	for _, a := range g.reg.All() {
+		if a.ID() == domain.OMP {
+			t.Fatal("All still lists omp")
+		}
+	}
+	if err := g.app.Settings.Set(context.Background(), "tools.omp.disabled", "false"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.reg.Get(domain.OMP); err != nil {
+		t.Fatalf("omp after enabling again: %v", err)
+	}
 }

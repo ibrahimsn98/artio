@@ -351,13 +351,15 @@ type ResourceKind string
 // Scope defines model for Scope.
 type Scope string
 
-// Settings defines model for Settings.
+// Settings A saved change applies at once (tools are rebuilt with the new overrides, disabled set and command timeout), except port.
 type Settings struct {
 	// CommandTimeout Go duration, e.g. "2m".
-	CommandTimeout string                  `json:"commandTimeout"`
-	Path           *string                 `json:"path,omitempty"`
-	Port           int                     `json:"port"`
-	Tools          map[string]ToolOverride `json:"tools"`
+	CommandTimeout string  `json:"commandTimeout"`
+	Path           *string `json:"path,omitempty"`
+
+	// Port First port artio serve tries. A change applies on the next artio serve; the running server keeps its port.
+	Port  int                     `json:"port"`
+	Tools map[string]ToolOverride `json:"tools"`
 
 	// UpdateStaleAfter Go duration, e.g. "6h".
 	UpdateStaleAfter string `json:"updateStaleAfter"`

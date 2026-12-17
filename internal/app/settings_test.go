@@ -144,3 +144,39 @@ func TestSettingKeys_RoundTripThroughSet(t *testing.T) {
 		t.Fatalf("unknown key err = %v", err)
 	}
 }
+
+// TestSettingsService_OnChange pins I7: the hook sees every saved change,
+// once, with the settings as saved, and nothing that failed.
+func TestSettingsService_OnChange(t *testing.T) {
+	e := newEnv(t)
+	var seen []domain.Settings
+	e.app.Settings.OnChange(func(st domain.Settings) { seen = append(seen, st) })
+
+	put := domain.DefaultSettings()
+	put.Port = 9000
+	if err := e.app.Settings.Put(ctx, put); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Settings.Set(ctx, "tools.omp.disabled", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[0].Port != 9000 || !seen[1].Tools[domain.OMP].Disabled || seen[1].Port != 9000 {
+		t.Fatalf("seen %+v", seen)
+	}
+
+	bad := domain.DefaultSettings()
+	bad.Port = 0
+	if err := e.app.Settings.Put(ctx, bad); err == nil {
+		t.Fatal("invalid Put saved")
+	}
+	if err := e.app.Settings.Set(ctx, "port", "nope"); err == nil {
+		t.Fatal("invalid Set saved")
+	}
+	e.settings.Err = map[string]error{"Save": errors.New("disk full")}
+	if err := e.app.Settings.Put(ctx, put); err == nil {
+		t.Fatal("failed Save reported success")
+	}
+	if len(seen) != 2 {
+		t.Fatalf("a failed change ran the hook: %+v", seen[2:])
+	}
+}
