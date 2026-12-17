@@ -31,7 +31,7 @@ linters:
         app:
           files:
             - "**/internal/app/**"
-            - "!**/_test.go"
+            - "!$test"
           deny:
             - pkg: github.com/ibrahimsn98/artio/internal/adapter
               desc: internal/app may import only internal/domain and internal/app/port
@@ -44,7 +44,7 @@ linters:
         apidto:
           files:
             - "**/internal/adapter/apidto/**"
-            - "!**/_test.go"
+            - "!$test"
           deny:
             - pkg: github.com/ibrahimsn98/artio/internal/app
               desc: apidto may import only internal/domain and the oapi-codegen runtime
@@ -84,7 +84,7 @@ linters:
             - "**/internal/**"
             - "!**/internal/adapter/**"
             - "!**/internal/e2e/**"
-            - "!**/_test.go"
+            - "!$test"
           deny:
             - pkg: github.com/ibrahimsn98/artio/internal/adapter
               desc: only cmd/artio may import concrete adapters
