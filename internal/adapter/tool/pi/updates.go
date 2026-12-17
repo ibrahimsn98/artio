@@ -19,7 +19,7 @@ const updateParallelism = 4
 //   - an npm package pinned to an exact version compares npm's latest
 //     version with the pin (shared.SemverState);
 //   - an unpinned npm package, one pinned to a range or tag, and a git
-//     source are StateUnknown and not looked up;
+//     source are StateUnknown, with the reason, and not looked up;
 //   - local paths are not checked;
 //   - shared skills are compared by commit (CheckSharedSkills).
 //
@@ -55,12 +55,15 @@ func (a *Adapter) checkPlugins(ctx context.Context, plugins []domain.Plugin) []d
 		}
 		seen[pl.ID] = true
 		st := domain.UpdateStatus{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: pl.ID, Current: pl.Version, State: domain.StateUnknown}
-		if shared.ExactPin(pl.Version) {
-			if a.o.Remote == nil {
-				st.Error = "no remote client configured for update checks"
-			} else {
-				pending = append(pending, len(out))
-			}
+		switch {
+		case !strings.HasPrefix(pl.Source, "npm:"):
+			st.Error = "not an npm package; no version to compare"
+		case !shared.ExactPin(pl.Version):
+			st.Error = shared.UnpinnedReason(pl.Version, "nothing to compare")
+		case a.o.Remote == nil:
+			st.Error = "no remote client configured for update checks"
+		default:
+			pending = append(pending, len(out))
 		}
 		out = append(out, st)
 	}
@@ -76,6 +79,9 @@ func (a *Adapter) checkPlugins(ctx context.Context, plugins []domain.Plugin) []d
 			}
 			out[i].Latest = latest
 			out[i].State = shared.SemverState(out[i].Current, latest)
+			if out[i].State == domain.StateUnknown {
+				out[i].Error = shared.NPMLatestReason(out[i].Current, latest)
+			}
 			return nil
 		})
 	}

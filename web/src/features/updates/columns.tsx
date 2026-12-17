@@ -2,26 +2,23 @@ import type { components } from "@/api/schema";
 import type { DataTableColumn } from "@/components/data-table";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
 
-function StateBadge({ item }: { item: UpdateStatus }) {
-  const badge = (
-    <Badge variant={item.state === "available" ? "default" : "outline"}>
-      {item.state}
-    </Badge>
-  );
-  if (!item.error) return badge;
+// The state, and under it why an item is unknown or failed, as text anyone
+// can read (a tooltip on a badge is out of keyboard reach).
+function StateCell({ item }: { item: UpdateStatus }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{badge}</TooltipTrigger>
-      <TooltipContent>{item.error}</TooltipContent>
-    </Tooltip>
+    <div className="space-y-1">
+      <Badge variant={item.state === "available" ? "default" : "outline"}>
+        {item.state}
+      </Badge>
+      {item.error ? (
+        <p className="max-w-xs whitespace-normal break-words text-xs text-muted-foreground">
+          {item.error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -39,7 +36,7 @@ export function updateColumns(
       id: "state",
       header: "State",
       accessorFn: (u) => u.state,
-      cell: ({ row }) => <StateBadge item={row.original} />,
+      cell: ({ row }) => <StateCell item={row.original} />,
     },
     actionsColumn((u) => u.ref, actionsFor),
   ];

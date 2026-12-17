@@ -115,7 +115,12 @@ function useReport() {
       HttpResponse.json(
         report(false, [
           item({}),
-          item({ ref: "weird", state: "unknown", latest: "" }),
+          item({
+            ref: "weird",
+            state: "unknown",
+            latest: "",
+            error: "Codex records no upstream version for plugins",
+          }),
           item({
             ref: "broken",
             state: "error",
@@ -143,14 +148,15 @@ it("updates table hides unknown by default", async () => {
   expect(screen.getByText("broken")).toBeTruthy();
 });
 
-it("shows the item error in a tooltip", async () => {
+it("shows why an item is unknown or failed as visible text", async () => {
   useReport();
-  const user = userEvent.setup();
   renderWithClient(<Host initial={{ all: true }} />);
-  await user.hover(await screen.findByText("error"));
-  expect(await screen.findAllByText("git ls-remote failed")).not.toHaveLength(
-    0,
-  );
+  const weird = (await screen.findByText("weird")).closest("tr") as HTMLElement;
+  expect(
+    within(weird).getByText("Codex records no upstream version for plugins"),
+  ).toBeTruthy();
+  const broken = screen.getByText("broken").closest("tr") as HTMLElement;
+  expect(within(broken).getByText("git ls-remote failed")).toBeTruthy();
 });
 
 it("updates a plugin through a confirm with the real command", async () => {

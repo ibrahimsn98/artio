@@ -85,10 +85,54 @@ func commitState(current, latest string) domain.UpdateState {
 	}
 }
 
+// commitReason explains a StateUnknown from commitState: which side has no
+// commit. It is "" when both do.
+func commitReason(current, latest string) string {
+	switch {
+	case current == "":
+		return "no installed commit is recorded"
+	case latest == "":
+		return "the upstream reported no commit"
+	}
+	return ""
+}
+
+// versionReason explains why compareVersions could not order current and
+// latest.
+func versionReason(current, latest string) string {
+	current, latest = strings.TrimSpace(current), strings.TrimSpace(latest)
+	switch cur, lat := isPlaceholderVersion(current), isPlaceholderVersion(latest); {
+	case cur && lat:
+		return "no version to compare"
+	case cur:
+		return "the installed version is unknown"
+	case lat:
+		return "the marketplace lists no version"
+	}
+	return fmt.Sprintf("versions %q and %q cannot be compared", current, latest)
+}
+
+// UnpinnedReason explains why an npm package without an exact version pin
+// is StateUnknown; then says what follows from it for the tool.
+func UnpinnedReason(pin, then string) string {
+	what := "not pinned to a version"
+	if pin != "" {
+		what = fmt.Sprintf("pinned to %q, not an exact version", pin)
+	}
+	return what + "; " + then
+}
+
+// NPMLatestReason explains an exact pin and npm's latest version that
+// SemverState cannot order.
+func NPMLatestReason(pin, latest string) string {
+	return fmt.Sprintf("npm's latest version %q cannot be compared with %q", latest, pin)
+}
+
 // CheckSharedSkills checks each domain.OriginShared skill by comparing the
 // commit the skill lock records with the upstream HEAD (one LsRemote per
 // repository). Other skills are skipped. A skill without a recorded
-// upstream, or whose upstream cannot be reached, is StateUnknown with Error.
+// upstream, or whose upstream cannot be reached, is StateUnknown with Error;
+// so is one whose lock entry records no commit.
 func CheckSharedSkills(ctx context.Context, o Options, skills []domain.Skill, tool domain.ToolID) []domain.UpdateStatus {
 	var out []domain.UpdateStatus
 	var pending []int // indexes into out awaiting their upstream head
@@ -122,6 +166,7 @@ func CheckSharedSkills(ctx context.Context, o Options, skills []domain.Skill, to
 		}
 		out[i].Latest = res.sha
 		out[i].State = commitState(out[i].Current, res.sha)
+		out[i].Error = commitReason(out[i].Current, res.sha)
 	}
 	return out
 }
@@ -161,9 +206,9 @@ type remoteManifest struct {
 // (compareVersions). When that is StateUnknown and the plugin has a
 // CommitSHA, a git source in the manifest (github, git, git-subdir or url)
 // is compared by commit: its pinned "sha", else LsRemote of its ref.
-// Anything that cannot be decided is StateUnknown, with Error when a source
-// failed; the check itself never fails. Items keep the input order,
-// marketplaces first.
+// Anything that cannot be decided is StateUnknown, with Error saying why: a
+// source that failed, or what was missing to compare; the check itself never
+// fails. Items keep the input order, marketplaces first.
 func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []domain.UpdateStatus {
 	n := len(in.Marketplaces)
 	remotes := make([]remoteManifest, n)
@@ -215,6 +260,7 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 			}
 			out[i].Latest = res.sha
 			out[i].State = commitState(out[i].Current, res.sha)
+			out[i].Error = commitReason(out[i].Current, res.sha)
 		}
 	}
 	return out
@@ -288,6 +334,13 @@ func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r
 		st.Latest = r.hash
 	}
 	st.State = commitState(local, st.Latest)
+	switch {
+	case st.State != domain.StateUnknown:
+	case local == "":
+		st.Error = "no local revision to compare"
+	default:
+		st.Error = commitReason(local, st.Latest)
+	}
 	return st
 }
 
@@ -319,11 +372,16 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 	entry := r.manifest.Plugins[idx]
 	st.Latest = entry.Version
 	st.State = compareVersions(p.Version, entry.Version)
-	if st.State != domain.StateUnknown || p.CommitSHA == "" {
+	if st.State != domain.StateUnknown {
+		return st, nil
+	}
+	if p.CommitSHA == "" {
+		st.Error = versionReason(p.Version, entry.Version) + ", and no installed commit is recorded"
 		return st, nil
 	}
 	src, ok := pluginGitSource(entry.Source)
 	if !ok {
+		st.Error = noUpstreamReason(entry.Source)
 		return st, nil
 	}
 	st.Current, st.Latest = p.CommitSHA, ""
@@ -333,6 +391,21 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 		return st, nil
 	}
 	return st, &gitRef{url: src.URL, ref: src.Ref}
+}
+
+// noUpstreamReason explains a plugin entry whose source is not a git
+// repository, so no upstream commit can be compared.
+func noUpstreamReason(raw json.RawMessage) string {
+	src, ok := parseClaudeSource(raw)
+	switch {
+	case !ok || src.Source == "":
+		return "marketplace entry has no usable source; no upstream to compare"
+	case src.Source == "local" || src.Source == "directory" || src.Source == "file":
+		return "marketplace entry is a local path; no upstream to compare"
+	case src.Source == "github" || src.Source == "git" || src.Source == "git-subdir" || src.Source == "url":
+		return "marketplace entry names no repository; no upstream to compare"
+	}
+	return fmt.Sprintf("marketplace entry is a %q source; no upstream to compare", src.Source)
 }
 
 // pluginGitSource returns a plugin entry's source when it is a git

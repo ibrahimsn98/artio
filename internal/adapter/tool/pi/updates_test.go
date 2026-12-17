@@ -113,8 +113,8 @@ func TestPi_UpdatesCheck(t *testing.T) {
 		map[string]string{skillsURL + "#HEAD": shaB})
 	want := []domain.UpdateStatus{
 		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:@foo/pi-tools@1.0.0", Current: "1.0.0", Latest: "1.1.0", State: domain.StateAvailable},
-		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "git:github.com/u/r", State: domain.StateUnknown},
-		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:bar", State: domain.StateUnknown},
+		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "git:github.com/u/r", State: domain.StateUnknown, Error: "not an npm package; no version to compare"},
+		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:bar", State: domain.StateUnknown, Error: "not pinned to a version; nothing to compare"},
 		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:baz@2.0.0", Current: "2.0.0", Latest: "2.0.0", State: domain.StateUpToDate},
 		{Tool: domain.Pi, Kind: domain.KindSkill, Ref: "shared1", Current: shaA, Latest: shaB, State: domain.StateAvailable},
 	}
@@ -153,12 +153,18 @@ func TestPi_UpdatesCheck_Pins(t *testing.T) {
 		"npm:a@^1.2.0", "npm:b@latest", "npm:c@1.2.0", {"source": "npm:d@2.0.0-beta.1"},
 		"npm:c@1.2.0", "npm:e@1.0.0", "./local", "/abs/path", "https://github.com/u/r@v1"]}`)
 	want := []domain.UpdateStatus{
-		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:a@^1.2.0", Current: "^1.2.0", State: domain.StateUnknown},
-		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:b@latest", Current: "latest", State: domain.StateUnknown},
+		{
+			Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:a@^1.2.0", Current: "^1.2.0", State: domain.StateUnknown,
+			Error: `pinned to "^1.2.0", not an exact version; nothing to compare`,
+		},
+		{
+			Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:b@latest", Current: "latest", State: domain.StateUnknown,
+			Error: `pinned to "latest", not an exact version; nothing to compare`,
+		},
 		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:c@1.2.0", Current: "1.2.0", Latest: "1.3.0-rc.1", State: domain.StateUpToDate},
 		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:d@2.0.0-beta.1", Current: "2.0.0-beta.1", Latest: "2.0.0", State: domain.StateAvailable},
 		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "npm:e@1.0.0", Current: "1.0.0", Latest: "0.9.0", State: domain.StateUpToDate},
-		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "https://github.com/u/r@v1", State: domain.StateUnknown},
+		{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: "https://github.com/u/r@v1", State: domain.StateUnknown, Error: "not an npm package; no version to compare"},
 	}
 	if got := pluginStatuses(t, a); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
@@ -183,8 +189,8 @@ func TestPi_UpdatesCheck_NoRemote(t *testing.T) {
 	if s := got[0]; s.State != domain.StateUnknown || !strings.Contains(s.Error, "no remote client") {
 		t.Fatalf("pinned package = %+v", s)
 	}
-	if s := got[2]; s.Error != "" {
-		t.Fatalf("unpinned package = %+v, want no error", s)
+	if s := got[2]; s.Error != "not pinned to a version; nothing to compare" {
+		t.Fatalf("unpinned package = %+v, want why it is unknown", s)
 	}
 	if s := got[4]; s.Ref != "shared1" || s.State != domain.StateUnknown || !strings.Contains(s.Error, "no remote client") {
 		t.Fatalf("skill = %+v", s)
@@ -238,5 +244,17 @@ func TestExactPin(t *testing.T) {
 		if got := shared.ExactPin(pin); got != want {
 			t.Errorf("exactPin(%q) = %t, want %t", pin, got, want)
 		}
+	}
+}
+
+// A latest version npm reports that cannot be ordered with the pin leaves
+// the package unknown, saying so.
+func TestPi_UpdatesCheck_LatestNotSemver(t *testing.T) {
+	a, home, _, _ := remoteAdapter(t, map[string]string{"c": "nightly"}, nil)
+	writeFile(t, agentDir(home)+"/settings.json", `{"packages": ["npm:c@1.2.0"]}`)
+	got := pluginStatuses(t, a)
+	want := `npm's latest version "nightly" cannot be compared with "1.2.0"`
+	if len(got) != 1 || got[0].State != domain.StateUnknown || got[0].Error != want {
+		t.Fatalf("got %+v, want unknown with %q", got, want)
 	}
 }

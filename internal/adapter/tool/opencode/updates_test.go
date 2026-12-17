@@ -47,7 +47,10 @@ func pluginStatuses(t *testing.T, a *Adapter) []domain.UpdateStatus {
 func TestOpenCode_UpdatesCheck(t *testing.T) {
 	a, _, rem, run := remoteAdapter(t, homeV1, map[string]string{"@scope/bar": "1.3.0"}, map[string]string{skillsURL + "#HEAD": shaB})
 	want := []domain.UpdateStatus{
-		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "opencode-foo", State: domain.StateUnknown},
+		{
+			Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "opencode-foo", State: domain.StateUnknown,
+			Error: "not pinned to a version; OpenCode updates it when it starts",
+		},
 		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "@scope/bar@1.2.0", Current: "1.2.0", Latest: "1.3.0", State: domain.StateAvailable},
 		{Tool: domain.OpenCode, Kind: domain.KindSkill, Ref: "shared1", Current: shaA, Latest: shaB, State: domain.StateAvailable},
 	}
@@ -68,7 +71,10 @@ func TestOpenCode_UpdatesCheck(t *testing.T) {
 func TestOpenCode_UpdatesCheck_V2(t *testing.T) {
 	a, _, rem, _ := remoteAdapter(t, homeV2, map[string]string{"opencode-wakatime": "2.0.1"}, nil)
 	want := []domain.UpdateStatus{
-		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "opencode-acme-plugin", State: domain.StateUnknown},
+		{
+			Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "opencode-acme-plugin", State: domain.StateUnknown,
+			Error: "not pinned to a version; OpenCode updates it when it starts",
+		},
 		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "opencode-wakatime@2.0.1", Current: "2.0.1", Latest: "2.0.1", State: domain.StateUpToDate},
 		{
 			Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "@acme/opencode-plugin@1.0.0", Current: "1.0.0",
@@ -90,8 +96,14 @@ func TestOpenCode_UpdatesCheck_Pins(t *testing.T) {
 	a, home, rem, _ := remoteAdapter(t, homeV1, map[string]string{"c": "1.3.0-rc.1", "d": "2.0.0", "e": "0.9.0"}, nil)
 	writeFile(t, v1File(home), `{"plugin": ["a@^1.2.0", "b@latest", "c@1.2.0", "d@2.0.0-beta.1", "c@1.2.0", "e@1.0.0", ["f@1.0.0", {}]]}`)
 	want := []domain.UpdateStatus{
-		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "a@^1.2.0", Current: "^1.2.0", State: domain.StateUnknown},
-		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "b@latest", Current: "latest", State: domain.StateUnknown},
+		{
+			Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "a@^1.2.0", Current: "^1.2.0", State: domain.StateUnknown,
+			Error: `pinned to "^1.2.0", not an exact version; OpenCode updates it when it starts`,
+		},
+		{
+			Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "b@latest", Current: "latest", State: domain.StateUnknown,
+			Error: `pinned to "latest", not an exact version; OpenCode updates it when it starts`,
+		},
 		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "c@1.2.0", Current: "1.2.0", Latest: "1.3.0-rc.1", State: domain.StateUpToDate},
 		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "d@2.0.0-beta.1", Current: "2.0.0-beta.1", Latest: "2.0.0", State: domain.StateAvailable},
 		{Tool: domain.OpenCode, Kind: domain.KindPlugin, Ref: "e@1.0.0", Current: "1.0.0", Latest: "0.9.0", State: domain.StateUpToDate},
@@ -119,8 +131,8 @@ func TestOpenCode_UpdatesCheck_NoRemote(t *testing.T) {
 	if s := got[1]; s.Ref != "@scope/bar@1.2.0" || s.State != domain.StateUnknown || !strings.Contains(s.Error, "no remote client") {
 		t.Fatalf("plugin = %+v, want unknown naming the missing remote client", s)
 	}
-	if s := got[0]; s.Error != "" {
-		t.Fatalf("unpinned plugin = %+v, want no error", s)
+	if s := got[0]; s.Error != "not pinned to a version; OpenCode updates it when it starts" {
+		t.Fatalf("unpinned plugin = %+v, want why it is unknown", s)
 	}
 	if s := got[2]; s.Ref != "shared1" || s.State != domain.StateUnknown || !strings.Contains(s.Error, "no remote client") {
 		t.Fatalf("skill = %+v", s)
@@ -174,5 +186,17 @@ func TestExactPin(t *testing.T) {
 		if got := shared.ExactPin(pin); got != want {
 			t.Errorf("exactPin(%q) = %t, want %t", pin, got, want)
 		}
+	}
+}
+
+// A latest version npm reports that cannot be ordered with the pin leaves
+// the plugin unknown, saying so.
+func TestOpenCode_UpdatesCheck_LatestNotSemver(t *testing.T) {
+	a, home, _, _ := remoteAdapter(t, homeV1, map[string]string{"c": "nightly"}, nil)
+	writeFile(t, v1File(home), `{"plugin": ["c@1.2.0"]}`)
+	got := pluginStatuses(t, a)
+	want := `npm's latest version "nightly" cannot be compared with "1.2.0"`
+	if len(got) != 1 || got[0].State != domain.StateUnknown || got[0].Error != want {
+		t.Fatalf("got %+v, want unknown with %q", got, want)
 	}
 }

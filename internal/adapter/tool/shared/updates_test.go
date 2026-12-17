@@ -77,7 +77,7 @@ func TestCheckSharedSkills_NoRemote(t *testing.T) {
 func TestCheckSharedSkills_NoCommitIsUnknown(t *testing.T) {
 	rem := &fakeRemote{shas: map[string]string{"https://x/r.git#HEAD": shaA}}
 	got := CheckSharedSkills(context.Background(), Options{Remote: rem}, []domain.Skill{sharedSkill("s1", "https://x/r.git", "")}, domain.Pi)
-	if len(got) != 1 || got[0].State != domain.StateUnknown || got[0].Latest != shaA {
+	if len(got) != 1 || got[0].State != domain.StateUnknown || got[0].Latest != shaA || got[0].Error != "no installed commit is recorded" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -180,18 +180,19 @@ func TestCheckClaudeFormat_UnknownVersionComparesCommit(t *testing.T) {
 	in.Plugins[4].Name = "lsfail" // git source, but no CommitSHA: no ls-remote
 	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
 
-	check := func(ref, cur, latest string, state domain.UpdateState) {
+	check := func(ref, cur, latest string, state domain.UpdateState, errMsg string) {
 		t.Helper()
 		st := got["plugin:"+ref]
-		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != "" {
-			t.Errorf("%s = %+v, want current %q latest %q state %s", ref, st, cur, latest, state)
+		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != errMsg {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q", ref, st, cur, latest, state, errMsg)
 		}
 	}
-	check("urlsrc@m1", shaA, shaB, domain.StateAvailable)
-	check("ghsrc@m1", shaC, shaC, domain.StateUpToDate)
-	check("pinned@m1", shaA, "aaaaaaa", domain.StateUpToDate)
-	check("rel@m1", "unknown", "", domain.StateUnknown)
-	check("nosha@m1", "unknown", "", domain.StateUnknown)
+	check("urlsrc@m1", shaA, shaB, domain.StateAvailable, "")
+	check("ghsrc@m1", shaC, shaC, domain.StateUpToDate, "")
+	check("pinned@m1", shaA, "aaaaaaa", domain.StateUpToDate, "")
+	// Every unknown says why.
+	check("rel@m1", "unknown", "", domain.StateUnknown, "marketplace entry is a local path; no upstream to compare")
+	check("nosha@m1", "unknown", "", domain.StateUnknown, "no version to compare, and no installed commit is recorded")
 
 	calls := rem.callLog()
 	slices.Sort(calls)
@@ -327,7 +328,7 @@ func TestCheckClaudeFormat_MarketplaceSources(t *testing.T) {
 	check("m4file", m4Hash, m4Hash, domain.StateUpToDate, "")
 	check("m5", shaC[:12], shaC, domain.StateUpToDate, "")
 	check("m6", shaA, shaB, domain.StateAvailable, "")
-	check("m7", "", shaA, domain.StateUnknown, "")
+	check("m7", "", shaA, domain.StateUnknown, "no local revision to compare")
 	check("badjson", "", "", domain.StateUnknown, "parse marketplace manifest")
 	check("localerr", "", shaA, domain.StateUnknown, "rev-parse failed")
 	check("nosrc", "", "", domain.StateUnknown, "unsupported marketplace source")
@@ -362,5 +363,42 @@ func TestCheckClaudeFormat_Order(t *testing.T) {
 	want := []string{"marketplace:m1", "plugin:same@m1", "plugin:new@m1"}
 	if !slices.Equal(refs, want) {
 		t.Fatalf("order = %v, want %v", refs, want)
+	}
+}
+
+// Every plugin that ends up unknown without a failed source says why, in
+// words: the version comparison that failed and, when no commit comparison
+// could follow, why not.
+func TestCheckClaudeFormat_UnknownReasons(t *testing.T) {
+	const manifest = `{"name": "m1", "plugins": [
+		{"name": "nover", "source": "./nover"},
+		{"name": "mixed", "version": "a1b2c3d", "source": "./mixed"},
+		{"name": "npmsrc", "version": "2.0.0", "source": {"source": "npm", "package": "npmsrc"}},
+		{"name": "dirsrc", "source": {"source": "directory", "path": "/x"}},
+		{"name": "bad", "source": 42},
+		{"name": "norepo", "source": {"source": "git"}}
+	]}`
+	rem := &fakeRemote{files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(manifest), sha: shaB}}}
+	in := m1Input(
+		plugin("nover@m1", "1.0.0", ""),
+		plugin("mixed@m1", "1.0.0", ""),
+		plugin("npmsrc@m1", "unknown", shaA),
+		plugin("dirsrc@m1", "1.0.0", shaA),
+		plugin("bad@m1", "1.0.0", shaA),
+		plugin("norepo@m1", "1.0.0", shaA),
+	)
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+	want := map[string]string{
+		"nover@m1":  "the marketplace lists no version, and no installed commit is recorded",
+		"mixed@m1":  `versions "1.0.0" and "a1b2c3d" cannot be compared, and no installed commit is recorded`,
+		"npmsrc@m1": `marketplace entry is a "npm" source; no upstream to compare`,
+		"dirsrc@m1": "marketplace entry is a local path; no upstream to compare",
+		"bad@m1":    "marketplace entry has no usable source; no upstream to compare",
+		"norepo@m1": "marketplace entry names no repository; no upstream to compare",
+	}
+	for ref, msg := range want {
+		if st := got["plugin:"+ref]; st.State != domain.StateUnknown || st.Error != msg {
+			t.Errorf("%s = %+v, want unknown with error %q", ref, st, msg)
+		}
 	}
 }

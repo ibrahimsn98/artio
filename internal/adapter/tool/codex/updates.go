@@ -12,12 +12,19 @@ import (
 // updateParallelism bounds concurrent upstream lookups within one check.
 const updateParallelism = 4
 
+// Why Codex items are StateUnknown even when every lookup succeeds.
+const (
+	noRevisionReason = "Codex records no installed revision for marketplaces"
+	noUpstreamReason = "Codex records no upstream version for plugins"
+)
+
 // Check reports the update state of what Codex lists. Codex records no
 // installed revision for a git marketplace and no upstream version for a
 // plugin, so neither can be compared:
 //   - a git marketplace is StateUnknown with Latest, its upstream head at
-//     its ref (Remote.LsRemote);
-//   - a plugin is StateUnknown with Current, its cached version;
+//     its ref (Remote.LsRemote), and noRevisionReason;
+//   - a plugin is StateUnknown with Current, its cached version, and
+//     noUpstreamReason;
 //   - shared-installer skills are compared by commit (CheckSharedSkills).
 //
 // Local marketplaces cannot be upgraded and are not listed. Reading Codex's
@@ -40,6 +47,7 @@ func (p updatePort) Check(ctx context.Context) ([]domain.UpdateStatus, error) {
 	for _, pl := range plugins {
 		out = append(out, domain.UpdateStatus{
 			Tool: domain.Codex, Kind: domain.KindPlugin, Ref: pl.ID, Current: pl.Version, State: domain.StateUnknown,
+			Error: noUpstreamReason,
 		})
 	}
 	return append(out, shared.CheckSharedSkills(ctx, p.o, skills, domain.Codex)...), nil
@@ -72,7 +80,7 @@ func (a *Adapter) checkMarketplaces(ctx context.Context, mkts []domain.Marketpla
 			if err != nil {
 				out[i].Error = err.Error()
 			} else {
-				out[i].Latest = sha
+				out[i].Latest, out[i].Error = sha, noRevisionReason
 			}
 			return nil
 		})

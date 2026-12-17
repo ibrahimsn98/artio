@@ -93,12 +93,16 @@ func statuses(t *testing.T, a *Adapter) []domain.UpdateStatus {
 // unknown, plugins are unknown, and shared skills are compared by commit.
 // Local marketplaces cannot be upgraded and are not listed.
 func TestCodex_UpdatesCheck(t *testing.T) {
+	if noRevisionReason != "Codex records no installed revision for marketplaces" ||
+		noUpstreamReason != "Codex records no upstream version for plugins" {
+		t.Fatalf("reasons = %q, %q", noRevisionReason, noUpstreamReason)
+	}
 	a, _, rem, run := updateFixture(t, map[string]string{teamURL + "#main": shaB, skillsURL + "#HEAD": shaB})
 	got := statuses(t, a)
 	want := []domain.UpdateStatus{
-		{Tool: domain.Codex, Kind: domain.KindMarketplace, Ref: "team", Latest: shaB, State: domain.StateUnknown},
-		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "browser@openai-bundled", Current: "26.1212.41730", State: domain.StateUnknown},
-		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "lint@local-mkt", State: domain.StateUnknown},
+		{Tool: domain.Codex, Kind: domain.KindMarketplace, Ref: "team", Latest: shaB, State: domain.StateUnknown, Error: noRevisionReason},
+		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "browser@openai-bundled", Current: "26.1212.41730", State: domain.StateUnknown, Error: noUpstreamReason},
+		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "lint@local-mkt", State: domain.StateUnknown, Error: noUpstreamReason},
 		{Tool: domain.Codex, Kind: domain.KindSkill, Ref: "s2", Current: shaA, Latest: shaB, State: domain.StateAvailable},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -142,7 +146,7 @@ source_type = "git"
 source = "owner/repo"
 `)
 	got := statuses(t, a)
-	want := domain.UpdateStatus{Tool: domain.Codex, Kind: domain.KindMarketplace, Ref: "gh", Latest: shaA, State: domain.StateUnknown}
+	want := domain.UpdateStatus{Tool: domain.Codex, Kind: domain.KindMarketplace, Ref: "gh", Latest: shaA, State: domain.StateUnknown, Error: noRevisionReason}
 	if len(got) == 0 || got[0] != want {
 		t.Fatalf("got %+v, want first %+v", got, want)
 	}
