@@ -1,4 +1,21 @@
+import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+import { tools } from "./fixtures";
 
-// No default handlers: each test registers what it needs with server.use().
-export const server = setupServer();
+// Fixture-backed defaults; tests override with server.use().
+export const handlers = [
+  http.get("/api/v1/tools", () => HttpResponse.json(tools)),
+  http.get("/api/v1/updates", () =>
+    HttpResponse.json({ stale: false, items: [] }),
+  ),
+  http.get("/api/v1/settings", () =>
+    HttpResponse.json({
+      port: 7777,
+      updateStaleAfter: "6h",
+      commandTimeout: "2m",
+      tools: {},
+    }),
+  ),
+];
+
+export const server = setupServer(...handlers);

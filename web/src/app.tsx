@@ -5,6 +5,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { useState } from "react";
+import { ApiError } from "@/api/client";
 import { Toaster } from "@/components/ui/sonner";
 import { routeTree } from "./routeTree.gen";
 
@@ -24,7 +25,18 @@ declare module "@tanstack/react-router" {
 }
 
 export function App({ initialPath }: { initialPath?: string }) {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            // 4xx errors are final; a 401 must reach the session gate at once.
+            retry: (n, e) =>
+              !(e instanceof ApiError && e.status < 500) && n < 2,
+          },
+        },
+      }),
+  );
   const [router] = useState(() => createAppRouter(initialPath));
   return (
     <QueryClientProvider client={queryClient}>
