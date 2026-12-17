@@ -1,21 +1,80 @@
 # artio
 
-artio is a single-binary CLI, with an embedded local web UI, that lists and manages
-marketplaces, plugins, skills and MCP servers across your local coding agents.
+One place to manage the marketplaces, plugins, skills and MCP servers of your
+local coding agents: Claude Code, Codex, OMP, OpenCode and Pi.
+
+artio is a single binary. Use it from the command line, or run `artio serve`
+for a local web UI embedded in the same binary. It reads each tool's own
+configuration and calls the tool's own CLI to make changes, so what you see is
+what the agent sees.
+
+macOS and Linux only.
+
+## Install
+
+Download a release binary for macOS or Linux (amd64 or arm64) from the
+[releases page](https://github.com/ibrahimsn98/artio/releases), unpack it and
+put `artio` on your `PATH`. Each release has a `checksums.txt`.
+
+Or install with Go:
+
+```sh
+go install github.com/ibrahimsn98/artio/cmd/artio@latest
+```
+
+`go install` gives you the full CLI, but not the web UI: `artio serve` then
+shows a placeholder page. Use a release binary, or `make build` from a clone,
+for the UI.
+
+## Quick start
+
+```sh
+artio tools          # which agents are installed, and what artio can do with each
+artio plugin list    # plugins across all detected tools
+artio serve          # open the web UI
+```
+
+`artio --help` lists the other commands (marketplaces, skills, MCP servers,
+update checks, config). Add `-o json` for machine-readable output.
 
 ## Supported tools
 
-| Tool        | Status  |
-|-------------|---------|
-| Claude Code | planned |
-| Codex       | planned |
-| OMP         | planned |
-| OpenCode    | planned |
-| Pi          | planned |
+| Tool | Marketplaces | Plugins | Plugin enable/disable | Skills | MCP servers | MCP enable/disable |
+|---|---|---|---|---|---|---|
+| Claude Code | yes | yes | yes | yes | yes | no |
+| Codex | yes | yes | yes | yes | yes | yes |
+| OMP | yes | yes | yes | yes | yes | no |
+| OpenCode | no | yes | no | yes | yes | yes |
+| Pi | no | yes | no | yes | yes | yes |
 
-## Status
+Marketplaces, plugin enable/disable and MCP enable/disable depend on what the
+tool itself offers. artio shows only what a tool supports. The table is generated
+from `artio tools -o json` (see `internal/e2e/testdata/tools.golden`).
 
-Under construction.
+## Security model
+
+`artio serve` is meant for you alone, on your machine.
+
+- It listens on `127.0.0.1` only.
+- Each launch creates a single-use login token, printed and opened as
+  `/auth?token=...`. It is exchanged for a separate random session cookie
+  (HttpOnly, SameSite=Strict, per port).
+- A Host header allowlist blocks DNS rebinding, and requests that change
+  state must carry a matching Origin.
+- Request bodies are JSON only, capped at 1 MiB, and the UI is served with a
+  strict Content Security Policy (`script-src 'self'`).
+- MCP secrets (environment variables, headers, and tool-declared secret fields)
+  are masked unless you explicitly reveal them.
+- Settings can point a tool at a different binary, which artio then runs.
+  That is a code-execution path, guarded by the session and Origin checks.
+
+See [SECURITY.md](SECURITY.md) for the full threat model and how to report a
+vulnerability.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), including how to add support for
+another tool. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
