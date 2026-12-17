@@ -28,13 +28,17 @@ type Config struct {
 	Dev bool
 }
 
-// NewServer returns the handler for /api/v1/*.
-func NewServer(a *app.App, _ Config) http.Handler {
-	api := apiHandler(a)
+// NewServer returns the server's handler: /auth, the REST API under
+// /api/v1, and the security checks in front of them (see security.go):
+// hostCheck on every route, then cookieAuth on /api, then originCheck.
+func NewServer(a *app.App, cfg Config) http.Handler {
+	g := newGuard(cfg)
+	api := noStore(g.cookieAuth(g.originCheck(apiHandler(a))))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/api", api)
-	return mux
+	mux.Handle("/auth", noStore(g.originCheck(http.HandlerFunc(g.auth))))
+	return baseHeaders(g.hostCheck(mux))
 }
 
 // apiHandler wires the strict handlers into the generated std-http router,
