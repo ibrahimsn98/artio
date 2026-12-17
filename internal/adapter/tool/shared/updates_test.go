@@ -617,7 +617,7 @@ func TestCheckClaudeFormat_InRepoPluginsReadPluginJSON(t *testing.T) {
 		at(m1URL, shaB, "."):                   {data: []byte(`{"version": "4.0.0"}`)},
 		at(m2URL, shaC, "plugins/fmt"):         {data: []byte(`{"version": "1.2.0"}`)},
 		at(m2URL, shaC, "tools/dotted"):        {data: []byte(`{"version": "1.0.0"}`)},
-	}}
+	}, shas: map[string]string{"https://github.com/o/gh.git#": shaA}}
 	in := ClaudeFormatInput{
 		Tool: domain.ClaudeCode,
 		Marketplaces: []domain.Marketplace{
@@ -634,7 +634,7 @@ func TestCheckClaudeFormat_InRepoPluginsReadPluginJSON(t *testing.T) {
 			plugin("root@m1", "4.0.0", shaA), // the marketplace root is the plugin
 			plugin("escape@m1", "1.0.0", shaA),
 			plugin("bare@m1", "1.0.0", shaA),
-			plugin("gh@m1", "1.0.0", shaA), // a plugin from another repository is unchanged
+			plugin("gh@m1", "1.0.0", shaA), // from another repository, at the installed commit
 			plugin("fmt@m2", "1.0.0", shaA),
 			plugin("dotted@m2", "1.0.0", shaA),
 		},
@@ -673,6 +673,7 @@ func TestCheckClaudeFormat_InRepoPluginsReadPluginJSON(t *testing.T) {
 			pj("plugins/newer"), pj("plugins/none"), pj("plugins/placeholder"),
 		}, ","),
 		"fetchfiles " + m2URL + "#" + shaC + "#" + pj("plugins/fmt") + "," + pj("tools/dotted"),
+		"ls https://github.com/o/gh.git#",
 	}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("remote calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
@@ -917,5 +918,111 @@ func TestFilesUnder(t *testing.T) {
 	}
 	if got := filesUnder(tree, "."); !reflect.DeepEqual(got, tree) {
 		t.Errorf("under .: got %v, want the whole tree", got)
+	}
+}
+
+// entryVersionManifest lists plugins from their own repositories whose
+// entries declare a version.
+const entryVersionManifest = `{"name": "m1", "plugins": [
+  {"name": "ahead", "version": "1.0.0", "source": {"source": "url", "url": "https://example.com/ahead.git"}},
+  {"name": "behind", "version": "2.0.0", "source": {"source": "github", "repo": "o/behind"}},
+  {"name": "agree", "version": "3.0.0", "source": {"source": "url", "url": "https://example.com/agree.git"}},
+  {"name": "fallback", "version": " 4.1.0 ", "source": {"source": "url", "url": "https://example.com/fallback.git"}},
+  {"name": "unreachable", "version": "5.0.0", "source": {"source": "url", "url": "https://example.com/unreachable.git"}},
+  {"name": "pinned", "version": "6.0.0", "source": {"source": "url", "url": "https://example.com/pinned.git", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+  {"name": "nocommit", "version": "7.0.0", "source": {"source": "git-subdir", "url": "https://example.com/mono.git", "path": "p/nocommit", "ref": "main"}},
+  {"name": "placeholder", "version": "8.0.0", "source": {"source": "url", "url": "https://example.com/placeholder.git"}},
+  {"name": "localsrc", "version": "1.0.0", "source": {"source": "directory", "path": "/opt/plugins/localsrc"}},
+  {"name": "entrybumped", "version": "2.1.0", "source": {"source": "url", "url": "https://example.com/entrybumped.git"}},
+  {"name": "entrydiffers", "version": "9.1.0", "source": {"source": "url", "url": "https://example.com/entrydiffers.git"}}
+]}`
+
+// A plugin from its own repository is compared with the version Claude Code
+// computes for it there, even when its entry declares one: plugin.json's
+// version first, then the entry's, then the commit. Its repository not
+// answering makes it unknown.
+func TestCheckClaudeFormat_PluginJSONWinsOverEntry(t *testing.T) {
+	const pj = ".claude-plugin/plugin.json"
+	manifest := func(body string) fakeFile { return fakeFile{data: []byte(body), sha: shaB} }
+	rem := &fakeRemote{
+		files: map[string]fakeFile{
+			m1URL + "##" + manifestRel:                           {data: []byte(entryVersionManifest), sha: shaB},
+			"https://example.com/ahead.git##" + pj:               manifest(`{"version": "1.1.0"}`),
+			"https://github.com/o/behind.git##" + pj:             manifest(`{"version": "1.0.0"}`),
+			"https://example.com/fallback.git##" + pj:            manifest(`{"name": "fallback"}`),
+			"https://example.com/mono.git#main#p/nocommit/" + pj: manifest(`{"version": "7.1.0"}`),
+			"https://example.com/placeholder.git##" + pj:         manifest(`{"version": "0.0.0"}`),
+			"https://example.com/entrybumped.git##" + pj:         manifest(`{"name": "entrybumped"}`),
+			"https://example.com/entrydiffers.git##" + pj:        manifest(`{"version": "9.0.0"}`),
+		},
+		shas: map[string]string{
+			"https://example.com/ahead.git#":        shaB,
+			"https://github.com/o/behind.git#":      shaB,
+			"https://example.com/agree.git#":        shaB,
+			"https://example.com/fallback.git#":     shaB,
+			"https://example.com/placeholder.git#":  shaB,
+			"https://example.com/entrybumped.git#":  shaB,
+			"https://example.com/entrydiffers.git#": shaB,
+		},
+		errs: map[string]error{"ls https://example.com/unreachable.git#": errors.New("repository not found")},
+	}
+	in := m1Input(
+		plugin("ahead@m1", "1.0.0", shaA),       // the entry lags plugin.json: an update
+		plugin("behind@m1", "1.0.0", shaA),      // the entry is ahead of plugin.json: none
+		plugin("agree@m1", "3.0.0", shaB),       // same commit: no plugin.json read
+		plugin("fallback@m1", "4.0.0", shaA),    // plugin.json declares none: the entry decides
+		plugin("unreachable@m1", "5.0.0", shaA), // its repository does not answer
+		plugin("pinned@m1", "6.0.0", shaA),      // at the pinned commit: no network
+		plugin("nocommit@m1", "7.0.0", ""),      // no installed commit: plugin.json at the ref
+		plugin("placeholder@m1", "8.0.0", shaA), // a placeholder declares nothing either
+		plugin("localsrc@m1", "0.9.0", ""),      // not a repository: the entry decides
+		// Same commit, and the entry's version is not the installed one: only
+		// plugin.json tells which of the two Claude Code takes.
+		plugin("entrybumped@m1", "2.0.0", shaB),  // plugin.json declares none: the entry's
+		plugin("entrydiffers@m1", "9.0.0", shaB), // plugin.json declares the installed one
+	)
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	check := func(ref, cur, latest string, state domain.UpdateState, errMsg string) {
+		t.Helper()
+		st := got["plugin:"+ref]
+		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != errMsg {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q", ref, st, cur, latest, state, errMsg)
+		}
+	}
+	check("ahead@m1", "1.0.0", "1.1.0", domain.StateAvailable, "")
+	check("behind@m1", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+	check("agree@m1", "3.0.0", "3.0.0", domain.StateUpToDate, "")
+	check("fallback@m1", "4.0.0", "4.1.0", domain.StateAvailable, "")
+	check("unreachable@m1", shaA, "", domain.StateUnknown, "repository not found")
+	check("pinned@m1", "6.0.0", "6.0.0", domain.StateUpToDate, "")
+	check("nocommit@m1", "7.0.0", "7.1.0", domain.StateAvailable, "")
+	check("placeholder@m1", "8.0.0", "8.0.0", domain.StateUpToDate, "")
+	check("localsrc@m1", "0.9.0", "1.0.0", domain.StateAvailable, "")
+	check("entrybumped@m1", "2.0.0", "2.1.0", domain.StateAvailable, "")
+	check("entrydiffers@m1", "9.0.0", "9.0.0", domain.StateUpToDate, "")
+
+	calls := rem.callLog()
+	slices.Sort(calls)
+	want := []string{
+		"fetch https://example.com/ahead.git##" + pj,
+		"fetch https://example.com/entrybumped.git##" + pj,
+		"fetch https://example.com/entrydiffers.git##" + pj,
+		"fetch https://example.com/fallback.git##" + pj,
+		"fetch https://example.com/mono.git#main#p/nocommit/" + pj,
+		"fetch https://example.com/placeholder.git##" + pj,
+		"fetch https://github.com/o/behind.git##" + pj,
+		"fetch " + m1URL + "##" + manifestRel,
+		"ls https://example.com/agree.git#",
+		"ls https://example.com/ahead.git#",
+		"ls https://example.com/entrybumped.git#",
+		"ls https://example.com/entrydiffers.git#",
+		"ls https://example.com/fallback.git#",
+		"ls https://example.com/placeholder.git#",
+		"ls https://example.com/unreachable.git#",
+		"ls https://github.com/o/behind.git#",
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("remote calls =\n%v\nwant\n%v", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 }
