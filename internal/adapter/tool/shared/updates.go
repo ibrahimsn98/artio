@@ -731,3 +731,18 @@ func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
+
+// CatalogDigest identifies a marketplace catalog by its data: the sha256
+// (hex) of its JSON re-encoded with sorted object keys and no insignificant
+// whitespace, so a copy that a tool re-formatted when saving it still
+// matches its source. Bytes that are not one JSON value are hashed as they
+// are.
+func CatalogDigest(b []byte) string {
+	var v any
+	if err := json.Unmarshal(b, &v); err == nil {
+		if c, err := json.Marshal(v); err == nil {
+			b = c
+		}
+	}
+	return sha256Hex(b)
+}

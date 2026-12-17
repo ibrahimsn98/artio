@@ -714,3 +714,37 @@ func TestCheckClaudeFormat_InRepoNeedsAGitMarketplace(t *testing.T) {
 		t.Fatalf("remote calls = %v, want only the url marketplace's manifest", calls)
 	}
 }
+
+func TestCatalogDigest(t *testing.T) {
+	const compact = `{"name":"m","plugins":[{"name":"p","version":1.0}]}`
+	same := []string{
+		compact + "\n",
+		"{\n  \"plugins\": [\n    {\"version\": 1, \"name\": \"p\"}\n  ],\n  \"name\": \"m\"\n}\n",
+		`{"name":"m","plugins":[{"name":"p","version":1e0}]}`,
+	}
+	for _, s := range same {
+		if CatalogDigest([]byte(s)) != CatalogDigest([]byte(compact)) {
+			t.Errorf("CatalogDigest(%q) differs from the same data written compactly", s)
+		}
+	}
+	differ := []string{
+		`{"name":"n","plugins":[{"name":"p","version":1.0}]}`,
+		`{"name":"m","plugins":[{"name":"p","version":"1.0"}]}`,
+		`{"name":"m","plugins":[{"name":"p","version":1.0}],"x":null}`,
+		`{"name":"m","plugins":[{"name":"p","version":1.0},{"name":"q"}]}`,
+	}
+	for _, s := range differ {
+		if CatalogDigest([]byte(s)) == CatalogDigest([]byte(compact)) {
+			t.Errorf("CatalogDigest(%q) equals a different catalog's", s)
+		}
+	}
+	if a, b := CatalogDigest([]byte(`[1,2]`)), CatalogDigest([]byte(`[2,1]`)); a == b {
+		t.Error("CatalogDigest ignores the order of array items")
+	}
+	// Bytes that are not one JSON value are hashed as they are.
+	for _, s := range []string{`{"name":`, `{} {}`, ``} {
+		if got, want := CatalogDigest([]byte(s)), sha256Hex([]byte(s)); got != want {
+			t.Errorf("CatalogDigest(%q) = %s, want the plain hash %s", s, got, want)
+		}
+	}
+}
