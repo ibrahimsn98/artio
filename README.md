@@ -5,8 +5,10 @@ local coding agents: Claude Code, Codex, OMP, OpenCode and Pi.
 
 artio is a single binary. Use it from the command line, or run `artio serve`
 for a local web UI embedded in the same binary. It reads each tool's own
-configuration and calls the tool's own CLI to make changes, so what you see is
-what the agent sees.
+configuration, so what you see is what the agent sees. To make a change it uses
+the tool's own CLI where the tool has a command for it, and otherwise edits the
+config file safely: it keeps a `.artio.bak` backup and refuses to write if the
+file changed since it was read.
 
 macOS and Linux only.
 
