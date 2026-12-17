@@ -11,50 +11,39 @@ export const toolsQuery = () =>
     queryFn: async () => unwrap(await api.GET("/tools")),
   });
 
-export const resourceQuery = (
-  toolId: string,
-  kind: QueryKind,
-  opts: { reveal?: boolean } = {},
-) => {
-  const tool = toolId as ToolId;
-  const path = { tool };
-  return queryOptions({
-    queryKey: opts.reveal
-      ? (["tool", toolId, kind, "reveal"] as const)
-      : (["tool", toolId, kind] as const),
-    queryFn: async () => {
-      switch (kind) {
-        case "marketplaces":
-          return unwrap(
-            await api.GET("/tools/{tool}/marketplaces", { params: { path } }),
-          );
-        case "plugins":
-          return unwrap(
-            await api.GET("/tools/{tool}/plugins", { params: { path } }),
-          );
-        case "catalog":
-          return unwrap(
-            await api.GET("/tools/{tool}/plugins/catalog", {
-              params: { path },
-            }),
-          );
-        case "skills":
-          return unwrap(
-            await api.GET("/tools/{tool}/skills", { params: { path } }),
-          );
-        case "mcp":
-          return unwrap(
-            await api.GET("/tools/{tool}/mcp-servers", {
-              params: {
-                path,
-                query: opts.reveal ? { reveal: true } : undefined,
-              },
-            }),
-          );
-      }
-    },
-  });
+type Schemas = components["schemas"];
+
+// What each list endpoint returns, by query kind.
+export type KindData = {
+  marketplaces: Schemas["Marketplace"][];
+  plugins: Schemas["Plugin"][];
+  catalog: Schemas["CatalogEntry"][];
+  skills: Schemas["Skill"][];
+  mcp: Schemas["McpServer"][];
 };
+
+async function fetchKind(toolId: string, kind: QueryKind): Promise<unknown> {
+  const params = { path: { tool: toolId as ToolId } };
+  switch (kind) {
+    case "marketplaces":
+      return unwrap(await api.GET("/tools/{tool}/marketplaces", { params }));
+    case "plugins":
+      return unwrap(await api.GET("/tools/{tool}/plugins", { params }));
+    case "catalog":
+      return unwrap(await api.GET("/tools/{tool}/plugins/catalog", { params }));
+    case "skills":
+      return unwrap(await api.GET("/tools/{tool}/skills", { params }));
+    case "mcp":
+      return unwrap(await api.GET("/tools/{tool}/mcp-servers", { params }));
+  }
+}
+
+export const resourceQuery = <K extends QueryKind>(toolId: string, kind: K) =>
+  queryOptions({
+    queryKey: ["tool", toolId, kind] as const,
+    // The one cast: each branch of fetchKind returns exactly KindData[kind].
+    queryFn: async () => (await fetchKind(toolId, kind)) as KindData[K],
+  });
 
 export const skillQuery = (toolId: string, name: string) =>
   queryOptions({

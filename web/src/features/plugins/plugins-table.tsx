@@ -91,7 +91,7 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
 
   if (query.isError) return <ErrorState error={query.error} />;
 
-  const plugins = (query.data as Plugin[] | undefined) ?? [];
+  const plugins = query.data ?? [];
   const available = new Map(
     (updates.data?.items ?? [])
       .filter(

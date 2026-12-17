@@ -139,7 +139,7 @@ function CatalogPicker({
   const catalog = useQuery(resourceQuery(tool.id, "catalog"));
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const entries = ((catalog.data ?? []) as CatalogEntry[]).filter(
+  const entries = (catalog.data ?? []).filter(
     (e) =>
       !e.installed &&
       (needle === "" ||

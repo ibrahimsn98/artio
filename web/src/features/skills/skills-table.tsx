@@ -93,7 +93,7 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
     <>
       <DataTable
         columns={skillColumns(actionsFor)}
-        data={(query.data as Skill[] | undefined) ?? []}
+        data={query.data ?? []}
         isLoading={query.isPending}
         search={search}
         onSearchChange={onSearchChange}

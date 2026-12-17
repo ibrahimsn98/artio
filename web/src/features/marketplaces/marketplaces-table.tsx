@@ -90,8 +90,7 @@ export function MarketplacesTable({
     <>
       <DataTable
         columns={marketplaceColumns(actionsFor)}
-        // resourceQuery is keyed by kind at runtime, so its data type is the union.
-        data={(query.data as Marketplace[] | undefined) ?? []}
+        data={query.data ?? []}
         isLoading={query.isPending}
         search={search}
         onSearchChange={onSearchChange}
