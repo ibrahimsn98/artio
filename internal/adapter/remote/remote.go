@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -186,12 +187,26 @@ func refOrHead(ref string) string {
 }
 
 func (c *Client) git(ctx context.Context, repoURL string, args ...string) (string, error) {
+	return c.gitWith(ctx, repoURL, gitOpts{}, args...)
+}
+
+// gitOpts holds what a git run needs beyond its arguments.
+type gitOpts struct {
+	env   []string // added to the defaults
+	stdin string
+	// local runs git in a cache repository without the promisor remote, so
+	// it reads the cache only and cannot download.
+	local bool
+}
+
+func (c *Client) gitWith(ctx context.Context, repoURL string, o gitOpts, args ...string) (string, error) {
 	if c.Runner == nil {
 		return "", invalid("no command runner configured")
 	}
 	full := append([]string{"-c", "protocol.ext.allow=never"}, args...)
 	res, err := c.Runner.Run(ctx, execx.Cmd{
-		Path: c.gitBin(), Args: full, Env: []string{"GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}, Timeout: c.timeout(),
+		Path: c.gitBin(), Args: full, Env: append([]string{"GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}, o.env...),
+		Stdin: o.stdin, Timeout: c.timeout(),
 	})
 	if err != nil {
 		var ee *execx.ExitError
@@ -242,7 +257,8 @@ func notFoundStderr(err error) bool {
 // the content of path at that commit together with the commit sha. The fetch
 // is blobless: it brings the commit and its trees, and git downloads the one
 // file read on demand, so a large repository costs little more than a small
-// one. A server without filter support sends the whole commit instead.
+// one. A server without filter support sends the whole commit instead. A ref
+// that is a full commit sha already in the cache is not fetched again.
 //
 // A path missing at that commit gives an error wrapping domain.ErrNotFound
 // with the sha still returned; a missing ref gives domain.ErrNotFound and no
@@ -258,17 +274,95 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	if err := validatePath(p); err != nil {
 		return nil, "", err
 	}
+	var (
+		content []byte
+		sha     string
+	)
+	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
+		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
+		if err != nil {
+			return err
+		}
+		out, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", commit+":"+p)
+		if err != nil {
+			if notFoundStderr(err) {
+				sha = commit
+				return fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
+			}
+			return fmt.Errorf("git cat-file %s: %w", p, err)
+		}
+		content, sha = []byte(out), commit
+		return nil
+	})
+	if err != nil {
+		return nil, sha, err
+	}
+	return content, sha, nil
+}
+
+// FetchFiles is FetchFile for several files of one commit: it fetches the
+// commit once, downloads the content of the files not yet in the cache in one
+// request, and returns the files by path with the commit sha. A path missing
+// at that commit, or not a regular file there, is left out. A missing ref
+// gives domain.ErrNotFound and no sha.
+func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
+	if err := validateURL(repoURL); err != nil {
+		return nil, "", err
+	}
+	if err := validateRef(ref); err != nil {
+		return nil, "", err
+	}
+	for _, p := range paths {
+		if err := validatePath(p); err != nil {
+			return nil, "", err
+		}
+	}
+	files := make(map[string][]byte, len(paths))
+	var sha string
+	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
+		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
+		if err != nil {
+			return err
+		}
+		blobs, err := c.listFiles(ctx, repoURL, dir, commit, paths)
+		if err != nil {
+			return err
+		}
+		if err := c.downloadBlobs(ctx, repoURL, dir, blobs); err != nil {
+			return err
+		}
+		for p, oid := range blobs {
+			out, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", oid)
+			if err != nil {
+				return fmt.Errorf("git cat-file %s: %w", p, err)
+			}
+			files[p] = []byte(out)
+		}
+		sha = commit
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return files, sha, nil
+}
+
+// inCache runs f in the cache repository of repoURL, created when missing,
+// with that repository locked: one call at a time per repository, in this
+// process and across processes. The timeout starts once the lock is held, so
+// it bounds the git work, not the wait.
+func (c *Client) inCache(ctx context.Context, repoURL string, f func(ctx context.Context, dir string) error) error {
 	if c.CacheDir == "" {
-		return nil, "", invalid("no cache directory configured")
+		return invalid("no cache directory configured")
 	}
 	sum := sha256.Sum256([]byte(repoURL))
 	base, err := filepath.Abs(c.CacheDir)
 	if err != nil {
-		return nil, "", err
+		return err
 	}
 	dir := filepath.Join(base, hex.EncodeToString(sum[:])[:16])
 	if err := os.MkdirAll(base, 0o750); err != nil {
-		return nil, "", err
+		return err
 	}
 
 	mu, _ := dirLocks.LoadOrStore(dir, &sync.Mutex{})
@@ -280,7 +374,7 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 		if err == nil {
 			err = errors.New("lock not acquired")
 		}
-		return nil, "", fmt.Errorf("lock %s: %w", dir, err)
+		return fmt.Errorf("lock %s: %w", dir, err)
 	}
 	defer func() { _ = fl.Unlock() }()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
@@ -288,38 +382,114 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 
 	if !exists(filepath.Join(dir, ".git")) && !exists(filepath.Join(dir, "HEAD")) {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return nil, "", err
+			return err
 		}
 		if _, err := c.cacheGit(ctx, repoURL, dir, "init", "--quiet"); err != nil {
-			return nil, "", fmt.Errorf("git init: %w", err)
+			return fmt.Errorf("git init: %w", err)
 		}
 	}
 	if err := clearStaleLocks(dir); err != nil {
-		return nil, "", err
+		return err
+	}
+	return f(ctx, dir)
+}
+
+// fetchCommit makes the commit of ref (HEAD when empty) available, blobless,
+// in the cache repository dir and returns its sha. A full commit sha already
+// there is not fetched again: a commit never changes.
+func (c *Client) fetchCommit(ctx context.Context, repoURL, dir, ref string) (string, error) {
+	if hexSHA.MatchString(ref) && c.hasCommit(ctx, repoURL, dir, ref) {
+		return ref, nil
 	}
 	if _, err := c.cacheGit(ctx, repoURL, dir, "fetch", "--quiet", "--depth", "1", "--no-tags",
 		"--filter=blob:none", promisorRemote, refOrHead(ref)); err != nil {
 		if notFoundStderr(err) {
-			return nil, "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
+			return "", fmt.Errorf("%w: ref %q in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 		}
-		return nil, "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
+		return "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
 	}
 	out, err := c.cacheGit(ctx, repoURL, dir, "rev-parse", "FETCH_HEAD")
 	if err != nil {
-		return nil, "", fmt.Errorf("git rev-parse: %w", err)
+		return "", fmt.Errorf("git rev-parse: %w", err)
 	}
 	sha := strings.TrimSpace(out)
 	if !hexSHA.MatchString(sha) {
-		return nil, "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
+		return "", fmt.Errorf("git rev-parse: unexpected output %q", sha)
 	}
-	content, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", "FETCH_HEAD:"+p)
+	return sha, nil
+}
+
+// noLazyFetch keeps git from downloading a missing object while it looks it
+// up (git 2.44 and later; earlier versions ignore it).
+const noLazyFetch = "GIT_NO_LAZY_FETCH=1"
+
+// hasCommit reports whether commit sha is in the cache repository dir. A
+// missing commit is reported, never downloaded with all its history.
+func (c *Client) hasCommit(ctx context.Context, repoURL, dir, sha string) bool {
+	_, err := c.cacheGitWith(ctx, repoURL, dir, gitOpts{env: []string{noLazyFetch}, local: true},
+		"cat-file", "-e", sha+"^{commit}")
+	return err == nil
+}
+
+// listFiles maps each of paths that is a regular file at commit to its blob
+// id. It reads trees only, and takes paths literally, never as patterns.
+func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit string, paths []string) (map[string]string, error) {
+	blobs := make(map[string]string, len(paths))
+	if len(paths) == 0 {
+		return blobs, nil
+	}
+	want := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		want[p] = true
+	}
+	out, err := c.cacheGit(ctx, repoURL, dir, append([]string{"--literal-pathspecs", "ls-tree", "-z", commit, "--"}, paths...)...)
 	if err != nil {
-		if notFoundStderr(err) {
-			return nil, sha, fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
-		}
-		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
+		return nil, fmt.Errorf("git ls-tree: %w", err)
 	}
-	return []byte(content), sha, nil
+	for _, entry := range strings.Split(out, "\x00") {
+		meta, p, ok := strings.Cut(entry, "\t")
+		f := strings.Fields(meta) // mode, type, id; modes 100644 and 100755 are regular files
+		if !ok || !want[p] || len(f) != 3 || (f[0] != "100644" && f[0] != "100755") || !hexSHA.MatchString(f[2]) {
+			continue
+		}
+		blobs[p] = f[2]
+	}
+	return blobs, nil
+}
+
+// downloadBlobs downloads, in one request, the blobs not yet in the cache
+// repository dir. The check for them asks git not to download each one it
+// finds missing; git before 2.44 does so anyway, which is slower but leaves
+// nothing to download here.
+func (c *Client) downloadBlobs(ctx context.Context, repoURL, dir string, blobs map[string]string) error {
+	if len(blobs) == 0 {
+		return nil
+	}
+	var in strings.Builder
+	for _, oid := range blobs {
+		in.WriteString(oid + "\n")
+	}
+	out, err := c.cacheGitWith(ctx, repoURL, dir, gitOpts{env: []string{noLazyFetch}, stdin: in.String()},
+		"cat-file", "--batch-check=%(objectname) %(objecttype)")
+	if err != nil {
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	var missing []string
+	for line := range strings.Lines(out) {
+		if oid, ok := strings.CutSuffix(strings.TrimSpace(line), " missing"); ok && hexSHA.MatchString(oid) {
+			missing = append(missing, oid)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	slices.Sort(missing)
+	args := append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", promisorRemote},
+		slices.Compact(missing)...)
+	if _, err := c.cacheGit(ctx, repoURL, dir, args...); err != nil {
+		return fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
+	}
+	return nil
 }
 
 // cacheGit runs git in the cache repository dir of repoURL, with
@@ -328,8 +498,16 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 // that the next call removes as stale (clearStaleLocks). Git passes -c
 // settings on to the git processes it starts.
 func (c *Client) cacheGit(ctx context.Context, repoURL, dir string, args ...string) (string, error) {
-	full := append(promisorArgs(repoURL), "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "-C", dir)
-	return c.git(ctx, repoURL, append(full, args...)...)
+	return c.cacheGitWith(ctx, repoURL, dir, gitOpts{}, args...)
+}
+
+func (c *Client) cacheGitWith(ctx context.Context, repoURL, dir string, o gitOpts, args ...string) (string, error) {
+	var full []string
+	if !o.local {
+		full = promisorArgs(repoURL)
+	}
+	full = append(full, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "-C", dir)
+	return c.gitWith(ctx, repoURL, o, append(full, args...)...)
 }
 
 // promisorRemote names the remote FetchFile defines only on the command line
