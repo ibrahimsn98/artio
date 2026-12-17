@@ -152,7 +152,9 @@ function AddConfirm({
       description={`Add ${source.value} to ${tool.name}.`}
       confirmLabel="Add"
       mutation={mutation}
-      {...targetFor(tool, "marketplaces", "add", { source: source.value })}
+      {...targetFor(tool, "marketplaces", "add", source.value, {
+        ref: source.ref,
+      })}
     />
   );
 }

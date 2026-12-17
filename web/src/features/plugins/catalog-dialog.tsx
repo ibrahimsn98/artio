@@ -58,7 +58,7 @@ function InstallConfirm({
       description={`Install ${id} into ${tool.name}.`}
       confirmLabel={`Install ${entry.name}`}
       mutation={mutation}
-      {...targetFor(tool, "plugins", "add", { id })}
+      {...targetFor(tool, "plugins", "add", id)}
     />
   );
 }

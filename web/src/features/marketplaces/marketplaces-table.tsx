@@ -61,7 +61,7 @@ function MarketplaceActionDialog({
       destructive={op === "remove"}
       confirmLabel={op === "remove" ? "Remove" : "Update"}
       mutation={mutation}
-      {...targetFor(tool, "marketplaces", op, { name: marketplace.name })}
+      {...targetFor(tool, "marketplaces", op, marketplace.name)}
     />
   );
 }

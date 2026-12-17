@@ -62,7 +62,7 @@ function SkillActionDialog({
       destructive={op === "remove"}
       confirmLabel={op === "update" ? "Update" : "Delete"}
       mutation={mutation}
-      {...targetFor(tool, "skills", op, { name: skill.name })}
+      {...targetFor(tool, "skills", op, skill.name)}
     />
   );
 }

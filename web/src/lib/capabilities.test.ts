@@ -11,6 +11,7 @@ import {
 describe("capabilities", () => {
   const claude = toolById("claude-code");
   const pi = toolById("pi");
+  const codex = toolById("codex");
 
   it("supports follows the capability list", () => {
     expect(supports(claude, "plugins", "enable")).toBe(true);
@@ -21,30 +22,54 @@ describe("capabilities", () => {
     expect(supports(pi, "plugins", "list")).toBe(true);
   });
 
-  it("commandFor fills <id>", () => {
-    expect(commandFor(claude, "plugins", "enable", { id: "foo@m" })).toBe(
+  it("commandFor fills <id>, <name> and <source> from one argument", () => {
+    expect(commandFor(claude, "plugins", "enable", "foo@m")).toBe(
       "claude plugin enable --scope user -- foo@m",
     );
-  });
-
-  it("commandFor fills <name> and <source>, leaving $HOME", () => {
-    expect(commandFor(claude, "mcp", "remove", { name: "x" })).toBe(
+    expect(commandFor(claude, "mcp", "remove", "x")).toBe(
       "claude mcp remove --scope user -- x",
     );
-    expect(commandFor(claude, "marketplaces", "add", { source: "o/r" })).toBe(
+    expect(commandFor(claude, "marketplaces", "add", "o/r")).toBe(
       "claude plugin marketplace add --scope user -- o/r",
     );
-    expect(commandFor(claude, "skills", "remove", { name: "s" })).toBe(
+    expect(commandFor(claude, "skills", "remove", "s")).toBe(
       "$HOME/.claude/skills/s",
     );
   });
 
-  it("commandFor leaves unfilled placeholders and returns undefined when unsupported", () => {
-    expect(commandFor(claude, "plugins", "enable", {})).toBe(
-      "claude plugin enable --scope user -- <id>",
+  it("commandFor fills pi's <source>", () => {
+    expect(commandFor(pi, "plugins", "remove", "npm:foo")).toBe(
+      "pi remove npm:foo",
     );
-    expect(commandFor(claude, "mcp", "enable", { name: "x" })).toBeUndefined();
-    expect(commandFor(claude, "skills", "list", {})).toBeUndefined();
+    expect(commandFor(pi, "plugins", "update", "npm:foo")).toBe(
+      "pi update npm:foo",
+    );
+  });
+
+  it("commandFor fills <marketplace> from after the last @", () => {
+    expect(commandFor(codex, "plugins", "update", "foo@mkt")).toBe(
+      "codex plugin marketplace upgrade -- mkt && codex plugin add -- foo@mkt",
+    );
+    expect(commandFor(codex, "plugins", "update", "bare")).toBe(
+      "codex plugin marketplace upgrade -- bare && codex plugin add -- bare",
+    );
+  });
+
+  it("commandFor fills or drops the optional --ref group", () => {
+    expect(commandFor(codex, "marketplaces", "add", "o/r", { ref: "v1" })).toBe(
+      "codex plugin marketplace add --ref=v1 -- o/r",
+    );
+    expect(commandFor(codex, "marketplaces", "add", "o/r")).toBe(
+      "codex plugin marketplace add -- o/r",
+    );
+    expect(commandFor(codex, "marketplaces", "add", "o/r", { ref: "" })).toBe(
+      "codex plugin marketplace add -- o/r",
+    );
+  });
+
+  it("commandFor returns undefined when unsupported", () => {
+    expect(commandFor(claude, "mcp", "enable", "x")).toBeUndefined();
+    expect(commandFor(claude, "skills", "list", "x")).toBeUndefined();
   });
 
   it("kindLabel gives user-facing labels", () => {
@@ -53,13 +78,13 @@ describe("capabilities", () => {
   });
 
   it("targetFor reports a command for cli and a file for file-backed actions", () => {
-    expect(targetFor(claude, "plugins", "enable", { id: "foo@m" })).toEqual({
+    expect(targetFor(claude, "plugins", "enable", "foo@m")).toEqual({
       command: "claude plugin enable --scope user -- foo@m",
     });
-    expect(targetFor(claude, "skills", "remove", { name: "x" })).toEqual({
+    expect(targetFor(claude, "skills", "remove", "x")).toEqual({
       file: "$HOME/.claude/skills/x",
     });
-    expect(targetFor(pi, "marketplaces", "add", { source: "x" })).toEqual({});
+    expect(targetFor(pi, "marketplaces", "add", "x")).toEqual({});
   });
 
   it("landingTab prefers plugins, else the first listable tab", () => {

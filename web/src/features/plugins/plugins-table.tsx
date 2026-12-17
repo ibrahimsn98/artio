@@ -85,7 +85,7 @@ function PluginActionDialog({
       destructive={op === "remove"}
       confirmLabel={copy.confirm}
       mutation={mutation}
-      {...targetFor(tool, "plugins", op, { id: plugin.id })}
+      {...targetFor(tool, "plugins", op, plugin.id)}
     />
   );
 }

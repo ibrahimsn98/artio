@@ -56,17 +56,30 @@ export function supports(tool: Tool, tab: Tab, action: Action): boolean {
   return find(tool, tab, action)?.supported ?? false;
 }
 
+// Fills a capability's display template from one argument, like Go's
+// fillPlaceholders: <id>, <name> and <source> take the argument, and
+// <marketplace> takes what follows its last "@" (the whole argument if none).
+// The optional group "[--ref=<ref>]" is kept filled when a ref is given and
+// removed, with its leading space, when not.
 export function commandFor(
   tool: Tool,
   tab: Tab,
   action: Action,
-  vars: Record<string, string>,
+  arg: string,
+  opts: { ref?: string } = {},
 ): string | undefined {
   const cap = find(tool, tab, action);
   if (!cap?.supported || !cap.command) return undefined;
-  return cap.command.replace(/<([^<>]+)>/g, (m, key: string) =>
-    Object.hasOwn(vars, key) ? (vars[key] as string) : m,
-  );
+  const at = arg.lastIndexOf("@");
+  const marketplace = at >= 0 ? arg.slice(at + 1) : arg;
+  return cap.command
+    .replace(/\s*\[([^[\]]*<ref>[^[\]]*)\]/g, (_, inner: string) =>
+      opts.ref ? ` ${inner.replaceAll("<ref>", opts.ref)}` : "",
+    )
+    .replaceAll("<id>", arg)
+    .replaceAll("<name>", arg)
+    .replaceAll("<source>", arg)
+    .replaceAll("<marketplace>", marketplace);
 }
 
 // Plugins is the preferred landing tab; otherwise the first listable one.
@@ -81,9 +94,10 @@ export function targetFor(
   tool: Tool,
   tab: Tab,
   action: Action,
-  vars: Record<string, string>,
+  arg: string,
+  opts: { ref?: string } = {},
 ): { command?: string; file?: string } {
-  const text = commandFor(tool, tab, action, vars);
+  const text = commandFor(tool, tab, action, arg, opts);
   if (!text) return {};
   return find(tool, tab, action)?.via === "file"
     ? { file: text }
