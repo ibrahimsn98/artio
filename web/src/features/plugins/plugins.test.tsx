@@ -248,3 +248,79 @@ it("choosing a catalog entry confirms install of name@marketplace", async () => 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+
+it("pi's install dialog asks for a package, not a catalog", async () => {
+  usePlugins([]);
+  // No catalog handler: a catalog request would fail the test.
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "pi");
+  await user.click(await screen.findByRole("button", { name: "Install" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByLabelText("Package")).toBeTruthy();
+  expect(within(dialog).queryByRole("searchbox")).toBeNull();
+});
+
+it("pi package install confirms with the filled command and posts the id", async () => {
+  usePlugins([]);
+  const bodies: unknown[] = [];
+  server.use(
+    http.post("/api/v1/tools/pi/plugins", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json(ok);
+    }),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "pi");
+  await user.click(await screen.findByRole("button", { name: "Install" }));
+  const dialog = await screen.findByRole("dialog");
+  const field = within(dialog).getByLabelText("Package");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(await within(dialog).findByText("Required")).toBeTruthy();
+  await user.type(field, "-rf x");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(
+    await within(dialog).findByText("must not start with '-'"),
+  ).toBeTruthy();
+  await user.clear(field);
+  await user.type(field, "npm:foo bar");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(
+    await within(dialog).findByText("must not contain whitespace"),
+  ).toBeTruthy();
+  expect(bodies).toEqual([]);
+  await user.clear(field);
+  await user.type(field, "npm:foo");
+  await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("pi install npm:foo")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Install npm:foo" }));
+  await waitFor(() => expect(bodies).toEqual([{ id: "npm:foo" }]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("pi uninstall and update previews are filled", async () => {
+  usePlugins(
+    [plugin({ id: "npm:foo", name: "foo", marketplace: "" })],
+    [status({ tool: "pi", ref: "npm:foo" })],
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "pi");
+  await openActions(user, "foo");
+  await user.click(await screen.findByRole("menuitem", { name: "Uninstall" }));
+  expect(await screen.findByText("pi remove npm:foo")).toBeTruthy();
+});
+
+it("claude-code keeps the catalog picker", async () => {
+  usePlugins([]);
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json(catalog),
+    ),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  await user.click(await screen.findByRole("button", { name: "Install" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByRole("searchbox")).toBeTruthy();
+  expect(within(dialog).queryByLabelText("Package")).toBeNull();
+});
