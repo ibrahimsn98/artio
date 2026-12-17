@@ -244,8 +244,10 @@ func notFoundStderr(err error) bool {
 // file read on demand, so a large repository costs little more than a small
 // one. A server without filter support sends the whole commit instead.
 //
-// The timeout bounds the git work, not the wait for another call on the same
-// repository.
+// A path missing at that commit gives an error wrapping domain.ErrNotFound
+// with the sha still returned; a missing ref gives domain.ErrNotFound and no
+// sha. The timeout bounds the git work, not the wait for another call on the
+// same repository.
 func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -313,7 +315,7 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 	content, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", "FETCH_HEAD:"+p)
 	if err != nil {
 		if notFoundStderr(err) {
-			return nil, "", fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
+			return nil, sha, fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
 		}
 		return nil, "", fmt.Errorf("git cat-file %s: %w", p, err)
 	}

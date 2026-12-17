@@ -15,6 +15,9 @@ type Remote interface {
 	// LsRemote returns the commit sha ref (HEAD when empty) points to.
 	LsRemote(ctx context.Context, repoURL, ref string) (string, error)
 	// FetchFile returns path at ref (HEAD when empty) and that commit's sha.
+	// A path missing at that commit gives an error wrapping
+	// domain.ErrNotFound with the sha still returned; a missing ref gives
+	// domain.ErrNotFound and no sha.
 	FetchFile(ctx context.Context, repoURL, ref, path string) ([]byte, string, error)
 	// HTTPGet returns the body of a 200 response.
 	HTTPGet(ctx context.Context, url string) ([]byte, error)

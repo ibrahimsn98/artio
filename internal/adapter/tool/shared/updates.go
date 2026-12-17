@@ -39,6 +39,7 @@ type fileRef struct{ url, ref, path string }
 // fileResult is the outcome of one FetchFile.
 type fileResult struct {
 	data []byte
+	sha  string // the commit read, also set when the file is missing there
 	err  error
 }
 
@@ -83,8 +84,8 @@ func lsRemoteAll(ctx context.Context, r Remote, refs []gitRef) map[gitRef]refRes
 // a time.
 func fetchFileAll(ctx context.Context, r Remote, files []fileRef) map[fileRef]fileResult {
 	return resolveAll(files, func(k fileRef) fileResult {
-		data, _, err := r.FetchFile(ctx, k.url, k.ref, k.path)
-		return fileResult{data: data, err: err}
+		data, sha, err := r.FetchFile(ctx, k.url, k.ref, k.path)
+		return fileResult{data: data, sha: sha, err: err}
 	})
 }
 
@@ -369,10 +370,11 @@ func settleByManifest(st *domain.UpdateStatus, w upstreamWait, res fileResult) {
 	}
 }
 
-// manifestVersion is the version a fetched plugin.json declares; a missing
-// file declares none.
+// manifestVersion is the version a fetched plugin.json declares. A file
+// missing at a commit that exists declares none; a commit or ref that cannot
+// be found is an error.
 func manifestVersion(res fileResult) (string, error) {
-	if errors.Is(res.err, domain.ErrNotFound) {
+	if errors.Is(res.err, domain.ErrNotFound) && res.sha != "" {
 		return "", nil
 	}
 	if res.err != nil {

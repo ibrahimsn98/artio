@@ -110,7 +110,8 @@ const m1Manifest = `{
     {"name": "nocommit", "source": {"source": "url", "url": "https://example.com/nocommit.git", "ref": "v2"}},
     {"name": "bare", "source": {"source": "url", "url": "https://example.com/bare.git"}},
     {"name": "broken", "source": {"source": "url", "url": "https://example.com/broken.git"}},
-    {"name": "garbled", "source": {"source": "url", "url": "https://example.com/garbled.git"}}
+    {"name": "garbled", "source": {"source": "url", "url": "https://example.com/garbled.git"}},
+    {"name": "gonepin", "source": {"source": "url", "url": "https://example.com/gonepin.git", "sha": "cccccccccccccccccccccccccccccccccccccccc"}}
   ]
 }`
 
@@ -235,13 +236,15 @@ func TestCheckClaudeFormat_DeclaredVersionReadsUpstreamManifest(t *testing.T) {
 	rem.files["https://example.com/nocommit.git#v2#"+pj] = manifest(`{"name": "nocommit", "version": "3.0.0"}`)
 	rem.files["https://example.com/bare.git##"+pj] = manifest(`{"name": "bare"}`)
 	rem.files["https://example.com/garbled.git##"+pj] = manifest(`{`)
-	rem.errs["fetch https://example.com/noversion.git##"+pj] = fmt.Errorf("%w: %s", domain.ErrNotFound, pj)
+	rem.files["https://example.com/noversion.git##"+pj] = fakeFile{sha: shaB, missing: true}
+	rem.errs["fetch https://example.com/gonepin.git#"+shaC+"#"+pj] = fmt.Errorf("%w: ref %q", domain.ErrNotFound, shaC)
 	rem.errs["fetch https://example.com/broken.git##"+pj] = errors.New("authentication failed")
 	in := m1Input(
 		plugin("kept@m1", "0.4.0", shaA),                    // pinned commit moved, same version
 		plugin("bumped@m1", "1.0.0", shaA),                  // moved, and the version went up
 		plugin("sub@m1", "2.0.0", shaA),                     // git-subdir: plugin.json under its path
 		plugin("noversion@m1", "1.0.0", shaA),               // no plugin.json upstream: the commit decides
+		plugin("gonepin@m1", "1.0.0", shaA),                 // the pinned commit cannot be fetched
 		plugin("still@m1", "1.0.0", shaB),                   // same commit: no manifest read
 		plugin("derived@m1", "aaaaaaaaaaaa-0123abcd", shaA), // version derived from the commit
 		plugin("nocommit@m1", "3.0.0", ""),                  // no installed commit: read at the ref
@@ -268,6 +271,7 @@ func TestCheckClaudeFormat_DeclaredVersionReadsUpstreamManifest(t *testing.T) {
 	check("bare@m1", "1.0.0", "", domain.StateUnknown,
 		"the upstream plugin.json declares no version, and no installed commit is recorded")
 	check("broken@m1", shaA, shaB, domain.StateUnknown, "read upstream plugin.json: authentication failed")
+	check("gonepin@m1", shaA, shaC, domain.StateUnknown, `read upstream plugin.json: not found: ref "`+shaC+`"`)
 	if st := got["plugin:garbled@m1"]; st.State != domain.StateUnknown || !strings.HasPrefix(st.Error, "read upstream plugin.json: ") {
 		t.Errorf("garbled@m1 = %+v, want unknown with a parse error", st)
 	}
@@ -279,6 +283,7 @@ func TestCheckClaudeFormat_DeclaredVersionReadsUpstreamManifest(t *testing.T) {
 		"fetch https://example.com/broken.git##" + pj,
 		"fetch https://example.com/bumped.git##" + pj,
 		"fetch https://example.com/garbled.git##" + pj,
+		"fetch https://example.com/gonepin.git#" + shaC + "#" + pj,
 		"fetch https://example.com/kept.git#" + shaB + "#" + pj,
 		"fetch https://example.com/mono.git#main#plugins/sub/" + pj,
 		"fetch https://example.com/nocommit.git#v2#" + pj,

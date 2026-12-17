@@ -314,11 +314,13 @@ func TestFetchFile_TimeoutStartsWithTheLock(t *testing.T) {
 	}
 }
 
+// A path missing at an existing commit is told apart from a missing ref by
+// the commit sha returned with the error.
 func TestFetchFile_MissingPathNotFound(t *testing.T) {
-	url, _ := localRepo(t)
-	_, _, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v", err)
+	url, sha := localRepo(t)
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha {
+		t.Fatalf("got sha %q, %v; want sha %q with a not-found error", gotSHA, err, sha)
 	}
 }
 
@@ -479,9 +481,9 @@ func TestErrors_RedactCredentials(t *testing.T) {
 
 func TestFetchFile_MissingRefNotFound(t *testing.T) {
 	url, _ := localRepo(t)
-	_, _, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
-	if !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("got %v", err)
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != "" {
+		t.Fatalf("got sha %q, %v; want no sha with a not-found error", gotSHA, err)
 	}
 }
 
