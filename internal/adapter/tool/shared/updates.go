@@ -224,6 +224,7 @@ type remoteManifest struct {
 	sha      string // commit sha, or the content hash for url and local sources
 	hash     string // CatalogDigest of the manifest
 	repo     string // the git repository read at commit sha; "" for url and local sources
+	root     string // a local marketplace's root, which its relative entries resolve from; "" for others
 	err      error
 }
 
@@ -241,13 +242,18 @@ type remoteManifest struct {
 // a relative path) is compared with the version Claude Code computes for it
 // there: its plugin.json version, else the entry's. The plugin.json files of
 // a marketplace's plugins are read in one Remote.FetchFiles call, at the
-// commit its manifest was read from. A url or local marketplace has no
-// repository to read, so its relative entries stay StateUnknown. When
-// neither declares a version, Claude Code has none to compare either, so
-// the plugin is compared by its files instead: its installed copy
-// (InstallPath) against its directory upstream, listed with one
-// Remote.ListTree call per marketplace. The same files make it StateUpToDate;
-// any difference leaves it StateUnknown, naming the files.
+// commit its manifest was read from. When neither declares a version, Claude
+// Code has none to compare either, so the plugin is compared by its files
+// instead: its installed copy (InstallPath) against its directory upstream,
+// listed with one Remote.ListTree call per marketplace. The same files make
+// it StateUpToDate; any difference leaves it StateUnknown, naming the files.
+//
+// A plugin kept in a local marketplace (a directory, or a manifest file whose
+// plugins resolve from two levels up) is compared the same way there, from
+// disk (see claudeLocalStatus). Claude Code's update copies such a plugin
+// again even when it declares no version, so files that differ make it
+// StateAvailable. A url marketplace has no repository or folder to read, so
+// its relative entries stay StateUnknown.
 //
 // Any other plugin is compared the way Claude Code computes its version: from
 // its own plugin.json, then its marketplace entry's version, then its commit.
@@ -297,7 +303,11 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 		reads []inRepoWait
 	)
 	for _, p := range in.Plugins {
-		st, w, rw := pluginStatus(in.Tool, p, byName, remotes)
+		var install string
+		if in.InstallPath != nil {
+			install = in.InstallPath(p.ID)
+		}
+		st, w, rw := pluginStatus(in.Tool, p, install, byName, remotes)
 		switch {
 		case (w != nil || rw != nil) && o.Remote == nil:
 			st.State, st.Error = domain.StateUnknown, errNoRemote.Error()
@@ -306,9 +316,6 @@ func CheckClaudeFormat(ctx context.Context, o Options, in ClaudeFormatInput) []d
 			waits = append(waits, *w)
 		case rw != nil:
 			rw.out = len(out)
-			if in.InstallPath != nil {
-				rw.install = in.InstallPath(p.ID)
-			}
 			reads = append(reads, *rw)
 		}
 		out = append(out, st)
@@ -429,7 +436,7 @@ func compareInstalled(ctx context.Context, r Remote, out []domain.UpdateStatus, 
 			d.err = "list the plugin's files in the marketplace repository: " + err.Error()
 			continue
 		}
-		local, err := installedFiles(w.install, installedMaxFiles, installedMaxBytes)
+		local, err := pluginFiles(w.install, installedMaxFiles, installedMaxBytes)
 		if err != nil {
 			d.err = "read the installed copy: " + err.Error()
 			continue
@@ -522,15 +529,20 @@ func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons file
 // three of them. With no version recorded, an update has nothing to compare
 // and keeps the copy, so it says to reinstall.
 func differReason(paths []string, current string) string {
-	shown, more := paths, ""
-	if len(paths) > 3 {
-		shown, more = paths[:3], fmt.Sprintf(" and %d more", len(paths)-3)
-	}
-	reason := "installed copy differs from upstream: " + strings.Join(shown, ", ") + more
+	reason := "installed copy differs from upstream: " + fileList(paths)
 	if isPlaceholderVersion(current) {
 		reason += "; with no version to compare, an update does not replace it: reinstall the plugin"
 	}
 	return reason
+}
+
+// fileList names the first three of paths, and how many more there are.
+func fileList(paths []string) string {
+	shown, more := paths, ""
+	if len(paths) > 3 {
+		shown, more = paths[:3], fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	return strings.Join(shown, ", ") + more
 }
 
 // filesUnder returns the files of tree under the repository directory dir
@@ -772,9 +784,9 @@ func isHex(s string) bool {
 // fetchClaudeManifest reads a marketplace's upstream manifest.
 func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceSource) remoteManifest {
 	var (
-		data      []byte
-		sha, repo string
-		err       error
+		data            []byte
+		sha, repo, root string
+		err             error
 	)
 	switch src.Type {
 	case domain.SourceGitHub, domain.SourceGit:
@@ -792,7 +804,7 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 		if !filepath.IsAbs(src.Value) {
 			return remoteManifest{err: fmt.Errorf("local marketplace path %q is not absolute", src.Value)}
 		}
-		data, err = readLocalManifest(src.Value)
+		data, root, err = readLocalManifest(src.Value)
 	default:
 		return remoteManifest{err: fmt.Errorf("unsupported marketplace source %q", src.Type)}
 	}
@@ -807,16 +819,20 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 	if sha == "" {
 		sha, repo = hash, ""
 	}
-	return remoteManifest{manifest: m, sha: sha, hash: hash, repo: repo}
+	return remoteManifest{manifest: m, sha: sha, hash: hash, repo: repo, root: root}
 }
 
 // readLocalManifest reads a local marketplace: a directory holding
-// .claude-plugin/marketplace.json, or the manifest file itself.
-func readLocalManifest(p string) ([]byte, error) {
+// .claude-plugin/marketplace.json, or the manifest file itself. It returns
+// the marketplace's root as Claude Code resolves it: the directory, or two
+// levels up from the file, where .claude-plugin/marketplace.json sits.
+func readLocalManifest(p string) (data []byte, root string, err error) {
+	root = filepath.Dir(filepath.Dir(p))
 	if st, err := os.Stat(p); err == nil && st.IsDir() {
-		p = filepath.Join(p, claudeManifestPath)
+		root, p = p, filepath.Join(p, claudeManifestPath)
 	}
-	return os.ReadFile(p) //nolint:gosec // G304: the marketplace's own configured path
+	data, err = os.ReadFile(p) //nolint:gosec // G304: the marketplace's own configured path
+	return data, root, err
 }
 
 func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r remoteManifest) domain.UpdateStatus {
@@ -852,7 +868,7 @@ func marketplaceStatus(tool domain.ToolID, name, local string, localErr error, r
 // manifest, as far as it can without a remote call. A non-nil wait means the
 // state hangs on the plugin's upstream repository (see resolveUpstream), with
 // Current already set to the installed commit when one is recorded.
-func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *upstreamWait, *inRepoWait) {
+func pluginStatus(tool domain.ToolID, p domain.Plugin, install string, byName map[string]int, remotes []remoteManifest) (domain.UpdateStatus, *upstreamWait, *inRepoWait) {
 	st := domain.UpdateStatus{Tool: tool, Kind: domain.KindPlugin, Ref: p.ID, Current: p.Version, State: domain.StateUnknown}
 	name, mkt := p.Name, p.Marketplace
 	if name == "" || mkt == "" {
@@ -881,7 +897,11 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 			st.Error = err.Error()
 			return st, nil, nil
 		}
-		return st, nil, &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version}
+		return st, nil, &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version, install: install}
+	}
+	if _, ok := relativeSource(entry.Source); ok && r.root != "" {
+		p.Name, p.Marketplace = name, mkt
+		return claudeLocalStatus(tool, p, install, r), nil, nil
 	}
 	declared := declaredVersion(p)
 	src, ok := pluginGitSource(entry.Source)

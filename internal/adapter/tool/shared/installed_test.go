@@ -25,7 +25,7 @@ func TestInstalledFiles(t *testing.T) {
 	} {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(p)), body)
 	}
-	got, err := installedFiles(root, 10, 1<<20)
+	got, err := pluginFiles(root, 10, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +78,13 @@ func TestInstalledFiles_Refuses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := installedFiles(tc.setup(t, t.TempDir()), 3, 10)
+			got, err := pluginFiles(tc.setup(t, t.TempDir()), 3, 10)
 			if err == nil || !strings.Contains(err.Error(), tc.errPart) {
 				t.Fatalf("got %v, %v; want an error containing %q", got, err, tc.errPart)
 			}
 		})
 	}
-	if _, err := installedFiles(filepath.Join(t.TempDir(), "gone"), 3, 10); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := pluginFiles(filepath.Join(t.TempDir(), "gone"), 3, 10); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing root: got %v, want fs.ErrNotExist", err)
 	}
 }

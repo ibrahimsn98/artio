@@ -694,27 +694,22 @@ func TestCheckClaudeFormat_InRepoReadFails(t *testing.T) {
 	}
 }
 
-// Only a git marketplace has a repository to read plugin.json from: a url
-// marketplace serves just its marketplace.json (Claude Code cannot install a
-// relative entry from it), and a local one has no upstream.
-func TestCheckClaudeFormat_InRepoNeedsAGitMarketplace(t *testing.T) {
+// A url marketplace serves just its marketplace.json: Claude Code cannot
+// install a relative entry from it, and there is no repository or folder to
+// read the plugin's plugin.json from.
+func TestCheckClaudeFormat_URLMarketplaceRelativeEntry(t *testing.T) {
 	const manifest = `{"name": "m", "plugins": [{"name": "rel", "source": "./plugins/rel"}]}`
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, manifestRel), manifest)
 	rem := &fakeRemote{http: map[string][]byte{"https://example.com/m.json": []byte(manifest)}}
 	in := ClaudeFormatInput{
 		Tool: domain.ClaudeCode,
 		Marketplaces: []domain.Marketplace{
 			{Name: "byurl", Source: domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://example.com/m.json"}},
-			{Name: "bydir", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: dir}},
 		},
-		Plugins: []domain.Plugin{plugin("rel@byurl", "1.0.0", shaA), plugin("rel@bydir", "1.0.0", shaA)},
+		Plugins: []domain.Plugin{plugin("rel@byurl", "1.0.0", shaA)},
 	}
 	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
-	for _, ref := range []string{"rel@byurl", "rel@bydir"} {
-		if st := got["plugin:"+ref]; st.State != domain.StateUnknown || st.Error != "marketplace entry is a local path; no upstream to compare" {
-			t.Errorf("%s = %+v", ref, st)
-		}
+	if st := got["plugin:rel@byurl"]; st.State != domain.StateUnknown || st.Error != "marketplace entry is a local path; no upstream to compare" {
+		t.Errorf("rel@byurl = %+v", st)
 	}
 	if calls := rem.callLog(); !slices.Equal(calls, []string{"get https://example.com/m.json"}) {
 		t.Fatalf("remote calls = %v, want only the url marketplace's manifest", calls)
