@@ -25,9 +25,10 @@ export function renderTab(
       />
     );
   }
-  return render(
+  const queryClient = new QueryClient();
+  const result = render(
     <ThemeProvider>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <Host />
         </TooltipProvider>
@@ -35,4 +36,5 @@ export function renderTab(
       </QueryClientProvider>
     </ThemeProvider>,
   );
+  return { ...result, queryClient };
 }

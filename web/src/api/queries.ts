@@ -67,3 +67,27 @@ export const settingsQuery = () =>
     queryKey: ["settings"] as const,
     queryFn: async () => unwrap(await api.GET("/settings")),
   });
+
+// One server with its secrets unmasked. Keyed under ["tool", id, "mcp"] so
+// every MCP mutation invalidates it, and never kept: it is fetched only while
+// a reveal view is open and dropped from the cache when that closes.
+export const mcpServerQuery = (
+  toolId: string,
+  name: string,
+  opts: { reveal: boolean },
+) =>
+  queryOptions({
+    queryKey: ["tool", toolId, "mcp", name, "reveal"] as const,
+    enabled: opts.reveal,
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/tools/{tool}/mcp-servers/{name}", {
+          params: {
+            path: { tool: toolId as ToolId, name },
+            query: { reveal: true },
+          },
+        }),
+      ),
+  });
