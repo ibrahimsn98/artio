@@ -17,6 +17,9 @@ const saved = {
   },
 };
 
+// The real server leaves a disabled tool out of GET /tools.
+const listed = tools.filter((t) => t.id !== "codex");
+
 function useSettings() {
   const puts: unknown[] = [];
   const toolGets: string[] = [];
@@ -24,7 +27,7 @@ function useSettings() {
     http.get("/api/v1/settings", () => HttpResponse.json(saved)),
     http.get("/api/v1/tools", () => {
       toolGets.push("get");
-      return HttpResponse.json(tools);
+      return HttpResponse.json(listed);
     }),
     http.put("/api/v1/settings", async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
@@ -165,4 +168,45 @@ it("shows the server's error when saving fails", async () => {
   expect(
     (await screen.findAllByText("binary not executable")).length,
   ).toBeGreaterThan(0);
+});
+
+type SavedBody = { tools: Record<string, unknown> };
+
+it("renders an override section for every tool, listed or not", async () => {
+  useSettings();
+  renderWithClient(<SettingsPage />);
+  for (const name of ["Claude Code", "Codex", "OMP", "OpenCode", "Pi"]) {
+    expect(await screen.findByText(`Disable ${name}`)).toBeTruthy();
+  }
+  const codexDir = screen.getByLabelText("Config directory", {
+    selector: "#codex-configDir",
+  }) as HTMLInputElement;
+  expect(codexDir.value).toBe("/custom/codex");
+});
+
+it("a disabled tool keeps its override through an unrelated save and can be re-enabled", async () => {
+  const { puts } = useSettings();
+  const user = userEvent.setup();
+  renderWithClient(<SettingsPage />);
+  const timeout = await screen.findByLabelText("Command timeout");
+  await user.clear(timeout);
+  await user.type(timeout, "5m");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect((puts[0] as SavedBody).tools.codex).toEqual({
+    configDir: "/custom/codex",
+    binary: "",
+    disabled: true,
+  });
+
+  const disabled = screen.getByRole("switch", { name: "Disable Codex" });
+  expect(disabled.getAttribute("aria-checked")).toBe("true");
+  await user.click(disabled);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(puts).toHaveLength(2));
+  expect((puts[1] as SavedBody).tools.codex).toEqual({
+    configDir: "/custom/codex",
+    binary: "",
+    disabled: false,
+  });
 });

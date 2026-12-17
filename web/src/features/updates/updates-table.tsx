@@ -114,7 +114,7 @@ export function UpdatesTable({
         <CheckNow checkedAt={updates.data?.checkedAt} />
       </div>
       <DataTable
-        columns={updateColumns((id) => toolOf(id)?.name ?? id, actionsFor)}
+        columns={updateColumns(actionsFor)}
         data={items}
         isLoading={updates.isPending || tools.isPending}
         search={table}

@@ -21,6 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { TOOL_IDS, TOOL_NAMES } from "@/lib/tool-names";
 
 type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
@@ -59,23 +60,28 @@ type FormValues = z.infer<typeof settingsFormSchema>;
 
 const emptyOverride: Override = { configDir: "", binary: "", disabled: false };
 
-function toForm(s: Settings, tools: Tool[]): FormValues {
+// Every tool gets a section, not only those GET /tools lists: it leaves
+// out disabled tools, and PUT /settings replaces the whole file, so a tool
+// missing from the form would lose its override and be re-enabled.
+function toForm(s: Settings): FormValues {
   return {
     port: String(s.port),
     updateStaleAfter: s.updateStaleAfter,
     commandTimeout: s.commandTimeout,
     tools: Object.fromEntries(
-      tools.map((t) => [t.id, { ...emptyOverride, ...s.tools[t.id] }]),
+      TOOL_IDS.map((id) => [id, { ...emptyOverride, ...s.tools[id] }]),
     ),
   };
 }
 
-function toSettings(v: FormValues): Settings {
+// Starts from what the server holds, so nothing the form does not show is
+// dropped.
+function toSettings(v: FormValues, base: Settings): Settings {
   return {
     port: Number(v.port),
     updateStaleAfter: v.updateStaleAfter,
     commandTimeout: v.commandTimeout,
-    tools: v.tools,
+    tools: { ...base.tools, ...v.tools },
   };
 }
 
@@ -90,7 +96,7 @@ function SettingsForm({
   const [portChanged, setPortChanged] = useState(false);
   const form = useForm<FormValues>({
     resolver: zodResolver(settingsFormSchema),
-    defaultValues: toForm(settings, tools),
+    defaultValues: toForm(settings),
   });
 
   const save = useMutation<Settings, Error, Settings>({
@@ -99,7 +105,7 @@ function SettingsForm({
       // Settings apply at once except the port, which only a restart picks up.
       if (body.port !== settings.port) setPortChanged(true);
       qc.setQueryData(settingsQuery().queryKey, saved);
-      form.reset(toForm(saved, tools));
+      form.reset(toForm(saved));
       toast.success("Settings saved.");
       await Promise.all([
         qc.invalidateQueries({ queryKey: toolsQuery().queryKey }),
@@ -112,7 +118,7 @@ function SettingsForm({
   return (
     <form
       noValidate
-      onSubmit={form.handleSubmit((v) => save.mutate(toSettings(v)))}
+      onSubmit={form.handleSubmit((v) => save.mutate(toSettings(v, settings)))}
       className="max-w-2xl space-y-6"
     >
       {portChanged ? (
@@ -191,65 +197,66 @@ function SettingsForm({
           )}
         />
       </FieldGroup>
-      {tools.map((tool) => (
-        <FieldSet key={tool.id}>
-          <FieldLegend>{tool.name}</FieldLegend>
-          <FieldGroup>
-            <Controller
-              name={`tools.${tool.id}.configDir`}
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel htmlFor={`${tool.id}-configDir`}>
-                    Config directory
-                  </FieldLabel>
-                  <Input
-                    {...field}
-                    id={`${tool.id}-configDir`}
-                    placeholder={tool.configDir}
-                    autoComplete="off"
-                  />
-                </Field>
-              )}
-            />
-            <Controller
-              name={`tools.${tool.id}.binary`}
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel htmlFor={`${tool.id}-binary`}>
-                    Binary override
-                  </FieldLabel>
-                  <Input
-                    {...field}
-                    id={`${tool.id}-binary`}
-                    autoComplete="off"
-                  />
-                  <FieldDescription>
-                    artio runs this file for every {tool.name} action.
-                  </FieldDescription>
-                </Field>
-              )}
-            />
-            <Controller
-              name={`tools.${tool.id}.disabled`}
-              control={form.control}
-              render={({ field }) => (
-                <Field orientation="horizontal">
-                  <Switch
-                    id={`${tool.id}-disabled`}
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                  <FieldLabel htmlFor={`${tool.id}-disabled`}>
-                    Disable {tool.name}
-                  </FieldLabel>
-                </Field>
-              )}
-            />
-          </FieldGroup>
-        </FieldSet>
-      ))}
+      {TOOL_IDS.map((id) => {
+        const name = TOOL_NAMES[id];
+        // A disabled tool has no GET /tools row, so no default to show.
+        const defaultDir = tools.find((t) => t.id === id)?.configDir;
+        return (
+          <FieldSet key={id}>
+            <FieldLegend>{name}</FieldLegend>
+            <FieldGroup>
+              <Controller
+                name={`tools.${id}.configDir`}
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-configDir`}>
+                      Config directory
+                    </FieldLabel>
+                    <Input
+                      {...field}
+                      id={`${id}-configDir`}
+                      placeholder={defaultDir}
+                      autoComplete="off"
+                    />
+                  </Field>
+                )}
+              />
+              <Controller
+                name={`tools.${id}.binary`}
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-binary`}>
+                      Binary override
+                    </FieldLabel>
+                    <Input {...field} id={`${id}-binary`} autoComplete="off" />
+                    <FieldDescription>
+                      artio runs this file for every {name} action.
+                    </FieldDescription>
+                  </Field>
+                )}
+              />
+              <Controller
+                name={`tools.${id}.disabled`}
+                control={form.control}
+                render={({ field }) => (
+                  <Field orientation="horizontal">
+                    <Switch
+                      id={`${id}-disabled`}
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                    <FieldLabel htmlFor={`${id}-disabled`}>
+                      Disable {name}
+                    </FieldLabel>
+                  </Field>
+                )}
+              />
+            </FieldGroup>
+          </FieldSet>
+        );
+      })}
       {save.isError ? (
         <div role="alert" className="rounded-md border p-3 text-sm">
           {errorMessage(save.error)}

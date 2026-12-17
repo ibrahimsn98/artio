@@ -2,6 +2,7 @@ import type { components } from "@/api/schema";
 import type { DataTableColumn } from "@/components/data-table";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
+import { TOOL_NAMES } from "@/lib/tool-names";
 
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
 
@@ -23,11 +24,11 @@ function StateCell({ item }: { item: UpdateStatus }) {
 }
 
 export function updateColumns(
-  toolName: (id: string) => string,
   actionsFor: (u: UpdateStatus) => RowAction[],
 ): DataTableColumn<UpdateStatus>[] {
   return [
-    { id: "tool", header: "Tool", accessorFn: (u) => toolName(u.tool) },
+    // By id: a disabled tool has no GET /tools row, its cached items do.
+    { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
     { accessorKey: "kind", header: "Kind" },
     { accessorKey: "ref", header: "Ref" },
     { accessorKey: "current", header: "Current" },
