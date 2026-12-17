@@ -231,16 +231,21 @@ type remoteManifest struct {
 //
 // A marketplace is available when its local identity differs from the
 // upstream one: the commit sha, or the manifest hash when the local identity
-// is a file hash. A plugin compares its Version with the upstream manifest's
-// (compareVersions). When that is StateUnknown and the manifest gives a git
-// source (github, git, git-subdir or url), the plugin is compared upstream
-// the way Claude Code computes a version: from the plugin's own plugin.json
-// first, from its commit only when it declares none. The installed commit is
-// compared with the upstream one (the pinned "sha", else LsRemote of the
-// ref). When that moved, or no commit is recorded, a plugin that declares a
-// version (see declaredVersion) is compared with the version its plugin.json
-// declares upstream instead, so a new commit that keeps the version is no
-// update.
+// is a file hash.
+//
+// A plugin compares its Version with the version its marketplace entry lists
+// (compareVersions). That version is taken as is, although Claude Code
+// prefers the plugin.json version when both are set (its docs advise against
+// setting both). When the comparison is StateUnknown and the entry gives a
+// git source (github, git, git-subdir or url), the plugin is compared
+// upstream the way Claude Code computes a version: from the plugin's own
+// plugin.json, from the commit only when it declares none. The installed
+// commit is compared with the upstream one (the pinned "sha", else LsRemote
+// of the ref). When that moved, or no commit is recorded, a plugin that
+// declares a version (see declaredVersion) is compared with the version its
+// plugin.json declares upstream instead, so a new commit that keeps the
+// version is no update.
+//
 // Anything that cannot be decided is StateUnknown, with Error saying why: a
 // source that failed, or what was missing to compare; the check itself never
 // fails. Items keep the input order, marketplaces first.
