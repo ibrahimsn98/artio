@@ -182,6 +182,29 @@ it("updates a plugin through a confirm with the real command", async () => {
   await waitFor(() => expect(bodies).toEqual(["p@m"]));
 });
 
+it("offers update unless the item is up to date", async () => {
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(
+        report(false, [
+          item({ ref: "unknown@m", state: "unknown", latest: "" }),
+          item({ ref: "current@m", state: "up-to-date" }),
+        ]),
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host initial={{ all: true }} />);
+  expect(await screen.findByText("current@m")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Actions for current@m" }),
+  ).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Actions for unknown@m" }),
+  );
+  expect(await screen.findByRole("menuitem", { name: "Update" })).toBeTruthy();
+});
+
 it("check now posts without a body and shows the last checked time", async () => {
   useReport();
   const bodies: string[] = [];

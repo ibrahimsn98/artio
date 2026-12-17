@@ -92,21 +92,31 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   if (query.isError) return <ErrorState error={query.error} />;
 
   const plugins = query.data ?? [];
-  const available = new Map(
+  const reported = new Map(
     (updates.data?.items ?? [])
-      .filter(
-        (i) =>
-          i.tool === tool.id && i.kind === "plugin" && i.state === "available",
-      )
+      .filter((i) => i.tool === tool.id && i.kind === "plugin")
       .map((i) => [i.ref, i]),
   );
+  // The badge is for a known update only.
+  const availableFor = (p: Plugin) => {
+    const u = reported.get(p.id);
+    return u?.state === "available" ? u : undefined;
+  };
 
   const canToggle =
     supports(tool, "plugins", "enable") && supports(tool, "plugins", "disable");
 
   const actionsFor = (p: Plugin): RowAction[] => {
     const actions: RowAction[] = [];
-    if (available.has(p.id) && supports(tool, "plugins", "update")) {
+    // Like the CLI, update is offered unless the report says up to date:
+    // some tools never know (every Codex plugin is unknown), and a plugin
+    // missing from the report has not been checked. A read-only plugin
+    // cannot be changed at all.
+    if (
+      !p.readOnly &&
+      reported.get(p.id)?.state !== "up-to-date" &&
+      supports(tool, "plugins", "update")
+    ) {
       actions.push({
         label: "Update",
         onSelect: () => setActive({ p, op: "update" }),
@@ -152,7 +162,7 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
           canToggle,
           onToggle: (p, enable) =>
             setActive({ p, op: enable ? "enable" : "disable" }),
-          updateFor: (p) => available.get(p.id),
+          updateFor: availableFor,
           actionsFor,
         })}
         data={plugins}

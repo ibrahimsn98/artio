@@ -96,38 +96,81 @@ it("no switch for a tool without enable/disable", async () => {
   expect(screen.queryByRole("switch")).toBeNull();
 });
 
-it("update action only when update available", async () => {
+async function hasUpdate(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await openActions(user, name);
+  await screen.findByRole("menuitem", { name: "Uninstall" });
+  const found = screen.queryByRole("menuitem", { name: "Update" }) !== null;
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  return found;
+}
+
+it("update action unless the report says up to date", async () => {
   usePlugins(
-    [plugin({}), plugin({ id: "bar@m", name: "bar" })],
+    [
+      plugin({}),
+      plugin({ id: "bar@m", name: "bar" }),
+      plugin({ id: "qux@m", name: "qux" }),
+      plugin({ id: "new@m", name: "new" }),
+    ],
     [
       status({}),
       status({ ref: "bar@m", state: "up-to-date" }),
+      status({ ref: "qux@m", state: "unknown", latest: "" }),
       status({ ref: "baz@m", tool: "codex" }),
     ],
   );
   const user = userEvent.setup();
   renderTab(PluginsTable, "claude-code");
-  await openActions(user, "foo");
-  expect(await screen.findByRole("menuitem", { name: "Update" })).toBeTruthy();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
-  await openActions(user, "bar");
-  expect(
-    await screen.findByRole("menuitem", { name: "Uninstall" }),
-  ).toBeTruthy();
-  expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
+  expect(await hasUpdate(user, "foo")).toBe(true);
+  expect(await hasUpdate(user, "bar")).toBe(false);
+  // Unknown, or missing from the report, is not up to date.
+  expect(await hasUpdate(user, "qux")).toBe(true);
+  expect(await hasUpdate(user, "new")).toBe(true);
+  // The badge is for an available update only.
+  expect(screen.getAllByText("1.0.0 → 1.1.0")).toHaveLength(1);
 });
 
-it("update from another tool or kind does not count", async () => {
+it("report items of another tool or kind do not count", async () => {
   usePlugins(
     [plugin({})],
-    [status({ tool: "codex" }), status({ kind: "marketplace" })],
+    [
+      status({ tool: "codex", state: "up-to-date" }),
+      status({ kind: "marketplace", state: "up-to-date" }),
+      status({ tool: "codex", ref: "foo@m" }),
+    ],
   );
   const user = userEvent.setup();
   renderTab(PluginsTable, "claude-code");
-  await openActions(user, "foo");
-  await screen.findByRole("menuitem", { name: "Uninstall" });
-  expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
+  expect(await hasUpdate(user, "foo")).toBe(true);
+  expect(screen.queryByText("1.0.0 → 1.1.0")).toBeNull();
+});
+
+it("a codex plugin, always unknown, can be updated", async () => {
+  usePlugins(
+    [plugin({ id: "browser@openai-bundled", name: "browser" })],
+    [
+      status({
+        tool: "codex",
+        ref: "browser@openai-bundled",
+        state: "unknown",
+        latest: "",
+        error: "Codex records no upstream version for plugins",
+      }),
+    ],
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "codex");
+  await openActions(user, "browser");
+  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
+  expect(
+    await screen.findByText(
+      "codex plugin marketplace upgrade -- openai-bundled && codex plugin add -- browser@openai-bundled",
+    ),
+  ).toBeTruthy();
 });
 
 it("read-only plugins have no uninstall", async () => {

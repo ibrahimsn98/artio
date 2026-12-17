@@ -98,7 +98,8 @@ export function UpdatesTable({
   const actionsFor = (item: UpdateStatus): RowAction[] => {
     const tool = toolOf(item.tool);
     const tab = tabOf[item.kind];
-    if (!tool || !tab || item.state !== "available") return [];
+    // Offered unless up to date: unknown and error items may still update.
+    if (!tool || !tab || item.state === "up-to-date") return [];
     if (!supports(tool, tab, "update")) return [];
     return [{ label: "Update", onSelect: () => setActive({ tool, item }) }];
   };
