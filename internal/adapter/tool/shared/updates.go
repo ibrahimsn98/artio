@@ -249,18 +249,18 @@ type remoteManifest struct {
 // Remote.ListTree call per marketplace. The same files make it StateUpToDate;
 // any difference leaves it StateUnknown, naming the files.
 //
-// Any other plugin compares its Version with the version its marketplace
-// entry lists (compareVersions). That version is taken as is, although Claude
-// Code prefers the plugin.json version when both are set (its docs advise
-// against setting both). When the comparison is StateUnknown and the entry
-// gives a git source (github, git, git-subdir or url), the plugin is compared
-// upstream the way Claude Code computes a version: from the plugin's own
-// plugin.json, from the commit only when it declares none. The installed
-// commit is compared with the upstream one (the pinned "sha", else LsRemote
-// of the ref). When that moved, or no commit is recorded, a plugin that
-// declares a version (see declaredVersion) is compared with the version its
-// plugin.json declares upstream instead, so a new commit that keeps the
-// version is no update.
+// Any other plugin is compared the way Claude Code computes its version: from
+// its own plugin.json, then its marketplace entry's version, then its commit.
+// Its Version is compared with the entry's version (compareVersions) first
+// only when the entry gives no git source (github, git, git-subdir or url),
+// lists no version, or the plugin declares none itself (see declaredVersion),
+// since then plugin.json cannot outrank the entry. Otherwise, or when that
+// comparison is StateUnknown, the installed commit is compared with the
+// upstream one (the pinned "sha", else LsRemote of the ref). A plugin that
+// declares a version is then decided by version (see settleByCommit): when
+// the commit moved, or no commit is recorded, by the version its plugin.json
+// declares upstream, else the entry's, so a new commit that keeps the version
+// is no update. A repository that does not answer leaves it StateUnknown.
 //
 // Anything that cannot be decided is StateUnknown, with Error saying why: a
 // source that failed, or what was missing to compare; the check itself never
@@ -618,6 +618,7 @@ type upstreamWait struct {
 	path    string // the plugin's root in the repository, "" for its root
 	commit  string // the installed commit, "" when none is recorded
 	version string // the installed version the plugin declares, see declaredVersion
+	entry   string // the version its marketplace entry lists, "" for none
 }
 
 // manifestRef is the plugin's upstream plugin.json: at the pinned commit,
@@ -650,7 +651,7 @@ func resolveUpstream(ctx context.Context, r Remote, out []domain.UpdateStatus, w
 			st.Latest = res.sha
 			st.State = commitState(w.commit, res.sha)
 			st.Error = commitReason(w.commit, res.sha)
-			if st.State != domain.StateAvailable || w.version == "" {
+			if !settleByCommit(st, w) {
 				continue
 			}
 		}
@@ -666,25 +667,57 @@ func resolveUpstream(ctx context.Context, r Remote, out []domain.UpdateStatus, w
 	}
 }
 
+// settleByCommit finishes a plugin whose installed commit was compared with
+// the upstream one, and reports whether its upstream plugin.json must still
+// be read. A plugin that declares no version (see declaredVersion) is decided
+// by its commit. One that does is decided by the version Claude Code would
+// compute upstream: after a new commit, plugin.json is needed. At the same
+// commit plugin.json is the installed one, so it is needed only when the
+// entry's version is not the installed one, to tell which of the two Claude
+// Code takes.
+func settleByCommit(st *domain.UpdateStatus, w upstreamWait) bool {
+	if w.version == "" {
+		return false
+	}
+	switch st.State {
+	case domain.StateAvailable:
+		return true
+	case domain.StateUpToDate:
+		if w.entry == "" {
+			return false
+		}
+		if compareVersions(w.version, w.entry) != domain.StateUpToDate {
+			return true
+		}
+		st.Current, st.Latest = w.version, w.entry
+	}
+	return false
+}
+
 // settleByManifest decides a plugin by the version its upstream plugin.json
-// declares. When it declares none Claude Code falls back to the commit, so
-// the commit comparison already made stands.
+// declares. When it declares none Claude Code falls back to the entry's
+// version, then to the commit, so the commit comparison already made stands.
 func settleByManifest(st *domain.UpdateStatus, w upstreamWait, res fileResult) {
 	latest, err := manifestVersion(res)
 	switch {
 	case err != nil:
 		st.State, st.Error = domain.StateUnknown, "read upstream plugin.json: "+err.Error()
-	case isPlaceholderVersion(latest):
-		if w.commit == "" {
-			st.Error = "the upstream plugin.json declares no version, and no installed commit is recorded"
-		}
-	default:
-		st.Current, st.Latest = w.version, latest
-		st.State = compareVersions(w.version, latest)
-		st.Error = ""
-		if st.State == domain.StateUnknown {
-			st.Error = versionReason(w.version, latest)
-		}
+	case !isPlaceholderVersion(latest):
+		settleVersions(st, w.version, latest)
+	case w.entry != "":
+		settleVersions(st, w.version, w.entry)
+	case w.commit == "":
+		st.Error = "the upstream plugin.json declares no version, and no installed commit is recorded"
+	}
+}
+
+// settleVersions decides a plugin by its installed version and the latest.
+func settleVersions(st *domain.UpdateStatus, current, latest string) {
+	st.Current, st.Latest = current, latest
+	st.State = compareVersions(current, latest)
+	st.Error = ""
+	if st.State == domain.StateUnknown {
+		st.Error = versionReason(current, latest)
 	}
 }
 
@@ -850,13 +883,19 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 		}
 		return st, nil, &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version}
 	}
-	st.Latest = entry.Version
-	st.State = compareVersions(p.Version, entry.Version)
-	if st.State != domain.StateUnknown {
-		return st, nil, nil
-	}
 	declared := declaredVersion(p)
 	src, ok := pluginGitSource(entry.Source)
+	entryVersion := firstVersion(entry.Version)
+	// Claude Code takes the version from the plugin's own plugin.json before
+	// the entry's, so the entry decides alone only for a plugin that has no
+	// repository of its own, or declares no version itself.
+	if !ok || declared == "" || entryVersion == "" {
+		st.Latest = entry.Version
+		st.State = compareVersions(p.Version, entry.Version)
+		if st.State != domain.StateUnknown {
+			return st, nil, nil
+		}
+	}
 	if p.CommitSHA == "" && (declared == "" || !ok) {
 		st.Error = versionReason(p.Version, entry.Version) + ", and no installed commit is recorded"
 		return st, nil, nil
@@ -865,7 +904,7 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 		st.Error = noUpstreamReason(entry.Source)
 		return st, nil, nil
 	}
-	w := &upstreamWait{url: src.URL, ref: src.Ref, sha: src.SHA, commit: p.CommitSHA, version: declared}
+	w := &upstreamWait{url: src.URL, ref: src.Ref, sha: src.SHA, commit: p.CommitSHA, version: declared, entry: entryVersion}
 	if src.Source == "git-subdir" {
 		w.path = src.Path
 	}
@@ -878,7 +917,7 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, byName map[string]int, re
 	}
 	st.Latest = src.SHA
 	st.State = commitState(st.Current, st.Latest)
-	if st.State != domain.StateAvailable || declared == "" {
+	if !settleByCommit(&st, *w) {
 		return st, nil, nil
 	}
 	return st, w, nil
