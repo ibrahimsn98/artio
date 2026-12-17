@@ -39,6 +39,31 @@ artio serve          # open the web UI
 `artio --help` lists the other commands (marketplaces, skills, MCP servers,
 update checks, config). Add `-o json` for machine-readable output.
 
+## Screenshots
+
+The overview: what every detected agent has installed, and how many updates
+are waiting.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img alt="The artio overview, with one card per coding agent" src="docs/screenshots/overview-light.png">
+</picture>
+
+A tool's plugins, with filters, enable switches and row actions.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plugins-dark.png">
+  <img alt="The Claude Code plugins tab" src="docs/screenshots/plugins-light.png">
+</picture>
+
+Editing an MCP server. Secrets stay masked, and a value you leave untouched is
+kept.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mcp-form-dark.png">
+  <img alt="The MCP server edit form, with a masked environment value" src="docs/screenshots/mcp-form-light.png">
+</picture>
+
 ## Supported tools
 
 | Tool | Marketplaces | Plugins | Plugin enable/disable | Skills | MCP servers | MCP enable/disable |
