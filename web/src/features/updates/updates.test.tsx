@@ -241,3 +241,22 @@ it("check now posts without a body and shows the last checked time", async () =>
   expect(await screen.findByText("fresh@m")).toBeTruthy();
   expect(bodies).toEqual([""]);
 });
+
+it("shows a long revision shortened, with the full value in the title", async () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const next = "fedcba9876543210fedcba9876543210fedcba98";
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(
+        report(false, [
+          item({ kind: "marketplace", current: sha, latest: next }),
+        ]),
+      ),
+    ),
+  );
+  renderWithClient(<Host />);
+  const cur = await screen.findByText("0123456789ab");
+  expect(cur.getAttribute("title")).toBe(sha);
+  expect(screen.getByText("fedcba987654").getAttribute("title")).toBe(next);
+  expect(screen.queryByText(sha)).toBeNull();
+});

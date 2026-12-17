@@ -1,8 +1,10 @@
 import type { components } from "@/api/schema";
 import type { DataTableColumn } from "@/components/data-table";
+import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { shortRevision } from "@/lib/revision";
 
 export type Plugin = components["schemas"]["Plugin"];
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
@@ -22,7 +24,11 @@ export function pluginColumns({
   return [
     { accessorKey: "name", header: "Name" },
     { accessorKey: "marketplace", header: "Marketplace" },
-    { accessorKey: "version", header: "Version" },
+    {
+      accessorKey: "version",
+      header: "Version",
+      cell: ({ row }) => <Revision value={row.original.version} />,
+    },
     {
       id: "enabled",
       header: "Enabled",
@@ -51,7 +57,7 @@ export function pluginColumns({
       cell: ({ row }) => {
         const u = updateFor(row.original);
         return u ? (
-          <Badge variant="secondary">{`${u.current} → ${u.latest}`}</Badge>
+          <Badge variant="secondary">{`${shortRevision(u.current)} → ${shortRevision(u.latest)}`}</Badge>
         ) : null;
       },
     },

@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import type { DataTableColumn } from "@/components/data-table";
+import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { TOOL_NAMES } from "@/lib/tool-names";
@@ -31,8 +32,16 @@ export function updateColumns(
     { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
     { accessorKey: "kind", header: "Kind" },
     { accessorKey: "ref", header: "Ref" },
-    { accessorKey: "current", header: "Current" },
-    { accessorKey: "latest", header: "Latest" },
+    {
+      accessorKey: "current",
+      header: "Current",
+      cell: ({ row }) => <Revision value={row.original.current} />,
+    },
+    {
+      accessorKey: "latest",
+      header: "Latest",
+      cell: ({ row }) => <Revision value={row.original.latest} />,
+    },
     {
       id: "state",
       header: "State",
