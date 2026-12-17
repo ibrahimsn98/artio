@@ -64,6 +64,13 @@ kept.
   <img alt="The MCP server edit form, with a masked environment value" src="docs/screenshots/mcp-form-light.png">
 </picture>
 
+Updates across every tool, with the exact command shown before anything runs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/updates-dark.png">
+  <img alt="The updates page, listing available marketplace, plugin and skill updates" src="docs/screenshots/updates-light.png">
+</picture>
+
 ## Supported tools
 
 | Tool | Marketplaces | Plugins | Plugin enable/disable | Skills | MCP servers | MCP enable/disable |
