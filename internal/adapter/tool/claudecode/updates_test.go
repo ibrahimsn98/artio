@@ -326,3 +326,44 @@ func TestClaude_UpdatesCheck_ReadErrorFails(t *testing.T) {
 		t.Fatalf("err = %v, want an error naming installed_plugins.json", err)
 	}
 }
+
+// A plugin kept in its marketplace's repository that declares no version is
+// compared by its files: the installed copy at its installPath against its
+// directory upstream, leaving out Claude Code's markers.
+func TestClaude_UpdatesCheck_VersionlessPluginByFiles(t *testing.T) {
+	a, home, rem, _ := checkFixture(t)
+	const m1URL = "https://github.com/owner/m1.git"
+	rem.files[m1URL+"##"+manifestRel] = `{"name": "m1", "plugins": [{"name": "p3", "source": "./plugins/p3"}]}`
+	rem.files[m1URL+"#"+shaB+"#plugins/p3/.claude-plugin/plugin.json"] = `{"name": "p3"}`
+	rem.files[m1URL+"#"+shaB+"#plugins/p3/README.md"] = "p3\n"
+	install := filepath.Join(home, ".claude", "plugins", "cache", "m1", "p3", "unknown")
+	writeFile(t, filepath.Join(install, ".claude-plugin", "plugin.json"), `{"name": "p3"}`)
+	writeFile(t, filepath.Join(install, "README.md"), "p3\n")
+	writeFile(t, filepath.Join(install, ".in_use", "4242"), "")
+
+	p3 := func() domain.UpdateStatus {
+		t.Helper()
+		got, err := a.Updates().Check(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(got, func(s domain.UpdateStatus) bool { return s.Ref == "p3@m1" })
+		if i < 0 {
+			t.Fatalf("no status for p3@m1 in %+v", got)
+		}
+		return got[i]
+	}
+	want := domain.UpdateStatus{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "p3@m1", Current: "unknown", Latest: "unknown", State: domain.StateUpToDate}
+	if got := p3(); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if !slices.Contains(rem.calls, "listtree "+m1URL+"#"+shaB+"#plugins/p3") {
+		t.Fatalf("remote calls = %v, want p3's directory listed at %s", rem.calls, shaB)
+	}
+
+	writeFile(t, filepath.Join(install, "README.md"), "p3, edited\n")
+	const reason = "installed copy differs from upstream: README.md; with no version to compare, an update does not replace it: reinstall the plugin"
+	if got := p3(); got.State != domain.StateUnknown || got.Error != reason {
+		t.Fatalf("got %+v, want unknown with %q", got, reason)
+	}
+}

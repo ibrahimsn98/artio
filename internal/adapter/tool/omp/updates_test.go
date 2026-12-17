@@ -272,3 +272,26 @@ func TestOMP_UpdatesCheck_ReadErrorFails(t *testing.T) {
 		t.Fatalf("err = %v, want an error naming installed_plugins.json", err)
 	}
 }
+
+// A plugin kept in the marketplace's repository that declares no version is
+// compared by its files: the installed copy at its installPath against its
+// directory upstream.
+func TestOMP_UpdatesCheck_VersionlessPluginByFiles(t *testing.T) {
+	a, home, rem, _ := updateFixture(t, `{"name": "official", "plugins": [{"name": "gopls-lsp", "source": "./plugins/gopls-lsp"}]}`)
+	skill := filepath.Join(home, ".omp", "plugins", "cache", "official", "gopls-lsp", "1.0.0", "skills", "lsp", "SKILL.md")
+	rem.files[officialURL+"#"+shaB+"#plugins/gopls-lsp/skills/lsp/SKILL.md"] = readFile(t, skill)
+
+	if got, want := statuses(t, a)[1], item(domain.KindPlugin, "gopls-lsp@official", "1.0.0", "1.0.0", domain.StateUpToDate); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if !slices.Contains(rem.calls, "listtree "+officialURL+"#"+shaB+"#plugins/gopls-lsp") {
+		t.Fatalf("remote calls = %v, want gopls-lsp's directory listed at %s", rem.calls, shaB)
+	}
+
+	writeFile(t, skill, "edited")
+	// A version is recorded, so OMP can tell an update apart: no advice to reinstall.
+	const reason = "installed copy differs from upstream: skills/lsp/SKILL.md"
+	if got := statuses(t, a)[1]; got.State != domain.StateUnknown || got.Error != reason {
+		t.Fatalf("got %+v, want unknown with %q", got, reason)
+	}
+}
