@@ -205,9 +205,12 @@ func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
 		t.Fatalf("cache repositories = %v, want one", gitDirs)
 	}
 	repo := filepath.Dir(gitDirs[0])
-	objects := runGit(t, repo, "rev-list", "--objects", "--missing=print", "FETCH_HEAD")
-	if !strings.Contains("\n"+objects, "\n?") {
-		t.Errorf("every object of the commit was downloaded:\n%s", objects)
+	missing := runGit(t, repo, "rev-list", "--objects", "--missing=print", "FETCH_HEAD")
+	if big := runGit(t, src, "rev-parse", "HEAD:big.bin"); !strings.Contains(missing, "?"+big) {
+		t.Errorf("big.bin (%s) was downloaded; objects:\n%s", big, missing)
+	}
+	if got := runGit(t, repo, "cat-file", "-t", runGit(t, src, "rev-parse", "HEAD:.claude-plugin/marketplace.json")); got != "blob" {
+		t.Errorf("the file read is not in the cache: %q", got)
 	}
 	cfg, err := os.ReadFile(filepath.Join(repo, ".git", "config")) //nolint:gosec // G304: the test's own temp cache
 	if err != nil || strings.Contains(string(cfg), src) {
