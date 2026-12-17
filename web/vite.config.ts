@@ -1,8 +1,21 @@
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
+
+// Vite empties dist on every build, which deletes the tracked .gitkeep that
+// keeps web/embed.go compiling without a UI build. Put it back afterwards.
+function keepDist(): Plugin {
+  return {
+    name: "artio-keep-dist",
+    apply: "build",
+    closeBundle() {
+      writeFileSync(path.resolve(import.meta.dirname, "dist/.gitkeep"), "");
+    },
+  };
+}
 
 // The dev server proxies the API to `artio serve` (built with -tags dev).
 // changeOrigin stays false so the Host remains localhost:5173, which the
@@ -14,14 +27,16 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    keepDist(),
   ],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
   build: {
-    // The SPA is embedded in the binary and served from localhost, so the
-    // default 500 kB advisory does not apply.
-    chunkSizeWarningLimit: 900,
+    // The SPA is embedded in the binary and served from localhost. The main
+    // chunk (React, Radix, TanStack) is about 666 kB; keep the limit just
+    // above it so any new growth still warns.
+    chunkSizeWarningLimit: 700,
   },
   server: {
     proxy: {

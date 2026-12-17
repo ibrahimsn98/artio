@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
@@ -10,7 +10,11 @@ import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { supports } from "@/lib/capabilities";
 import { type Skill, skillColumns } from "./columns";
-import { SkillSheet } from "./skill-sheet";
+
+// The sheet pulls in react-markdown and remark-gfm, so load it on first open.
+const SkillSheet = lazy(() =>
+  import("./skill-sheet").then((m) => ({ default: m.SkillSheet })),
+);
 
 type Tool = components["schemas"]["Tool"];
 type Op = "remove" | "update";
@@ -100,11 +104,13 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
         globalFilterPlaceholder="Filter skills"
       />
       {viewing ? (
-        <SkillSheet
-          toolId={tool.id}
-          name={viewing}
-          onClose={() => setViewing(null)}
-        />
+        <Suspense fallback={null}>
+          <SkillSheet
+            toolId={tool.id}
+            name={viewing}
+            onClose={() => setViewing(null)}
+          />
+        </Suspense>
       ) : null}
       {active ? (
         <SkillActionDialog

@@ -23,10 +23,9 @@ gen: web-install
 web-install:
 	pnpm --dir web install --frozen-lockfile
 
-# Vite empties web/dist, which deletes the tracked .gitkeep, so restore it.
+# vite.config.ts restores the tracked web/dist/.gitkeep after each build.
 web: web-install
 	pnpm --dir web build
-	touch web/dist/.gitkeep
 
 web-test: web-install
 	pnpm --dir web test
