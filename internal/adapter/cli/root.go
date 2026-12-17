@@ -69,6 +69,7 @@ func NewRootCmd(d Deps) *cobra.Command {
 		newToolsCmd(d),
 		newConfigCmd(d),
 		newServeCmd(d),
+		newMarketplaceCmd(d),
 	)
 	return root
 }
