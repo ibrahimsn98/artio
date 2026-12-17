@@ -17,12 +17,12 @@ const (
 	orphanedAt = ".orphaned_at" // when the copy stopped being installed
 )
 
-// installedFiles lists the files of an installed plugin copy at root, by
-// slash-separated path, with their git object ids, leaving out Claude Code's
-// markers at the top. It refuses, with an error, a root that is not a
+// pluginFiles lists the files of a plugin's directory at root (an installed
+// copy, or its folder in a local marketplace), by slash-separated path, with
+// their git object ids, leaving out Claude Code's markers at the top. It refuses, with an error, a root that is not a
 // directory, an entry that is not a regular file (a symlink is not
 // followed), and a copy over maxFiles files or maxBytes bytes.
-func installedFiles(root string, maxFiles int, maxBytes int64) (map[string]string, error) {
+func pluginFiles(root string, maxFiles int, maxBytes int64) (map[string]string, error) {
 	files := map[string]string{}
 	var total int64
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -52,10 +52,10 @@ func installedFiles(root string, maxFiles int, maxBytes int64) (map[string]strin
 			return err
 		}
 		if len(files) == maxFiles {
-			return fmt.Errorf("the installed copy has more than %d files", maxFiles)
+			return fmt.Errorf("more than %d files", maxFiles)
 		}
 		if total += info.Size(); total > maxBytes {
-			return fmt.Errorf("the installed copy has more than %d bytes", maxBytes)
+			return fmt.Errorf("more than %d bytes", maxBytes)
 		}
 		data, err := os.ReadFile(p) //nolint:gosec // G304: a plugin copy the tool installed
 		if err != nil {

@@ -429,7 +429,7 @@ func compareInstalled(ctx context.Context, r Remote, out []domain.UpdateStatus, 
 			d.err = "list the plugin's files in the marketplace repository: " + err.Error()
 			continue
 		}
-		local, err := installedFiles(w.install, installedMaxFiles, installedMaxBytes)
+		local, err := pluginFiles(w.install, installedMaxFiles, installedMaxBytes)
 		if err != nil {
 			d.err = "read the installed copy: " + err.Error()
 			continue
@@ -522,15 +522,20 @@ func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons file
 // three of them. With no version recorded, an update has nothing to compare
 // and keeps the copy, so it says to reinstall.
 func differReason(paths []string, current string) string {
-	shown, more := paths, ""
-	if len(paths) > 3 {
-		shown, more = paths[:3], fmt.Sprintf(" and %d more", len(paths)-3)
-	}
-	reason := "installed copy differs from upstream: " + strings.Join(shown, ", ") + more
+	reason := "installed copy differs from upstream: " + fileList(paths)
 	if isPlaceholderVersion(current) {
 		reason += "; with no version to compare, an update does not replace it: reinstall the plugin"
 	}
 	return reason
+}
+
+// fileList names the first three of paths, and how many more there are.
+func fileList(paths []string) string {
+	shown, more := paths, ""
+	if len(paths) > 3 {
+		shown, more = paths[:3], fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	return strings.Join(shown, ", ") + more
 }
 
 // filesUnder returns the files of tree under the repository directory dir
