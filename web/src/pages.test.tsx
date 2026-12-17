@@ -1,13 +1,20 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, it } from "vitest";
+import { resourceQuery } from "@/api/queries";
 import { App, createAppRouter } from "@/app";
 import { DataTable } from "@/components/data-table";
 import { type TabViewProps, tabViews } from "@/components/tab-views";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
+import type { Tab } from "@/lib/capabilities";
 import { tools } from "@/test/fixtures";
 import { server } from "@/test/server";
 
@@ -30,11 +37,28 @@ function renderWithRouter(path: string) {
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
+        <Toaster />
       </QueryClientProvider>
     </ThemeProvider>,
   );
-  return router;
+  return { router, queryClient };
 }
+
+// Real fetching views, injected through the tabViews seam (a module-level
+// override restored in afterEach). If a gate let one render, it would request.
+function Fetching({ tool, kind }: { tool: TabViewProps["tool"]; kind: Tab }) {
+  useQuery(resourceQuery(tool.id, kind));
+  return <p>fetching view</p>;
+}
+function useFetchingViews() {
+  tabViews.marketplaces = ({ tool }) => (
+    <Fetching tool={tool} kind="marketplaces" />
+  );
+  tabViews.plugins = ({ tool }) => <Fetching tool={tool} kind="plugins" />;
+  tabViews.skills = ({ tool }) => <Fetching tool={tool} kind="skills" />;
+  tabViews.mcp = ({ tool }) => <Fetching tool={tool} kind="mcp" />;
+}
+const settle = () => new Promise((r) => setTimeout(r, 100));
 
 function View({ search, onSearchChange }: TabViewProps) {
   return (
@@ -53,14 +77,28 @@ const original = { ...tabViews };
 afterEach(() => Object.assign(tabViews, original));
 
 it("renders unsupported state without fetching", async () => {
+  useFetchingViews();
   const rec = recordRequests();
   render(<App initialPath="/tools/pi/marketplaces" />);
   expect(
     await screen.findByText("Pi doesn't support marketplaces."),
   ).toBeTruthy();
+  await settle();
   rec.stop();
+  expect(screen.queryByText("fetching view")).toBeNull();
   expect(rec.urls).toContain("/api/v1/tools");
   expect(rec.urls).not.toContain("/api/v1/tools/pi/marketplaces");
+});
+
+it("fetching view does fetch on a supported tab (control)", async () => {
+  useFetchingViews();
+  const rec = recordRequests();
+  render(<App initialPath="/tools/claude-code/plugins" />);
+  expect(await screen.findByText("fetching view")).toBeTruthy();
+  await waitFor(() =>
+    expect(rec.urls).toContain("/api/v1/tools/claude-code/plugins"),
+  );
+  rec.stop();
 });
 
 it("undetected tool shows not-found copy", async () => {
@@ -75,6 +113,7 @@ it("undetected tool shows not-found copy", async () => {
       ),
     ),
   );
+  useFetchingViews();
   const rec = recordRequests();
   const user = userEvent.setup();
   render(<App initialPath="/tools/codex/plugins" />);
@@ -88,13 +127,15 @@ it("undetected tool shows not-found copy", async () => {
     ),
   );
   expect(screen.getByText("Codex not found at /Users/x/.codex.")).toBeTruthy();
+  await settle();
   rec.stop();
+  expect(screen.queryByText("fetching view")).toBeNull();
   expect(rec.urls.filter((u) => u.startsWith("/api/v1/tools/"))).toEqual([]);
 });
 
 it("tab switch updates the URL", async () => {
   const user = userEvent.setup();
-  const router = renderWithRouter("/tools/claude-code/plugins?q=abc");
+  const { router } = renderWithRouter("/tools/claude-code/plugins?q=abc");
   await user.click(await screen.findByRole("tab", { name: "Skills" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/tools/claude-code/skills"),
@@ -140,7 +181,7 @@ it("overview shows counts per detected tool", async () => {
 it("typing in the filter keeps every character in input and URL", async () => {
   tabViews.plugins = View;
   const user = userEvent.setup();
-  const router = renderWithRouter("/tools/claude-code/plugins");
+  const { router } = renderWithRouter("/tools/claude-code/plugins");
   const input = await screen.findByLabelText("Filter");
   await user.type(input, "abc");
   expect((input as HTMLInputElement).value).toBe("abc");
@@ -150,22 +191,136 @@ it("typing in the filter keeps every character in input and URL", async () => {
   expect(router.history.length).toBe(1);
 });
 
-it("check updates posts the tool id and shows errors", async () => {
+it("overview fetches only supported kinds and nothing for undetected tools", async () => {
+  server.use(
+    http.get("/api/v1/tools", () =>
+      HttpResponse.json(
+        tools.map((t) => {
+          if (t.id === "codex") {
+            return { ...t, detected: false, configDir: "/Users/x/.codex" };
+          }
+          if (t.id === "opencode") {
+            return {
+              ...t,
+              capabilities: t.capabilities.map((c) =>
+                c.kind === "skill" ? { ...c, supported: false } : c,
+              ),
+            };
+          }
+          return t;
+        }),
+      ),
+    ),
+  );
+  const rec = recordRequests();
+  render(<App initialPath="/" />);
+  const main = await screen.findByRole("main");
+  expect(
+    await within(main).findByText("Codex not found at /Users/x/.codex."),
+  ).toBeTruthy();
+  await waitFor(() =>
+    expect(rec.urls).toContain("/api/v1/tools/opencode/mcp-servers"),
+  );
+  await settle();
+  rec.stop();
+  const toolReqs = rec.urls.filter((u) => u.startsWith("/api/v1/tools/"));
+  expect(toolReqs.filter((u) => u.startsWith("/api/v1/tools/codex"))).toEqual(
+    [],
+  );
+  expect(toolReqs).not.toContain("/api/v1/tools/opencode/skills");
+  expect(toolReqs).toContain("/api/v1/tools/opencode/plugins");
+  expect(toolReqs).toContain("/api/v1/tools/pi/skills");
+  expect(toolReqs.some((u) => u.endsWith("/marketplaces"))).toBe(false);
+});
+
+it("shows Unknown tool and Unknown tab", async () => {
+  const first = render(<App initialPath="/tools/nope/plugins" />);
+  expect(await screen.findByText("Unknown tool")).toBeTruthy();
+  first.unmount();
+  render(<App initialPath="/tools/pi/nope" />);
+  expect(await screen.findByText("Unknown tab")).toBeTruthy();
+});
+
+it("sidebar marks the current page active", async () => {
+  render(<App initialPath="/tools/pi/plugins" />);
+  const nav = await screen.findByRole("navigation");
+  const pi = await within(nav).findByRole("link", { name: "Pi" });
+  expect(pi.getAttribute("data-active")).toBe("true");
+  expect(
+    within(nav)
+      .getByRole("link", { name: "Claude Code" })
+      .getAttribute("data-active"),
+  ).toBe("false");
+  expect(
+    within(nav)
+      .getByRole("link", { name: /Overview/ })
+      .getAttribute("data-active"),
+  ).toBe("false");
+});
+
+it("sidebar marks Overview active on the overview page", async () => {
+  render(<App initialPath="/" />);
+  const nav = await screen.findByRole("navigation");
+  const overview = await within(nav).findByRole("link", { name: /Overview/ });
+  expect(overview.getAttribute("data-active")).toBe("true");
+});
+
+const errorToasts = () =>
+  Array.from(
+    document.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+  );
+
+it("check updates is disabled while pending and sets the updates cache", async () => {
   let body: unknown;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const report = {
+    stale: false,
+    items: [
+      {
+        tool: "pi",
+        kind: "plugin",
+        ref: "x",
+        current: "1",
+        latest: "2",
+        state: "available",
+      },
+    ],
+  };
   server.use(
     http.post("/api/v1/updates/check", async ({ request }) => {
       body = await request.json();
-      return HttpResponse.json({ stale: false, items: [] });
+      await gate;
+      return HttpResponse.json(report);
     }),
   );
   const user = userEvent.setup();
-  render(<App initialPath="/tools/pi/plugins" />);
+  const { queryClient } = renderWithRouter("/tools/pi/plugins");
   await user.click(
     await screen.findByRole("button", { name: "Check updates" }),
   );
-  await waitFor(() => expect(body).toEqual({ tools: ["pi"] }));
+  const pending = await screen.findByRole("button", { name: "Checking..." });
+  expect((pending as HTMLButtonElement).disabled).toBe(true);
+  release();
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Check updates",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false),
+  );
+  expect(body).toEqual({ tools: ["pi"] });
+  expect(queryClient.getQueryData(["updates"])).toEqual(report);
   expect(await screen.findByText(/Checked Pi/)).toBeTruthy();
+});
 
+it("check updates shows the message for ApiError and non-ApiError failures", async () => {
+  const user = userEvent.setup();
+  render(<App initialPath="/tools/pi/plugins" />);
   server.use(
     http.post("/api/v1/updates/check", () =>
       HttpResponse.json(
@@ -174,6 +329,16 @@ it("check updates posts the tool id and shows errors", async () => {
       ),
     ),
   );
+  await user.click(
+    await screen.findByRole("button", { name: "Check updates" }),
+  );
+  await waitFor(() => expect(errorToasts()).toHaveLength(1));
+  expect(errorToasts()[0]?.textContent).toContain("boom");
+
+  server.use(http.post("/api/v1/updates/check", () => HttpResponse.error()));
   await user.click(screen.getByRole("button", { name: "Check updates" }));
-  expect(await screen.findByText(/boom|Bad/)).toBeTruthy();
+  await waitFor(() => expect(errorToasts()).toHaveLength(2));
+  const text = errorToasts()[0]?.textContent ?? "";
+  expect(text.length).toBeGreaterThan(0);
+  expect(text).not.toContain("boom");
 });
