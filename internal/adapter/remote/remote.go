@@ -4,6 +4,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +56,11 @@ type Client struct {
 	NPMRegistry string        // "https://registry.npmjs.org" when empty
 	CacheDir    string        // parent of per-repo fetch directories
 	Timeout     time.Duration // per call; 15s when zero
+	// MaxFileBytes is the largest file one read from a git repository
+	// returns: maxBody, as for an HTTP body, when zero. MaxReadBytes is the
+	// most it returns in all: 64 MiB when zero.
+	MaxFileBytes int64
+	MaxReadBytes int64
 
 	httpOnce sync.Once
 	httpDef  *http.Client
@@ -256,55 +264,35 @@ func notFoundStderr(err error) bool {
 // FetchFile shallow-fetches ref (HEAD when empty) into the cache and returns
 // the content of path at that commit together with the commit sha. The fetch
 // is blobless: it brings the commit and its trees, and git downloads the one
-// file read on demand, so a large repository costs little more than a small
-// one. A server without filter support sends the whole commit instead. A ref
-// that is a full commit sha already in the cache is not fetched again.
+// file read, so a large repository costs little more than a small one. A
+// server without filter support sends the whole commit instead. A ref that
+// is a full commit sha already in the cache is not fetched again. It reads
+// as FetchFiles does, within the same limits.
 //
-// A path missing at that commit gives an error wrapping domain.ErrNotFound
-// with the sha still returned; a missing ref gives domain.ErrNotFound and no
-// sha. The timeout bounds the git work, not the wait for another call on the
-// same repository.
+// A path missing at that commit, or not a regular file there, gives an
+// error wrapping domain.ErrNotFound with the sha still returned; a missing
+// ref gives domain.ErrNotFound and no sha. The timeout bounds the git work,
+// not the wait for another call on the same repository.
 func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
-	if err := validateURL(repoURL); err != nil {
-		return nil, "", err
-	}
-	if err := validateRef(ref); err != nil {
-		return nil, "", err
-	}
-	if err := validatePath(p); err != nil {
-		return nil, "", err
-	}
-	var (
-		content []byte
-		sha     string
-	)
-	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
-		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
-		if err != nil {
-			return err
-		}
-		out, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", commit+":"+p)
-		if err != nil {
-			if notFoundStderr(err) {
-				sha = commit
-				return fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
-			}
-			return fmt.Errorf("git cat-file %s: %w", p, err)
-		}
-		content, sha = []byte(out), commit
-		return nil
-	})
+	files, sha, err := c.FetchFiles(ctx, repoURL, ref, []string{p})
 	if err != nil {
-		return nil, sha, err
+		return nil, "", err
+	}
+	content, ok := files[p]
+	if !ok {
+		return nil, sha, fmt.Errorf("%w: %s in %s", domain.ErrNotFound, p, redactURL(repoURL))
 	}
 	return content, sha, nil
 }
 
 // FetchFiles is FetchFile for several files of one commit: it fetches the
 // commit once, downloads the content of the files not yet in the cache in one
-// request, and returns the files by path with the commit sha. A path missing
-// at that commit, or not a regular file there, is left out. A missing ref
-// gives domain.ErrNotFound and no sha.
+// request, reads them with one git process, and returns the files by path
+// with the commit sha. A path missing at that commit, or not a regular file
+// there, is left out. A missing ref gives domain.ErrNotFound and no sha.
+//
+// Nothing is read when a file is larger than MaxFileBytes, or the files
+// together than MaxReadBytes: the call fails, naming what is too large.
 func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
@@ -317,8 +305,10 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 			return nil, "", err
 		}
 	}
-	files := make(map[string][]byte, len(paths))
-	var sha string
+	var (
+		files map[string][]byte
+		sha   string
+	)
 	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
 		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
 		if err != nil {
@@ -328,15 +318,22 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 		if err != nil {
 			return err
 		}
-		if err := c.downloadBlobs(ctx, repoURL, dir, blobs); err != nil {
+		oids := slices.Sorted(maps.Values(blobs))
+		oids = slices.Compact(oids)
+		sizes, err := c.blobSizes(ctx, repoURL, dir, oids)
+		if err != nil {
 			return err
 		}
+		if err := c.checkSizes(blobs, sizes); err != nil {
+			return err
+		}
+		content, err := c.readBlobs(ctx, repoURL, dir, oids)
+		if err != nil {
+			return err
+		}
+		files = make(map[string][]byte, len(blobs))
 		for p, oid := range blobs {
-			out, err := c.cacheGit(ctx, repoURL, dir, "cat-file", "blob", oid)
-			if err != nil {
-				return fmt.Errorf("git cat-file %s: %w", p, err)
-			}
-			files[p] = []byte(out)
+			files[p] = content[oid]
 		}
 		sha = commit
 		return nil
@@ -510,39 +507,129 @@ func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit string, pat
 	return blobs, nil
 }
 
-// downloadBlobs downloads, in one request, the blobs not yet in the cache
-// repository dir. The check for them asks git not to download each one it
-// finds missing; git before 2.44 does so anyway, which is slower but leaves
-// nothing to download here.
-func (c *Client) downloadBlobs(ctx context.Context, repoURL, dir string, blobs map[string]string) error {
-	if len(blobs) == 0 {
-		return nil
+// defaultMaxRead is MaxReadBytes when it is zero.
+const defaultMaxRead = 64 << 20
+
+// checkSizes refuses blobs when a file is larger than MaxFileBytes, or the
+// distinct blobs together than MaxReadBytes. Files are checked in path
+// order, so the error is the same on every call.
+func (c *Client) checkSizes(blobs map[string]string, sizes map[string]int64) error {
+	maxFile, maxRead := cmp.Or(c.MaxFileBytes, maxBody), cmp.Or(c.MaxReadBytes, defaultMaxRead)
+	for _, p := range slices.Sorted(maps.Keys(blobs)) {
+		if n := sizes[blobs[p]]; n > maxFile {
+			return fmt.Errorf("%s is %s, more than the %s artio reads from one file", p, byteSize(n), byteSize(maxFile))
+		}
 	}
-	var in strings.Builder
-	for _, oid := range blobs {
-		in.WriteString(oid + "\n")
+	var total int64
+	for _, n := range sizes {
+		total += n
 	}
-	out, err := c.cacheGitWith(ctx, repoURL, dir, gitOpts{env: []string{noLazyFetch}, stdin: in.String()},
-		"cat-file", "--batch-check=%(objectname) %(objecttype)")
+	if total > maxRead {
+		return fmt.Errorf("the files read together are %s, more than the %s artio reads at once", byteSize(total), byteSize(maxRead))
+	}
+	return nil
+}
+
+// byteSize writes n in MiB or KiB when it is a whole number of them, else
+// in bytes.
+func byteSize(n int64) string {
+	switch {
+	case n > 0 && n%(1<<20) == 0:
+		return strconv.FormatInt(n>>20, 10) + " MiB"
+	case n > 0 && n%(1<<10) == 0:
+		return strconv.FormatInt(n>>10, 10) + " KiB"
+	}
+	return strconv.FormatInt(n, 10) + " bytes"
+}
+
+// blobSizes makes blobs oids available in the cache repository dir,
+// downloading those it lacks in one request, and returns their sizes. The
+// check for them asks git not to download each one it finds missing; git
+// before 2.44 does so anyway, which is slower but leaves nothing to
+// download here.
+func (c *Client) blobSizes(ctx context.Context, repoURL, dir string, oids []string) (map[string]int64, error) {
+	sizes, missing, err := c.checkBlobs(ctx, repoURL, dir, oids)
+	if err != nil || len(missing) == 0 {
+		return sizes, err
+	}
+	args := append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", promisorRemote}, missing...)
+	if _, err := c.cacheGit(ctx, repoURL, dir, args...); err != nil {
+		return nil, fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
+	}
+	fetched, still, err := c.checkBlobs(ctx, repoURL, dir, missing)
 	if err != nil {
-		return fmt.Errorf("git cat-file: %w", err)
+		return nil, err
+	}
+	if len(still) > 0 {
+		return nil, fmt.Errorf("git fetch %s: %d files still missing", redactURL(repoURL), len(still))
+	}
+	maps.Copy(sizes, fetched)
+	return sizes, nil
+}
+
+// checkBlobs returns the size of each of blobs oids in the cache repository
+// dir, and lists the ones it lacks, in order, without downloading them.
+func (c *Client) checkBlobs(ctx context.Context, repoURL, dir string, oids []string) (map[string]int64, []string, error) {
+	sizes := make(map[string]int64, len(oids))
+	if len(oids) == 0 {
+		return sizes, nil, nil
+	}
+	out, err := c.cacheGitWith(ctx, repoURL, dir, gitOpts{env: []string{noLazyFetch}, stdin: strings.Join(oids, "\n") + "\n"},
+		"cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git cat-file: %w", err)
 	}
 	var missing []string
 	for line := range strings.Lines(out) {
-		if oid, ok := strings.CutSuffix(strings.TrimSpace(line), " missing"); ok && hexSHA.MatchString(oid) {
-			missing = append(missing, oid)
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 2 && f[1] == "missing" && hexSHA.MatchString(f[0]):
+			missing = append(missing, f[0])
+		case len(f) == 3 && f[1] == "blob" && hexSHA.MatchString(f[0]):
+			n, err := strconv.ParseInt(f[2], 10, 64)
+			if err != nil || n < 0 {
+				return nil, nil, fmt.Errorf("git cat-file: unexpected output %q", tail(line))
+			}
+			sizes[f[0]] = n
+		default:
+			return nil, nil, fmt.Errorf("git cat-file: unexpected output %q", tail(line))
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	return sizes, missing, nil
+}
+
+// readBlobs reads the content of blobs oids, all in the cache repository
+// dir, with one git process that cannot download anything.
+func (c *Client) readBlobs(ctx context.Context, repoURL, dir string, oids []string) (map[string][]byte, error) {
+	content := make(map[string][]byte, len(oids))
+	if len(oids) == 0 {
+		return content, nil
 	}
-	slices.Sort(missing)
-	args := append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", promisorRemote},
-		slices.Compact(missing)...)
-	if _, err := c.cacheGit(ctx, repoURL, dir, args...); err != nil {
-		return fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
+	out, err := c.cacheGitWith(ctx, repoURL, dir, gitOpts{env: []string{noLazyFetch}, stdin: strings.Join(oids, "\n") + "\n", local: true},
+		"cat-file", "--batch")
+	if err != nil {
+		return nil, fmt.Errorf("git cat-file: %w", err)
 	}
-	return nil
+	// Each blob is "<oid> blob <size>\n", its content and "\n".
+	for rest := out; rest != ""; {
+		header, body, _ := strings.Cut(rest, "\n")
+		f := strings.Fields(header)
+		if len(f) != 3 || f[1] != "blob" || !hexSHA.MatchString(f[0]) {
+			return nil, fmt.Errorf("git cat-file: unexpected output %q", tail(header))
+		}
+		n, err := strconv.Atoi(f[2])
+		if err != nil || n < 0 || n >= len(body) || body[n] != '\n' {
+			return nil, fmt.Errorf("git cat-file: unexpected output for %s", f[0])
+		}
+		content[f[0]] = []byte(body[:n])
+		rest = body[n+1:]
+	}
+	for _, oid := range oids {
+		if _, ok := content[oid]; !ok {
+			return nil, fmt.Errorf("git cat-file: no content for %s", oid)
+		}
+	}
+	return content, nil
 }
 
 // cacheGit runs git in the cache repository dir of repoURL, with
