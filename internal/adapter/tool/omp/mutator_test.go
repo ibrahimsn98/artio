@@ -167,7 +167,7 @@ func TestOMP_MarketplaceAddRejectsBadSources(t *testing.T) {
 		{"option-like", domain.MarketplaceSource{Type: domain.SourceGit, Value: "--upload-pack=x"}, domain.ErrInvalidArgument},
 		{"bad github", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "nope"}, domain.ErrInvalidArgument},
 		{"relative local", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "rel/path"}, domain.ErrInvalidArgument},
-		{"whitespace", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/srv/My Plugins"}, domain.ErrInvalidArgument},
+		{"whitespace in git url", domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/a b.git"}, domain.ErrInvalidArgument},
 		{"ref", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/repo", Ref: "v1"}, domain.ErrNotSupported},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

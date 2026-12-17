@@ -10,7 +10,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
@@ -24,7 +23,8 @@ import (
 // Marketplace changes, plugin install, uninstall and update, and MCP
 // server removal run the codex CLI. Its parser (clap) honours "--", so the
 // argv puts the options first, then "--", then the user's values, which
-// checkArg, checkRef, checkPluginID or a domain validator has checked too.
+// shared.CheckArg, checkRef, checkPluginID or a domain validator has checked
+// too.
 // artio never passes -c/--config, --enable/--disable or --sparse, and codex
 // has no --yes. Plugin enable/disable and MCP add, edit, enable and disable
 // edit config.toml in place with tomledit; Codex keeps no lock file beside
@@ -35,39 +35,10 @@ func (a *Adapter) codex(ctx context.Context, args ...string) (domain.OpResult, e
 	return shared.RunCLI(ctx, a.o, a.binary(), args, "")
 }
 
-// checkArg rejects a value that must not reach the codex CLI: empty
-// (`marketplace upgrade` with no name upgrades every git marketplace),
-// option-like, or holding whitespace, control characters or invalid UTF-8.
-// The argv also puts "--" before positional values; this is the second
-// guard.
-func checkArg(what, v string) error {
-	return checkValue(what, v, false)
-}
-
-// checkLocalPath is checkArg for a local marketplace path, which may hold
-// spaces ("Application Support"): the CLI runs without a shell and "--"
-// guards options. Control characters are still refused.
-func checkLocalPath(v string) error {
-	return checkValue("local marketplace path", v, true)
-}
-
-func checkValue(what, v string, spaces bool) error {
-	bad := func(r rune) bool { return unicode.IsControl(r) || (!spaces && unicode.IsSpace(r)) }
-	switch {
-	case v == "":
-		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
-	case strings.HasPrefix(v, "-"):
-		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, bad) >= 0:
-		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
-	}
-	return nil
-}
-
-// checkRef rejects a git ref that checkArg rejects, or that holds ".." or a
-// character git forbids in ref names.
+// checkRef rejects a git ref that shared.CheckArg rejects, or that holds
+// ".." or a character git forbids in ref names.
 func checkRef(ref string) error {
-	if err := checkArg("ref", ref); err != nil {
+	if err := shared.CheckArg("ref", ref); err != nil {
 		return err
 	}
 	if strings.Contains(ref, "..") || strings.ContainsAny(ref, `:+*?[\^~`) {
@@ -79,11 +50,11 @@ func checkRef(ref string) error {
 // checkPluginID requires a Codex plugin ID, <plugin>@<marketplace>, with
 // both parts non-empty and fit for the CLI, and returns the marketplace.
 func checkPluginID(id string) (string, error) {
-	if err := checkArg("plugin id", id); err != nil {
+	if err := shared.CheckArg("plugin id", id); err != nil {
 		return "", err
 	}
 	name, mkt := shared.SplitPluginID(id)
-	if name == "" || mkt == "" || checkArg("marketplace", mkt) != nil {
+	if name == "" || mkt == "" || shared.CheckArg("marketplace", mkt) != nil {
 		return "", fmt.Errorf("%w: plugin id %q: want <plugin>@<marketplace>", domain.ErrInvalidArgument, id)
 	}
 	return mkt, nil
@@ -92,15 +63,8 @@ func checkPluginID(id string) (string, error) {
 // Add registers a marketplace: `codex plugin marketplace add [--ref=<ref>]
 // -- <source>`.
 func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) (domain.OpResult, error) {
-	if err := src.Validate(); err != nil {
-		return domain.OpResult{}, err
-	}
-	arg := shared.SourceArg(src)
-	check := func(v string) error { return checkArg("marketplace source", v) }
-	if src.Type == domain.SourceLocal {
-		check = checkLocalPath
-	}
-	if err := check(arg); err != nil {
+	arg, err := shared.MarketplaceSourceArg(src)
+	if err != nil {
 		return domain.OpResult{}, err
 	}
 	args := []string{"plugin", "marketplace", "add"}
@@ -115,7 +79,7 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 
 // Remove unregisters a marketplace.
 func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.codex(ctx, "plugin", "marketplace", "remove", "--", name)
@@ -123,7 +87,7 @@ func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResu
 
 // Update refreshes one git marketplace's snapshot.
 func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.codex(ctx, "plugin", "marketplace", "upgrade", "--", name)
@@ -377,7 +341,7 @@ func tomlValue(v any) any {
 // creating the file if needed; nothing else in it changes. The name must
 // also be fit for `codex mcp remove`.
 func (p mcpPort) Add(_ context.Context, s domain.MCPServer) (domain.OpResult, error) {
-	if err := checkArg("mcp server name", s.Name); err != nil {
+	if err := shared.CheckArg("mcp server name", s.Name); err != nil {
 		return domain.OpResult{}, err
 	}
 	if err := checkServer(s); err != nil {
@@ -423,7 +387,7 @@ func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult,
 // Remove removes a server: `codex mcp remove -- <name>`. Its env and header
 // values are masked in whatever the CLI prints.
 func (p mcpPort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("mcp server name", name); err != nil {
+	if err := shared.CheckArg("mcp server name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	s, err := p.getMCP(name)

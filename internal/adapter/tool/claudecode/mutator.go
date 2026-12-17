@@ -23,16 +23,18 @@ func (a *Adapter) claude(ctx context.Context, stdin string, args ...string) (dom
 }
 
 // Add registers a marketplace: `claude plugin marketplace add --scope user
-// -- <source>`. The CLI is given no ref, so a source with one is refused
-// rather than added at its default branch.
+// -- <source>`, the source checked by shared.MarketplaceSourceArg. The CLI
+// is given no ref, so a source with one is refused rather than added at its
+// default branch.
 func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) (domain.OpResult, error) {
-	if err := src.Validate(); err != nil {
+	arg, err := shared.MarketplaceSourceArg(src)
+	if err != nil {
 		return domain.OpResult{}, err
 	}
 	if src.Ref != "" {
 		return domain.OpResult{}, fmt.Errorf("%w: adding a marketplace at ref %q", domain.ErrNotSupported, src.Ref)
 	}
-	return p.claude(ctx, "", "plugin", "marketplace", "add", "--scope", "user", "--", shared.SourceArg(src))
+	return p.claude(ctx, "", "plugin", "marketplace", "add", "--scope", "user", "--", arg)
 }
 
 // Remove unregisters a marketplace.

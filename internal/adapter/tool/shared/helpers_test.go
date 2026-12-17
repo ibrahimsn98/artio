@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
 
@@ -151,4 +152,26 @@ func (f *fakeRemote) callLog() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.calls...)
+}
+
+func TestMarketplaceSourceArg(t *testing.T) {
+	for _, tc := range []struct {
+		src  domain.MarketplaceSource
+		want string
+		ok   bool
+	}{
+		{domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/repo"}, "owner/repo", true},
+		{domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/a b/c"}, "/a b/c", true},
+		{domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/a b"}, "", false},
+		{domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://x/a b"}, "", false},
+		{domain.MarketplaceSource{Type: domain.SourceGit, Value: "-x"}, "", false},
+	} {
+		got, err := MarketplaceSourceArg(tc.src)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("MarketplaceSourceArg(%q) = %q, %v", tc.src.Value, got, err)
+		}
+		if err != nil && !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("err %v is not ErrInvalidArgument", err)
+		}
+	}
 }

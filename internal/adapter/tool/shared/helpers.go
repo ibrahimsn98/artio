@@ -22,12 +22,49 @@ import (
 // missing, e.g. `marketplace update` with no name), option-like, or holding
 // whitespace, control characters or invalid UTF-8.
 func CheckArg(what, v string) error {
+	return checkValue(what, v, false)
+}
+
+// MarketplaceSourceArg validates src and returns the argument a tool CLI's
+// "marketplace add" takes for it (see SourceArg). Every adapter applies the
+// same rules (ruling R31): src.Validate, then CheckArg, except that a local
+// path may hold spaces ("Application Support", "My Plugins"): the CLI runs
+// without a shell, so a space cannot split the argument. Control characters
+// and invalid UTF-8 are refused in every value.
+func MarketplaceSourceArg(src domain.MarketplaceSource) (string, error) {
+	if err := src.Validate(); err != nil {
+		return "", err
+	}
+	arg := SourceArg(src)
+	if src.Type == domain.SourceLocal {
+		if err := checkValue("local marketplace path", arg, true); err != nil {
+			return "", err
+		}
+		return arg, nil
+	}
+	if err := CheckArg("marketplace source", arg); err != nil {
+		return "", err
+	}
+	return arg, nil
+}
+
+// checkValue is CheckArg; with spaces, whitespace that is neither a control
+// character nor a line or paragraph separator (a space, a no-break space)
+// is allowed.
+func checkValue(what, v string, spaces bool) error {
+	bad := func(r rune) bool {
+		return unicode.IsControl(r) ||
+			(unicode.IsSpace(r) && (!spaces || unicode.In(r, unicode.Zl, unicode.Zp)))
+	}
 	switch {
 	case v == "":
 		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
 	case strings.HasPrefix(v, "-"):
 		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+	case !utf8.ValidString(v) || strings.IndexFunc(v, bad) >= 0:
+		if spaces {
+			return fmt.Errorf("%w: %s %q has control characters or invalid UTF-8", domain.ErrInvalidArgument, what, v)
+		}
 		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
 	}
 	return nil

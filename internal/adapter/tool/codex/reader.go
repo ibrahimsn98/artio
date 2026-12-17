@@ -371,7 +371,7 @@ func catalogArgs(name string) []string {
 // keeps the snapshot. Output that holds no plugin list is an error naming
 // the command, never an empty catalog.
 func (a *Adapter) cliCatalog(ctx context.Context, name string) ([]domain.CatalogEntry, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return nil, err
 	}
 	args := catalogArgs(name)

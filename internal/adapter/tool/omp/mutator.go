@@ -28,19 +28,17 @@ func (a *Adapter) omp(ctx context.Context, args ...string) (domain.OpResult, err
 	return shared.RunCLI(ctx, a.o, a.binary(), args, "")
 }
 
-// Add registers a marketplace: `omp plugin marketplace add <source>`. The
-// CLI is given no ref, so a source with one is refused rather than added at
-// its default branch.
+// Add registers a marketplace: `omp plugin marketplace add <source>`, the
+// source checked by shared.MarketplaceSourceArg (never option-like, so the
+// missing "--" is safe). The CLI is given no ref, so a source with one is
+// refused rather than added at its default branch.
 func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) (domain.OpResult, error) {
-	if err := src.Validate(); err != nil {
+	arg, err := shared.MarketplaceSourceArg(src)
+	if err != nil {
 		return domain.OpResult{}, err
 	}
 	if src.Ref != "" {
 		return domain.OpResult{}, fmt.Errorf("%w: adding a marketplace at ref %q", domain.ErrNotSupported, src.Ref)
-	}
-	arg := shared.SourceArg(src)
-	if err := shared.CheckArg("marketplace source", arg); err != nil {
-		return domain.OpResult{}, err
 	}
 	return p.omp(ctx, "plugin", "marketplace", "add", arg)
 }
