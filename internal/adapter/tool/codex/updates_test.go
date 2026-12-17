@@ -51,6 +51,11 @@ func (f *fakeRemote) FetchFile(_ context.Context, url, ref, path string) ([]byte
 	return nil, "", errUnreachable
 }
 
+func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []string) (map[string][]byte, string, error) {
+	f.record("fetchfiles " + url + "#" + ref + "#" + strings.Join(paths, ","))
+	return nil, "", errUnreachable
+}
+
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
 	f.record("get " + url)
 	return nil, errUnreachable

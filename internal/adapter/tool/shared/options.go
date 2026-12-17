@@ -19,6 +19,11 @@ type Remote interface {
 	// domain.ErrNotFound with the sha still returned; a missing ref gives
 	// domain.ErrNotFound and no sha.
 	FetchFile(ctx context.Context, repoURL, ref, path string) ([]byte, string, error)
+	// FetchFiles is FetchFile for several files of one commit, fetched once.
+	// It returns the files found, by path, and the commit's sha: a path
+	// missing at that commit, or not a regular file there, is left out. A
+	// missing ref gives domain.ErrNotFound and no sha.
+	FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error)
 	// HTTPGet returns the body of a 200 response.
 	HTTPGet(ctx context.Context, url string) ([]byte, error)
 	// NPMLatest returns the latest published version of an npm package.

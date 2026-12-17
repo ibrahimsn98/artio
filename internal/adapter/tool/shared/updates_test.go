@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -186,7 +187,7 @@ func TestCheckClaudeFormat_UnknownVersionComparesCommit(t *testing.T) {
 		plugin("urlsrc@m1", "unknown", shaA), // url source moved on: available
 		plugin("ghsrc@m1", "", shaC),         // github source at the same commit
 		plugin("pinned@m1", "0.0.0", shaA),   // pinned sha (abbreviated) wins, no ls-remote
-		plugin("rel@m1", "unknown", shaA),    // relative source: nothing to compare
+		plugin("rel@m1", "unknown", shaA),    // kept in m1's repository, no version there
 		plugin("nosha@m1", "unknown", ""),    // no commit recorded
 	)
 	in.Plugins[4].Name = "lsfail" // git source, but no CommitSHA: no ls-remote
@@ -203,13 +204,14 @@ func TestCheckClaudeFormat_UnknownVersionComparesCommit(t *testing.T) {
 	check("ghsrc@m1", shaC, shaC, domain.StateUpToDate, "")
 	check("pinned@m1", shaA, "aaaaaaa", domain.StateUpToDate, "")
 	// Every unknown says why.
-	check("rel@m1", "unknown", "", domain.StateUnknown, "marketplace entry is a local path; no upstream to compare")
+	check("rel@m1", "unknown", "", domain.StateUnknown, "neither plugin.json nor the marketplace entry declares a version")
 	check("nosha@m1", "unknown", "", domain.StateUnknown, "no version to compare, and no installed commit is recorded")
 
 	calls := rem.callLog()
 	slices.Sort(calls)
 	want := []string{
 		"fetch " + m1URL + "##" + manifestRel,
+		"fetchfiles " + m1URL + "#" + shaB + "#plugins/rel/.claude-plugin/plugin.json",
 		"ls https://example.com/urlsrc.git#",
 		"ls https://github.com/o/ghsrc.git#v1",
 	}
@@ -506,12 +508,13 @@ func TestCheckClaudeFormat_Order(t *testing.T) {
 // could follow, why not.
 func TestCheckClaudeFormat_UnknownReasons(t *testing.T) {
 	const manifest = `{"name": "m1", "plugins": [
-		{"name": "nover", "source": "./nover"},
-		{"name": "mixed", "version": "a1b2c3d", "source": "./mixed"},
+		{"name": "nover", "source": {"source": "npm", "package": "nover"}},
+		{"name": "mixed", "version": "a1b2c3d", "source": {"source": "npm", "package": "mixed"}},
 		{"name": "npmsrc", "version": "2.0.0", "source": {"source": "npm", "package": "npmsrc"}},
 		{"name": "dirsrc", "source": {"source": "directory", "path": "/x"}},
 		{"name": "bad", "source": 42},
-		{"name": "norepo", "source": {"source": "git"}}
+		{"name": "norepo", "source": {"source": "git"}},
+		{"name": "nullsrc", "source": null}
 	]}`
 	rem := &fakeRemote{files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(manifest), sha: shaB}}}
 	in := m1Input(
@@ -521,19 +524,193 @@ func TestCheckClaudeFormat_UnknownReasons(t *testing.T) {
 		plugin("dirsrc@m1", "1.0.0", shaA),
 		plugin("bad@m1", "1.0.0", shaA),
 		plugin("norepo@m1", "1.0.0", shaA),
+		plugin("nullsrc@m1", "1.0.0", shaA),
 	)
 	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
 	want := map[string]string{
-		"nover@m1":  "the marketplace lists no version, and no installed commit is recorded",
-		"mixed@m1":  `versions "1.0.0" and "a1b2c3d" cannot be compared, and no installed commit is recorded`,
-		"npmsrc@m1": `marketplace entry is a "npm" source; no upstream to compare`,
-		"dirsrc@m1": "marketplace entry is a local path; no upstream to compare",
-		"bad@m1":    "marketplace entry has no usable source; no upstream to compare",
-		"norepo@m1": "marketplace entry names no repository; no upstream to compare",
+		"nover@m1":   "the marketplace lists no version, and no installed commit is recorded",
+		"mixed@m1":   `versions "1.0.0" and "a1b2c3d" cannot be compared, and no installed commit is recorded`,
+		"npmsrc@m1":  `marketplace entry is a "npm" source; no upstream to compare`,
+		"dirsrc@m1":  "marketplace entry is a local path; no upstream to compare",
+		"bad@m1":     "marketplace entry has no usable source; no upstream to compare",
+		"norepo@m1":  "marketplace entry names no repository; no upstream to compare",
+		"nullsrc@m1": "marketplace entry has no usable source; no upstream to compare",
 	}
 	for ref, msg := range want {
 		if st := got["plugin:"+ref]; st.State != domain.StateUnknown || st.Error != msg {
 			t.Errorf("%s = %+v, want unknown with error %q", ref, st, msg)
 		}
+	}
+}
+
+// A plugin kept in its marketplace's repository resolves from the
+// marketplace root as Claude Code documents it: a source starting with "./"
+// (or ".") from the root, a bare name under metadata.pluginRoot, and never
+// through "..".
+func TestInRepoManifestPath(t *testing.T) {
+	cases := []struct{ root, source, want, err string }{
+		{"", "./plugins/a", "plugins/a/.claude-plugin/plugin.json", ""},
+		{"", ".", ".claude-plugin/plugin.json", ""},
+		{"", "./", ".claude-plugin/plugin.json", ""},
+		{"./plugins", "fmt", "plugins/fmt/.claude-plugin/plugin.json", ""},
+		{"plugins/", "tools/fmt", "plugins/tools/fmt/.claude-plugin/plugin.json", ""},
+		{"./plugins", "./fmt", "fmt/.claude-plugin/plugin.json", ""}, // pluginRoot is for bare names only
+		{"", "fmt", "", `marketplace entry path "fmt" does not start with "./"`},
+		{"", "", "", `marketplace entry path "" does not start with "./"`},
+		{"./plugins", "", "", `marketplace entry path "" does not start with "./"`},
+		{"", "./a/../../x", "", `marketplace entry path "./a/../../x" contains ".."`},
+		{"", "./a/../b", "", `marketplace entry path "./a/../b" contains ".."`},
+		{"../up", "fmt", "", `marketplace entry path "fmt" under pluginRoot "../up" contains ".."`},
+		{"/abs", "fmt", "", `marketplace entry path "fmt" under pluginRoot "/abs" is not relative`},
+		{"", "./-x", "", `marketplace entry path "./-x" is not a usable path`},
+	}
+	for _, c := range cases {
+		got, err := inRepoManifestPath(c.root, c.source)
+		if errMsg := fmt.Sprint(err); got != c.want || (c.err == "" && err != nil) || (c.err != "" && errMsg != c.err) {
+			t.Errorf("inRepoManifestPath(%q, %q) = %q, %v; want %q, %q", c.root, c.source, got, err, c.want, c.err)
+		}
+	}
+}
+
+// inRepoManifest is marketplace m1 with plugins kept in its own repository,
+// and pluginRootManifest a marketplace that sets metadata.pluginRoot.
+const (
+	inRepoManifest = `{"name": "m1", "plugins": [
+		{"name": "newer", "version": "1.0.0", "source": "./plugins/newer"},
+		{"name": "drift", "version": "2.0.0", "source": "./plugins/drift"},
+		{"name": "entryonly", "version": "2.0.0", "source": "./plugins/entryonly"},
+		{"name": "placeholder", "version": "3.0.0", "source": "./plugins/placeholder"},
+		{"name": "none", "source": "./plugins/none"},
+		{"name": "garbled", "source": "./plugins/garbled"},
+		{"name": "root", "source": "./"},
+		{"name": "escape", "source": "./plugins/../../outside"},
+		{"name": "bare", "source": "bare"},
+		{"name": "gh", "version": "1.0.0", "source": {"source": "github", "repo": "o/gh"}}
+	]}`
+	pluginRootManifest = `{"name": "m2", "metadata": {"pluginRoot": "./plugins"}, "plugins": [
+		{"name": "fmt", "source": "fmt"},
+		{"name": "dotted", "source": "./tools/dotted"}
+	]}`
+	m2URL = "https://github.com/owner/m2.git"
+)
+
+// A plugin kept in its marketplace's git repository is compared by the
+// version Claude Code computes for it: its plugin.json there first, then the
+// marketplace entry. All of a marketplace's plugin.json files are read in one
+// FetchFiles call, at the commit its manifest was read from.
+func TestCheckClaudeFormat_InRepoPluginsReadPluginJSON(t *testing.T) {
+	pj := func(dir string) string { return path.Join(dir, ".claude-plugin/plugin.json") }
+	at := func(url, sha, dir string) string { return url + "#" + sha + "#" + pj(dir) }
+	rem := &fakeRemote{files: map[string]fakeFile{
+		m1URL + "##" + manifestRel:             {data: []byte(inRepoManifest), sha: shaB},
+		m2URL + "##" + manifestRel:             {data: []byte(pluginRootManifest), sha: shaC},
+		at(m1URL, shaB, "plugins/newer"):       {data: []byte(`{"version": "1.1.0"}`)},
+		at(m1URL, shaB, "plugins/drift"):       {data: []byte(`{"version": "1.0.0"}`)},
+		at(m1URL, shaB, "plugins/placeholder"): {data: []byte(`{"version": "0.0.0"}`)},
+		at(m1URL, shaB, "plugins/none"):        {data: []byte(`{"name": "none"}`)},
+		at(m1URL, shaB, "plugins/garbled"):     {data: []byte(`{`)},
+		at(m1URL, shaB, "."):                   {data: []byte(`{"version": "4.0.0"}`)},
+		at(m2URL, shaC, "plugins/fmt"):         {data: []byte(`{"version": "1.2.0"}`)},
+		at(m2URL, shaC, "tools/dotted"):        {data: []byte(`{"version": "1.0.0"}`)},
+	}}
+	in := ClaudeFormatInput{
+		Tool: domain.ClaudeCode,
+		Marketplaces: []domain.Marketplace{
+			{Name: "m1", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1"}},
+			{Name: "m2", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m2"}},
+		},
+		Plugins: []domain.Plugin{
+			plugin("newer@m1", "1.0.0", shaA),       // plugin.json moved on
+			plugin("drift@m1", "1.0.0", shaA),       // plugin.json wins over the entry's 2.0.0
+			plugin("entryonly@m1", "1.0.0", shaA),   // no plugin.json: the entry decides
+			plugin("placeholder@m1", "3.0.0", shaA), // a placeholder in plugin.json declares nothing
+			plugin("none@m1", "unknown", shaA),      // no version anywhere
+			plugin("garbled@m1", "1.0.0", shaA),
+			plugin("root@m1", "4.0.0", shaA), // the marketplace root is the plugin
+			plugin("escape@m1", "1.0.0", shaA),
+			plugin("bare@m1", "1.0.0", shaA),
+			plugin("gh@m1", "1.0.0", shaA), // a plugin from another repository is unchanged
+			plugin("fmt@m2", "1.0.0", shaA),
+			plugin("dotted@m2", "1.0.0", shaA),
+		},
+		LocalManifest: localSHAs(map[string]string{"m1": shaB, "m2": shaC}),
+	}
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+
+	check := func(ref, cur, latest string, state domain.UpdateState, errMsg string) {
+		t.Helper()
+		st := got["plugin:"+ref]
+		if st.Current != cur || st.Latest != latest || st.State != state || st.Error != errMsg {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q", ref, st, cur, latest, state, errMsg)
+		}
+	}
+	check("newer@m1", "1.0.0", "1.1.0", domain.StateAvailable, "")
+	check("drift@m1", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+	check("entryonly@m1", "1.0.0", "2.0.0", domain.StateAvailable, "")
+	check("placeholder@m1", "3.0.0", "3.0.0", domain.StateUpToDate, "")
+	check("none@m1", "unknown", "", domain.StateUnknown, "neither plugin.json nor the marketplace entry declares a version")
+	check("garbled@m1", "1.0.0", "", domain.StateUnknown,
+		"read plugins/garbled/.claude-plugin/plugin.json in the marketplace repository: unexpected end of JSON input")
+	check("root@m1", "4.0.0", "4.0.0", domain.StateUpToDate, "")
+	check("escape@m1", "1.0.0", "", domain.StateUnknown, `marketplace entry path "./plugins/../../outside" contains ".."`)
+	check("bare@m1", "1.0.0", "", domain.StateUnknown, `marketplace entry path "bare" does not start with "./"`)
+	check("gh@m1", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+	check("fmt@m2", "1.0.0", "1.2.0", domain.StateAvailable, "")
+	check("dotted@m2", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+
+	calls := rem.callLog()
+	slices.Sort(calls)
+	want := []string{
+		"fetch " + m1URL + "##" + manifestRel,
+		"fetch " + m2URL + "##" + manifestRel,
+		"fetchfiles " + m1URL + "#" + shaB + "#" + strings.Join([]string{
+			pj("."), pj("plugins/drift"), pj("plugins/entryonly"), pj("plugins/garbled"),
+			pj("plugins/newer"), pj("plugins/none"), pj("plugins/placeholder"),
+		}, ","),
+		"fetchfiles " + m2URL + "#" + shaC + "#" + pj("plugins/fmt") + "," + pj("tools/dotted"),
+	}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("remote calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A marketplace repository that cannot be read leaves its in-repo plugins
+// unknown, saying why.
+func TestCheckClaudeFormat_InRepoReadFails(t *testing.T) {
+	const manifest = `{"name": "m1", "plugins": [{"name": "root", "version": "1.0.0", "source": "./"}]}`
+	rem := &fakeRemote{
+		files: map[string]fakeFile{m1URL + "##" + manifestRel: {data: []byte(manifest), sha: shaB}},
+		errs:  map[string]error{"fetchfiles " + m1URL + "#" + shaB + "#.claude-plugin/plugin.json": errors.New("connection reset")},
+	}
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, m1Input(plugin("root@m1", "1.0.0", shaA))))
+	if st := got["plugin:root@m1"]; st.State != domain.StateUnknown || st.Error != "read plugin.json in the marketplace repository: connection reset" {
+		t.Fatalf("root@m1 = %+v", st)
+	}
+}
+
+// Only a git marketplace has a repository to read plugin.json from: a url
+// marketplace serves just its marketplace.json (Claude Code cannot install a
+// relative entry from it), and a local one has no upstream.
+func TestCheckClaudeFormat_InRepoNeedsAGitMarketplace(t *testing.T) {
+	const manifest = `{"name": "m", "plugins": [{"name": "rel", "source": "./plugins/rel"}]}`
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, manifestRel), manifest)
+	rem := &fakeRemote{http: map[string][]byte{"https://example.com/m.json": []byte(manifest)}}
+	in := ClaudeFormatInput{
+		Tool: domain.ClaudeCode,
+		Marketplaces: []domain.Marketplace{
+			{Name: "byurl", Source: domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://example.com/m.json"}},
+			{Name: "bydir", Source: domain.MarketplaceSource{Type: domain.SourceLocal, Value: dir}},
+		},
+		Plugins: []domain.Plugin{plugin("rel@byurl", "1.0.0", shaA), plugin("rel@bydir", "1.0.0", shaA)},
+	}
+	got := statusByRef(t, CheckClaudeFormat(context.Background(), Options{Remote: rem}, in))
+	for _, ref := range []string{"rel@byurl", "rel@bydir"} {
+		if st := got["plugin:"+ref]; st.State != domain.StateUnknown || st.Error != "marketplace entry is a local path; no upstream to compare" {
+			t.Errorf("%s = %+v", ref, st)
+		}
+	}
+	if calls := rem.callLog(); !slices.Equal(calls, []string{"get https://example.com/m.json"}) {
+		t.Fatalf("remote calls = %v, want only the url marketplace's manifest", calls)
 	}
 }

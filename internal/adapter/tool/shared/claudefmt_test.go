@@ -115,6 +115,21 @@ func TestParseMarketplaceManifest(t *testing.T) {
 	}
 }
 
+// metadata.pluginRoot is the directory a marketplace's bare plugin source
+// names resolve under.
+func TestParseMarketplaceManifest_PluginRoot(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"name": "m", "metadata": {"pluginRoot": " ./plugins "}, "plugins": []}`: "./plugins",
+		`{"name": "m", "metadata": {}, "plugins": []}`:                            "",
+		`{"name": "m", "plugins": []}`:                                            "",
+	} {
+		m, err := ParseMarketplaceManifest([]byte(in))
+		if err != nil || m.PluginRoot != want {
+			t.Errorf("%s: pluginRoot %q, %v; want %q", in, m.PluginRoot, err, want)
+		}
+	}
+}
+
 func TestClaudeSource(t *testing.T) {
 	cases := []struct {
 		name string
@@ -134,6 +149,7 @@ func TestClaudeSource(t *testing.T) {
 		{"unknown type", `{"source":"carrier-pigeon"}`, domain.MarketplaceSource{}},
 		{"malformed", `{"source":`, domain.MarketplaceSource{}},
 		{"empty", ``, domain.MarketplaceSource{}},
+		{"null", `null`, domain.MarketplaceSource{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

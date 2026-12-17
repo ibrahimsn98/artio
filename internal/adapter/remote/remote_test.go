@@ -507,3 +507,153 @@ func TestMisconfigured(t *testing.T) {
 		t.Errorf("empty cache dir: %v", err)
 	}
 }
+
+// pluginsRepo is localRepo plus two plugin manifests, a directory with no
+// manifest, a large file, a symlink and a file whose name looks like a
+// wildcard, served with partial-clone support.
+func pluginsRepo(t *testing.T) (url, sha string) {
+	t.Helper()
+	url, _ = localRepo(t)
+	src := strings.TrimPrefix(url, "file://")
+	for p, body := range map[string]string{
+		"plugins/a/.claude-plugin/plugin.json": `{"version":"1.0.0"}`,
+		"plugins/b/.claude-plugin/plugin.json": `{"version":"2.0.0"}`,
+		"plugins/c/README.md":                  "no manifest",
+		"plugins/*/x.json":                     "a name, not a pattern",
+		"big.bin":                              strings.Repeat("x", 1<<16),
+	} {
+		if err := os.MkdirAll(filepath.Join(src, filepath.Dir(p)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, p), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("a/.claude-plugin/plugin.json", filepath.Join(src, "plugins", "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, src, "add", ".")
+	runGit(t, src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "plugins")
+	runGit(t, src, "config", "uploadpack.allowFilter", "true")
+	runGit(t, src, "config", "uploadpack.allowAnySHA1InWant", "true")
+	return url, runGit(t, src, "rev-parse", "HEAD")
+}
+
+// fetches splits the recorded git fetches into commit fetches and file
+// (blob) downloads.
+func fetches(cmds []execx.Cmd) (commits, files int) {
+	for _, c := range cmds {
+		switch {
+		case !slices.Contains(c.Args, "fetch"):
+		case slices.Contains(c.Args, "--depth"):
+			commits++
+		default:
+			files++
+		}
+	}
+	return commits, files
+}
+
+// FetchFiles reads many files of one commit with one fetch for the commit
+// and one download for all their content, leaving out what is not a file.
+func TestFetchFiles_ReadsFilesWithOneDownload(t *testing.T) {
+	url, sha := pluginsRepo(t)
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	got, gotSHA, err := c.FetchFiles(context.Background(), url, "", []string{
+		"plugins/a/.claude-plugin/plugin.json",
+		"plugins/b/.claude-plugin/plugin.json",
+		"plugins/missing/.claude-plugin/plugin.json",
+		"plugins/c",
+		"plugins/*/.claude-plugin/plugin.json",
+		"plugins/link.json",
+		":(foo)plugins/a/.claude-plugin/plugin.json",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"plugins/a/.claude-plugin/plugin.json": `{"version":"1.0.0"}`,
+		"plugins/b/.claude-plugin/plugin.json": `{"version":"2.0.0"}`,
+	}
+	if gotSHA != sha || len(got) != len(want) {
+		t.Fatalf("got %d files at %s, want %d at %s: %q", len(got), gotSHA, len(want), sha, got)
+	}
+	for p, body := range want {
+		if string(got[p]) != body {
+			t.Errorf("%s = %q, want %q", p, got[p], body)
+		}
+	}
+	if commits, files := fetches(run.cmds); commits != 1 || files != 1 {
+		t.Errorf("fetched the commit %d times and file content %d times, want once each", commits, files)
+	}
+	assertForegroundMaintenance(t, run.cmds)
+	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
+	if len(gitDirs) != 1 {
+		t.Fatalf("cache repositories = %v, want one", gitDirs)
+	}
+	src := strings.TrimPrefix(url, "file://")
+	cfg, err := os.ReadFile(filepath.Join(gitDirs[0], "config")) //nolint:gosec // G304: the test's own temp cache
+	if err != nil || strings.Contains(string(cfg), src) {
+		t.Errorf("cache config holds the repository url (%v):\n%s", err, cfg)
+	}
+	missing := runGit(t, filepath.Dir(gitDirs[0]), "rev-list", "--objects", "--missing=print", sha)
+	if big := runGit(t, src, "rev-parse", "HEAD:big.bin"); !strings.Contains(missing, "?"+big) {
+		t.Errorf("big.bin (%s) was downloaded; objects:\n%s", big, missing)
+	}
+}
+
+// A commit is immutable: asked for by its sha and already in the cache, it
+// is not fetched again, and only file content not yet cached is downloaded.
+func TestFetchFiles_ReusesACachedCommit(t *testing.T) {
+	url, _ := pluginsRepo(t)
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	a, b := "plugins/a/.claude-plugin/plugin.json", "plugins/b/.claude-plugin/plugin.json"
+	_, sha, err := c.FetchFiles(context.Background(), url, "", []string{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]int{{0, 1}, {0, 0}} {
+		run.cmds = nil
+		got, gotSHA, err := c.FetchFiles(context.Background(), url, sha, []string{a, b})
+		if err != nil || gotSHA != sha || string(got[b]) != `{"version":"2.0.0"}` || string(got[a]) != `{"version":"1.0.0"}` {
+			t.Fatalf("call %d: got %q at %s, %v", i+2, got, gotSHA, err)
+		}
+		if commits, files := fetches(run.cmds); commits != want[0] || files != want[1] {
+			t.Errorf("call %d fetched the commit %d times and file content %d times, want %d and %d", i+2, commits, files, want[0], want[1])
+		}
+		assertForegroundMaintenance(t, run.cmds)
+	}
+}
+
+// assertForegroundMaintenance fails for a git command that could run
+// maintenance in a detached process.
+func assertForegroundMaintenance(t *testing.T, cmds []execx.Cmd) {
+	t.Helper()
+	if len(cmds) == 0 {
+		t.Error("no git command ran")
+	}
+	for _, cmd := range cmds {
+		if !hasArgs(cmd.Args, "-c", "gc.autoDetach=false") || !hasArgs(cmd.Args, "-c", "maintenance.autoDetach=false") {
+			t.Errorf("git %v may detach maintenance", cmd.Args)
+		}
+	}
+}
+
+func TestFetchFiles_MissingRefNotFound(t *testing.T) {
+	url, _ := pluginsRepo(t)
+	_, gotSHA, err := osClient(t).FetchFiles(context.Background(), url, "no-such-branch", []string{"x.json"})
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != "" {
+		t.Fatalf("got sha %q, %v; want no sha with a not-found error", gotSHA, err)
+	}
+}
+
+func TestFetchFiles_BadPath(t *testing.T) {
+	for _, p := range []string{"../x.json", "/etc/passwd", "-x.json", "", "./x.json", "a//x.json", "a/"} {
+		_, _, err := fakeClient(&execxtest.Fake{}).FetchFiles(context.Background(), "https://github.com/a/b.git", "", []string{"ok.json", p})
+		if !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("path %q: got %v", p, err)
+		}
+	}
+}

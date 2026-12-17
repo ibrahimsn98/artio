@@ -77,12 +77,19 @@ type ManifestPlugin struct {
 
 // MarketplaceManifest is a Claude-format .claude-plugin/marketplace.json.
 type MarketplaceManifest struct {
-	Name    string
-	Plugins []ManifestPlugin
+	Name string
+	// PluginRoot is metadata.pluginRoot: the directory a plugin source that
+	// is a bare name resolves under, "" when unset. A source starting with
+	// "./" resolves from the marketplace root instead.
+	PluginRoot string
+	Plugins    []ManifestPlugin
 }
 
 type manifestFile struct {
-	Name    string `json:"name"`
+	Name     string `json:"name"`
+	Metadata struct {
+		PluginRoot string `json:"pluginRoot"`
+	} `json:"metadata"`
 	Plugins []struct {
 		Name        string          `json:"name"`
 		Description string          `json:"description"`
@@ -98,7 +105,9 @@ func ParseMarketplaceManifest(b []byte) (MarketplaceManifest, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return MarketplaceManifest{}, fmt.Errorf("parse marketplace manifest: %w", err)
 	}
-	m := MarketplaceManifest{Name: f.Name, Plugins: make([]ManifestPlugin, len(f.Plugins))}
+	m := MarketplaceManifest{
+		Name: f.Name, PluginRoot: strings.TrimSpace(f.Metadata.PluginRoot), Plugins: make([]ManifestPlugin, len(f.Plugins)),
+	}
 	for i, p := range f.Plugins {
 		m.Plugins[i] = ManifestPlugin{
 			Name: p.Name, Description: p.Description, Version: p.Version, Category: p.Category, Source: p.Source,
@@ -118,9 +127,12 @@ type claudeSourceObject struct {
 }
 
 func parseClaudeSource(raw json.RawMessage) (claudeSourceObject, bool) {
-	var path string
+	var path *string // nil for a JSON null, which is no source
 	if err := json.Unmarshal(raw, &path); err == nil {
-		return claudeSourceObject{Source: "local", Path: path}, true
+		if path == nil {
+			return claudeSourceObject{}, false
+		}
+		return claudeSourceObject{Source: "local", Path: *path}, true
 	}
 	var o claudeSourceObject
 	if err := json.Unmarshal(raw, &o); err != nil {
