@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -382,20 +384,19 @@ func TestListen_OtherErrorsDoNotFallBack(t *testing.T) {
 	}
 }
 
-// occupy binds a free loopback port low enough that the next 20 are valid.
+// occupy binds a free loopback port whose next 20 are valid ports too. It
+// picks the candidates itself, below the ports the OS hands out on its own
+// (49152 and up on macOS, 32768 and up on Linux): macOS hands those out in
+// order, and near the top of its range every one is above 65515.
 func occupy(t *testing.T) (net.Listener, int) {
 	t.Helper()
 	for range 50 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p := ln.Addr().(*net.TCPAddr).Port; p < 65000 {
+		p := 10000 + rand.IntN(20000) //nolint:gosec // G404: a port number, not a secret
+		if ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p)); err == nil {
 			return ln, p
 		}
-		_ = ln.Close()
 	}
-	t.Fatal("no low free port")
+	t.Fatal("no free port between 10000 and 29999")
 	return nil, 0
 }
 
