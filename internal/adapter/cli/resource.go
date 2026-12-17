@@ -207,17 +207,18 @@ func fillPlaceholders(tmpl, arg string) string {
 
 // confirmAction asks before a destructive action. The prompt names what will
 // happen: the capability's command (with arg filled in) for a tool CLI, or
-// the file it edits. file, when set, replaces the capability text for file
-// actions (skill delete shows the skill's real path).
+// the file it edits. file, when set, is the path the action touches and is
+// always shown (skill delete passes the skill's real path).
 func confirmAction(cmd *cobra.Command, d Deps, id domain.ToolID, c domain.Capability, verb string, kind domain.ResourceKind, arg, file string) error {
 	var effect string
 	switch {
 	case c.Via == domain.ViaCLI && c.Command != "":
 		effect = "This will run: " + fillPlaceholders(c.Command, arg) + "."
-	case file != "":
-		effect = "This will change: " + file + "."
-	case c.Command != "":
+	case file == "" && c.Command != "":
 		effect = "This will change: " + fillPlaceholders(c.Command, arg) + "."
+	}
+	if file != "" {
+		effect = strings.TrimSpace(effect + " Path: " + file + ".")
 	}
 	if effect != "" {
 		effect = " " + oneLine(effect)
