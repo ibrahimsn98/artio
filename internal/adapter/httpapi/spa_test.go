@@ -51,6 +51,21 @@ func TestSPA_ServesAsset(t *testing.T) {
 	}
 }
 
+// The built UI's root files, such as public/favicon.svg, are served like
+// assets: before any session exists (the login page needs its icon) and
+// with the type of their extension.
+func TestSPA_ServesFavicon(t *testing.T) {
+	f := newFixture(t)
+	f.dist["favicon.svg"] = &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)}
+	rec := spaGet(f.h, "/favicon.svg")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<svg") {
+		t.Fatalf("status %d body %q", rec.Code, rec.Body)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/svg+xml" {
+		t.Fatalf("Content-Type %q, want image/svg+xml", ct)
+	}
+}
+
 func TestSPA_AssetNotFound404(t *testing.T) {
 	f := newFixture(t)
 	for _, target := range []string{"/assets/x.js", "/assets/deep/x.css", "/favicon.ico", "/assets/", "/assets"} {
