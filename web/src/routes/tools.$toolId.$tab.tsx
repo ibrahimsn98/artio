@@ -30,7 +30,10 @@ function CheckUpdates({ tool }: { tool: Tool }) {
   const check = useCheckUpdates({
     tools: [tool.id],
     onSuccess: (report) => {
-      const n = report.items.filter((i) => i.state === "available").length;
+      // The report covers every tool; count this one's.
+      const n = report.items.filter(
+        (i) => i.tool === tool.id && i.state === "available",
+      ).length;
       toast.success(`Checked ${tool.name}: ${n} update(s) available.`);
     },
   });

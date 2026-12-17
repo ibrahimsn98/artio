@@ -304,6 +304,15 @@ it("check updates is disabled while pending and sets the updates cache", async (
         latest: "2",
         state: "available",
       },
+      // The report covers every tool; the toast counts Pi's only.
+      {
+        tool: "claude-code",
+        kind: "plugin",
+        ref: "y",
+        current: "1",
+        latest: "2",
+        state: "available",
+      },
     ],
   };
   server.use(
@@ -332,7 +341,9 @@ it("check updates is disabled while pending and sets the updates cache", async (
   );
   expect(body).toEqual({ tools: ["pi"] });
   expect(queryClient.getQueryData(["updates"])).toEqual(report);
-  expect(await screen.findByText(/Checked Pi/)).toBeTruthy();
+  expect(
+    await screen.findByText("Checked Pi: 1 update(s) available."),
+  ).toBeTruthy();
 });
 
 it("check updates shows the message for ApiError and non-ApiError failures", async () => {
