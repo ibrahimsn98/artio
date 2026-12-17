@@ -3,6 +3,7 @@ import type { components } from "@/api/schema";
 import type { TableSearch } from "@/components/data-table";
 import { MarketplacesTable } from "@/features/marketplaces/marketplaces-table";
 import { PluginsTable } from "@/features/plugins/plugins-table";
+import { SkillsTable } from "@/features/skills/skills-table";
 import { kindLabel, type Tab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
@@ -27,6 +28,6 @@ function ComingSoon({ tab }: { tab: Tab }) {
 export const tabViews: Record<Tab, ComponentType<TabViewProps>> = {
   marketplaces: MarketplacesTable,
   plugins: PluginsTable,
-  skills: () => <ComingSoon tab="skills" />,
+  skills: SkillsTable,
   mcp: () => <ComingSoon tab="mcp" />,
 };
