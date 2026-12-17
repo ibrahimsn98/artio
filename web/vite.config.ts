@@ -18,6 +18,11 @@ export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
+  build: {
+    // The SPA is embedded in the binary and served from localhost, so the
+    // default 500 kB advisory does not apply.
+    chunkSizeWarningLimit: 900,
+  },
   server: {
     proxy: {
       "/api": { target: backend, changeOrigin: false },
@@ -26,7 +31,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/setup.ts", "./src/test/dom.ts"],
     globals: false,
     css: false,
   },

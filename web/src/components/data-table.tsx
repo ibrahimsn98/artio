@@ -1,0 +1,266 @@
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  columnFilteringFeature,
+  createFilteredRowModel,
+  createSortedRowModel,
+  filterFn_equalsString,
+  filterFn_includesString,
+  globalFilteringFeature,
+  type RowData,
+  rowSortingFeature,
+  type SortingState,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+export const tableSearchSchema = z.object({
+  q: z.string().optional().catch(undefined),
+  sort: z
+    .string()
+    .regex(/^[a-zA-Z]+:(asc|desc)$/)
+    .optional()
+    .catch(undefined),
+  f: z.record(z.string(), z.string()).optional().catch(undefined),
+});
+export type TableSearch = z.infer<typeof tableSearchSchema>;
+
+const features = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  filterFns: {
+    equalsString: filterFn_equalsString,
+    includesString: filterFn_includesString,
+  },
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    basic: sortFn_basic,
+    datetime: sortFn_datetime,
+    text: sortFn_text,
+  },
+});
+
+export type DataTableColumn<T extends RowData> = ColumnDef<typeof features, T>;
+
+export type Facet = {
+  columnId: string;
+  title: string;
+  options: { label: string; value: string }[];
+};
+
+const ALL = "__all__";
+const SKELETON_ROWS = 5;
+
+function parseSort(sort: string | undefined): SortingState {
+  if (!sort) return [];
+  const [id, dir] = sort.split(":");
+  return id ? [{ id, desc: dir === "desc" }] : [];
+}
+
+export function DataTable<T extends RowData>({
+  columns,
+  data,
+  isLoading,
+  search,
+  onSearchChange,
+  globalFilterPlaceholder,
+  toolbar,
+  facets,
+}: {
+  columns: DataTableColumn<T>[];
+  data: T[];
+  isLoading: boolean;
+  search: TableSearch;
+  onSearchChange: (s: TableSearch) => void;
+  globalFilterPlaceholder: string;
+  toolbar?: ReactNode;
+  facets?: Facet[];
+}) {
+  // Stale deep links: a facet value that matches no option is ignored.
+  const activeFacets: Record<string, string> = {};
+  for (const facet of facets ?? []) {
+    const value = search.f?.[facet.columnId];
+    if (value && facet.options.some((o) => o.value === value)) {
+      activeFacets[facet.columnId] = value;
+    }
+  }
+  const columnFilters: ColumnFiltersState = Object.entries(activeFacets).map(
+    ([id, value]) => ({ id, value }),
+  );
+  const sorting = parseSort(search.sort);
+
+  const table = useTable({
+    features,
+    columns,
+    data,
+    defaultColumn: { filterFn: "equalsString" },
+    globalFilterFn: "includesString",
+    getColumnCanGlobalFilter: () => true,
+    state: { sorting, columnFilters, globalFilter: search.q ?? "" },
+  });
+
+  const update = (patch: Partial<TableSearch>) => {
+    const next = { ...search, ...patch };
+    // Keep URLs tidy: drop empty values.
+    if (!next.q) delete next.q;
+    if (!next.sort) delete next.sort;
+    if (!next.f || Object.keys(next.f).length === 0) delete next.f;
+    onSearchChange(next);
+  };
+
+  const toggleSort = (id: string) => {
+    const current = sorting[0];
+    if (current?.id !== id) return update({ sort: `${id}:asc` });
+    update({ sort: current.desc ? undefined : `${id}:desc` });
+  };
+
+  const setFacet = (columnId: string, value: string) => {
+    const f = { ...search.f };
+    if (value === ALL) delete f[columnId];
+    else f[columnId] = value;
+    update({ f });
+  };
+
+  const headerGroups = table.getHeaderGroups();
+  const rows = table.getRowModel().rows;
+  const colCount = table.getAllLeafColumns().length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          className="max-w-xs"
+          placeholder={globalFilterPlaceholder}
+          aria-label={globalFilterPlaceholder}
+          value={search.q ?? ""}
+          onChange={(e) => update({ q: e.target.value })}
+        />
+        {facets?.map((facet) => {
+          const active = activeFacets[facet.columnId];
+          const label = facet.options.find((o) => o.value === active)?.label;
+          return (
+            <DropdownMenu key={facet.columnId}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm">
+                  {label ? `${facet.title}: ${label}` : facet.title}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuRadioGroup
+                  value={active ?? ALL}
+                  onValueChange={(v) => setFacet(facet.columnId, v)}
+                >
+                  <DropdownMenuRadioItem value={ALL}>All</DropdownMenuRadioItem>
+                  {facet.options.map((o) => (
+                    <DropdownMenuRadioItem key={o.value} value={o.value}>
+                      {o.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        })}
+        {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
+      </div>
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            {headerGroups.map((group) => (
+              <TableRow key={group.id}>
+                {group.headers.map((header) => {
+                  const sortable = header.column.getCanSort();
+                  const dir = sorting.find((s) => s.id === header.column.id);
+                  const SortIcon = dir
+                    ? dir.desc
+                      ? ArrowDownIcon
+                      : ArrowUpIcon
+                    : ChevronsUpDownIcon;
+                  return (
+                    <TableHead key={header.id}>
+                      {header.isPlaceholder ? null : sortable ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="-ml-2"
+                          onClick={() => toggleSort(header.column.id)}
+                        >
+                          <table.FlexRender header={header} />
+                          <SortIcon />
+                        </Button>
+                      ) : (
+                        <table.FlexRender header={header} />
+                      )}
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              Array.from({ length: SKELETON_ROWS }, (_, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+                <TableRow key={i}>
+                  {Array.from({ length: colCount }, (_, j) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+                    <TableCell key={j}>
+                      <Skeleton className="h-4 w-full" />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : rows.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={colCount}
+                  className="h-24 text-center text-muted-foreground"
+                >
+                  No results.
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getAllCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
