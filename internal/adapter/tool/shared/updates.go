@@ -246,7 +246,10 @@ type remoteManifest struct {
 // Code has none to compare either, so the plugin is compared by its files
 // instead: its installed copy (InstallPath) against its directory upstream,
 // listed with one Remote.ListTree call per marketplace. The same files make
-// it StateUpToDate; any difference leaves it StateUnknown, naming the files.
+// it StateUpToDate; any difference leaves it StateUnknown, naming the files,
+// unless its version is derived from its commit and the marketplace moved
+// on: an update then replaces it, so it is StateAvailable (see
+// settleByFiles).
 //
 // A plugin kept in a local marketplace (a directory, or a manifest file whose
 // plugins resolve from two levels up) is compared the same way there, from
@@ -334,6 +337,7 @@ type inRepoWait struct {
 	dir     string // the plugin's directory in the repository
 	entry   string // the version the marketplace entry lists
 	install string // the directory of its installed copy; "" when not known
+	commit  string // the installed commit, when the installed version is derived from it (see declaredVersion); else ""
 }
 
 // readInRepo settles the plugins kept in their marketplace's repository by
@@ -451,7 +455,7 @@ func compareInstalled(ctx context.Context, r Remote, out []domain.UpdateStatus, 
 		return filesResult{files: files, err: err}
 	})
 	for k, w := range waits {
-		settleByFiles(&out[w.out], w, diffs[k], jsons[w.mkt])
+		settleByFiles(&out[w.out], w, diffs[k], jsons[w.mkt], remotes[w.mkt].sha)
 	}
 }
 
@@ -496,9 +500,12 @@ func diffFiles(upstream, local map[string]string) (differ, json []string) {
 }
 
 // settleByFiles decides a plugin from how its installed copy differs from
-// upstream: up to date when nothing does, once the JSON files whose bytes
-// differ are compared by their data.
-func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons filesResult) {
+// upstream at commit upstream: up to date when nothing does, once the JSON
+// files whose bytes differ are compared by their data. A copy that differs
+// is StateUnknown, unless its version is derived from its commit and the
+// marketplace moved on: Claude Code then derives a new version from the new
+// commit, and its update replaces the copy, so it is StateAvailable.
+func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons filesResult, upstream string) {
 	if d.err != "" {
 		st.Error = d.err
 		return
@@ -519,6 +526,11 @@ func settleByFiles(st *domain.UpdateStatus, w inRepoWait, d fileDiff, jsons file
 		slices.Sort(differ)
 	}
 	if len(differ) > 0 {
+		if w.commit != "" && !sameCommit(w.commit, upstream) {
+			st.State, st.Latest = domain.StateAvailable, upstream[:min(len(upstream), commitVersionLen)]
+			st.Error = "installed copy differs from upstream: " + fileList(differ)
+			return
+		}
 		st.Error = differReason(differ, st.Current)
 		return
 	}
@@ -752,6 +764,10 @@ func manifestVersion(res fileResult) (string, error) {
 	return strings.TrimSpace(m.Version), nil
 }
 
+// commitVersionLen is how many hex digits of a commit Claude Code takes as a
+// plugin's version when nothing declares one.
+const commitVersionLen = 12
+
 // declaredVersion returns the version a plugin declares, trimmed: "" for a
 // placeholder, and for the version Claude Code derives from the installed
 // commit when the plugin declares none (the commit's first 12 hex digits,
@@ -897,7 +913,11 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, install string, byName ma
 			st.Error = err.Error()
 			return st, nil, nil
 		}
-		return st, nil, &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version, install: install}
+		w := &inRepoWait{mkt: i, path: pj, dir: path.Dir(path.Dir(pj)), entry: entry.Version, install: install}
+		if declaredVersion(p) == "" && !isPlaceholderVersion(strings.TrimSpace(p.Version)) {
+			w.commit = p.CommitSHA
+		}
+		return st, nil, w
 	}
 	if _, ok := relativeSource(entry.Source); ok && r.root != "" {
 		p.Name, p.Marketplace = name, mkt

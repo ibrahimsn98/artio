@@ -764,7 +764,10 @@ const versionlessManifest = `{"name": "m1", "plugins": [
   {"name": "shaver", "source": "./plugins/shaver"},
   {"name": "gone", "source": "./plugins/gone"},
   {"name": "noinstall", "source": "./plugins/noinstall"},
-  {"name": "versioned", "source": "./plugins/versioned"}
+  {"name": "versioned", "source": "./plugins/versioned"},
+  {"name": "moved", "source": "./plugins/moved"},
+  {"name": "samecommit", "source": "./plugins/samecommit"},
+  {"name": "movedsame", "source": "./plugins/movedsame"}
 ]}`
 
 // versionlessFixture serves versionlessManifest's plugins upstream at shaB
@@ -772,20 +775,23 @@ const versionlessManifest = `{"name": "m1", "plugins": [
 func versionlessFixture(t *testing.T) (*fakeRemote, ClaudeFormatInput) {
 	t.Helper()
 	upstream := map[string]string{ // repository path: content
-		"plugins/same/README.md":      "same\n",
-		"plugins/fmt/.mcp.json":       `{"servers":{"a":1}}`,
-		"plugins/changed/README.md":   "new\n",
-		"plugins/missing/skills/x.md": "x",
-		"plugins/link/docs.md":        "", // symlinks upstream, below
-		"plugins/link/conf.json":      `{"a": 1}`,
-		"plugins/many/a.md":           "a",
-		"plugins/many/b.md":           "b",
-		"plugins/many/c.md":           "c",
-		"plugins/many/d.md":           "d",
-		"plugins/shaver/README.md":    "new\n",
-		"plugins/versioned/README.md": "v",
+		"plugins/same/README.md":       "same\n",
+		"plugins/fmt/.mcp.json":        `{"servers":{"a":1}}`,
+		"plugins/changed/README.md":    "new\n",
+		"plugins/missing/skills/x.md":  "x",
+		"plugins/link/docs.md":         "", // symlinks upstream, below
+		"plugins/link/conf.json":       `{"a": 1}`,
+		"plugins/many/a.md":            "a",
+		"plugins/many/b.md":            "b",
+		"plugins/many/c.md":            "c",
+		"plugins/many/d.md":            "d",
+		"plugins/shaver/README.md":     "new\n",
+		"plugins/versioned/README.md":  "v",
+		"plugins/moved/README.md":      "new\n",
+		"plugins/samecommit/README.md": "new\n",
+		"plugins/movedsame/README.md":  "same\n",
 	}
-	names := []string{"same", "fmt", "marked", "changed", "extra", "missing", "link", "many", "shaver", "gone", "noinstall", "versioned"}
+	names := []string{"same", "fmt", "marked", "changed", "extra", "missing", "link", "many", "shaver", "gone", "noinstall", "versioned", "moved", "samecommit", "movedsame"}
 	for _, n := range names {
 		upstream["plugins/"+n+"/.claude-plugin/plugin.json"] = `{"name": "` + n + `"}`
 	}
@@ -816,6 +822,9 @@ func versionlessFixture(t *testing.T) (*fakeRemote, ClaudeFormatInput) {
 	local("many", map[string]string{})
 	local("shaver", map[string]string{"README.md": "old\n"})
 	local("versioned", map[string]string{"README.md": "v"})
+	local("moved", map[string]string{"README.md": "old\n"})
+	local("samecommit", map[string]string{"README.md": "old\n"})
+	local("movedsame", map[string]string{"README.md": "same\n"})
 	installs["gone@m1"] = filepath.Join(cache, "gone")
 
 	var plugins []domain.Plugin
@@ -824,6 +833,12 @@ func versionlessFixture(t *testing.T) (*fakeRemote, ClaudeFormatInput) {
 	}
 	plugins[slices.Index(names, "shaver")].Version = "0123456789ab"
 	plugins[slices.Index(names, "versioned")].Version = "1.0.0"
+	// Versions Claude Code derives from the installed commit when nothing
+	// declares one: its first 12 hex digits.
+	plugins[slices.Index(names, "moved")].Version = shaA[:12]
+	plugins[slices.Index(names, "movedsame")].Version = shaA[:12]
+	plugins[slices.Index(names, "samecommit")].Version = shaB[:12]
+	plugins[slices.Index(names, "samecommit")].CommitSHA = shaB
 	return rem, ClaudeFormatInput{
 		Tool:          domain.ClaudeCode,
 		Marketplaces:  []domain.Marketplace{{Name: "m1", Source: domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1"}}},
@@ -864,10 +879,22 @@ func TestCheckClaudeFormat_VersionlessInRepoByFiles(t *testing.T) {
 	check("gone@m1", "unknown", "", domain.StateUnknown, "read the installed copy: ")
 	check("noinstall@m1", "unknown", "", domain.StateUnknown, "neither plugin.json nor the marketplace entry declares a version")
 	check("versioned@m1", "1.0.0", "1.0.0", domain.StateUpToDate, "")
+	// A version derived from the installed commit: Claude Code computes a new
+	// one from the new commit, so an update replaces a copy whose files
+	// differ. At the same commit it would not.
+	exact := func(ref, cur, latest string, state domain.UpdateState, errMsg string) {
+		t.Helper()
+		if st := got["plugin:"+ref]; st.Current != cur || st.Latest != latest || st.State != state || st.Error != errMsg {
+			t.Errorf("%s = %+v, want current %q latest %q state %s error %q", ref, st, cur, latest, state, errMsg)
+		}
+	}
+	exact("moved@m1", shaA[:12], shaB[:12], domain.StateAvailable, "installed copy differs from upstream: README.md")
+	exact("movedsame@m1", shaA[:12], shaA[:12], domain.StateUpToDate, "")
+	exact("samecommit@m1", shaB[:12], "", domain.StateUnknown, "installed copy differs from upstream: README.md")
 
 	pj := func(n string) string { return "plugins/" + n + "/.claude-plugin/plugin.json" }
 	var all []string
-	for _, n := range []string{"changed", "extra", "fmt", "gone", "link", "many", "marked", "missing", "noinstall", "same", "shaver", "versioned"} {
+	for _, n := range []string{"changed", "extra", "fmt", "gone", "link", "many", "marked", "missing", "moved", "movedsame", "noinstall", "same", "samecommit", "shaver", "versioned"} {
 		all = append(all, pj(n))
 	}
 	calls := rem.callLog()
@@ -878,7 +905,7 @@ func TestCheckClaudeFormat_VersionlessInRepoByFiles(t *testing.T) {
 		// version and are installed, then JSON files whose bytes differ.
 		"fetchfiles " + m1URL + "#" + shaB + "#" + strings.Join(all, ","),
 		"fetchfiles " + m1URL + "#" + shaB + "#plugins/fmt/.mcp.json",
-		"listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/same,plugins/shaver",
+		"listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/moved,plugins/movedsame,plugins/same,plugins/samecommit,plugins/shaver",
 	}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("remote calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
@@ -889,7 +916,7 @@ func TestCheckClaudeFormat_VersionlessInRepoReadFails(t *testing.T) {
 	cases := []struct {
 		name, key, ref, errPrefix string
 	}{
-		{"listing", "listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/same,plugins/shaver",
+		{"listing", "listtree " + m1URL + "#" + shaB + "#plugins/changed,plugins/extra,plugins/fmt,plugins/gone,plugins/link,plugins/many,plugins/marked,plugins/missing,plugins/moved,plugins/movedsame,plugins/same,plugins/samecommit,plugins/shaver",
 			"same@m1", "list the plugin's files in the marketplace repository: connection reset"},
 		{"json", "fetchfiles " + m1URL + "#" + shaB + "#plugins/fmt/.mcp.json",
 			"fmt@m1", "read the plugin's JSON files in the marketplace repository: connection reset"},
