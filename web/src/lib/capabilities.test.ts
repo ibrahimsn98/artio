@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { toolById } from "@/test/fixtures";
-import { commandFor, kindLabel, supports } from "./capabilities";
+import {
+  commandFor,
+  kindLabel,
+  landingTab,
+  supports,
+  targetFor,
+} from "./capabilities";
 
 describe("capabilities", () => {
   const claude = toolById("claude-code");
@@ -44,5 +50,24 @@ describe("capabilities", () => {
   it("kindLabel gives user-facing labels", () => {
     expect(kindLabel("mcp")).toBe("MCP servers");
     expect(kindLabel("marketplaces")).toBe("marketplaces");
+  });
+
+  it("targetFor reports a command for cli and a file for file-backed actions", () => {
+    expect(targetFor(claude, "plugins", "enable", { id: "foo@m" })).toEqual({
+      command: "claude plugin enable --scope user -- foo@m",
+    });
+    expect(targetFor(claude, "skills", "remove", { name: "x" })).toEqual({
+      file: "$HOME/.claude/skills/x",
+    });
+    expect(targetFor(pi, "marketplaces", "add", { source: "x" })).toEqual({});
+  });
+
+  it("landingTab prefers plugins, else the first listable tab", () => {
+    expect(landingTab(claude)).toBe("plugins");
+    const noPlugins = {
+      ...claude,
+      capabilities: claude.capabilities.filter((c) => c.kind !== "plugin"),
+    };
+    expect(landingTab(noPlugins)).toBe("marketplaces");
   });
 });

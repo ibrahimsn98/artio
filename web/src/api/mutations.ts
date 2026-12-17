@@ -15,9 +15,9 @@ export function useOpMutation<TVars>(opts: {
   kind: Tab;
   toolName: string;
   mutationFn: (v: TVars) => Promise<OpResult>;
-}): UseMutationResult<OpResult, ApiError, TVars> {
+}): UseMutationResult<OpResult, ApiError | Error, TVars> {
   const qc = useQueryClient();
-  return useMutation<OpResult, ApiError, TVars>({
+  return useMutation<OpResult, ApiError | Error, TVars>({
     mutationFn: opts.mutationFn,
     onSuccess: async (res) => {
       const invalidations = [

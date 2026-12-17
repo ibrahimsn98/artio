@@ -74,3 +74,18 @@ export function landingTab(tool: Tool): Tab {
   if (supports(tool, "plugins", "list")) return "plugins";
   return TABS.find((t) => supports(tool, t, "list")) ?? "plugins";
 }
+
+// What an action will touch, for confirm dialogs: a CLI command to run, or a
+// file to edit when the capability is file-backed.
+export function targetFor(
+  tool: Tool,
+  tab: Tab,
+  action: Action,
+  vars: Record<string, string>,
+): { command?: string; file?: string } {
+  const text = commandFor(tool, tab, action, vars);
+  if (!text) return {};
+  return find(tool, tab, action)?.via === "file"
+    ? { file: text }
+    : { command: text };
+}
