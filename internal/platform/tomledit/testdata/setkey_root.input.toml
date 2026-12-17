@@ -1,0 +1,7 @@
+# Codex configuration
+model = "o3"
+model_reasoning_effort = "high" # be thorough
+
+# Plugins
+[plugins."browser@openai-bundled"]
+enabled = true

@@ -1,0 +1,10 @@
+{
+  "name": "café 日本",
+  "mcpServers": {
+    "remote": {
+      "description": "résumé 日本語 \"quoted\"",
+      "url": "https://example.com/mcp?a=1&b=<2>"
+    },
+    "a&b/é": true
+  }
+}

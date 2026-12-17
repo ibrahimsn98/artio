@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "skills": {
+    "s2": {
+      "source": "owner/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/owner/skills.git",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "skillPath": "skills/s2/SKILL.md"
+    }
+  },
+  "dismissed": {}
+}

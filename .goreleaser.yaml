@@ -1,0 +1,60 @@
+version: 2
+
+project_name: artio
+
+before:
+  hooks:
+    # Builds the web UI into web/dist, which the Go binary embeds.
+    - make web
+
+builds:
+  - id: artio
+    main: ./cmd/artio
+    binary: artio
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      # v-prefixed like make build's git describe, so artio version reads the same.
+      - -X github.com/ibrahimsn98/artio/internal/buildinfo.Version=v{{ .Version }}
+      - -X github.com/ibrahimsn98/artio/internal/buildinfo.Commit={{ .ShortCommit }}
+      - -X github.com/ibrahimsn98/artio/internal/buildinfo.Date={{ .Date }}
+
+archives:
+  - id: artio
+    formats: [tar.gz]
+    name_template: "artio_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
+      order: 0
+    - title: Bug fixes
+      regexp: '^.*?fix(\([[:word:]]+\))??!?:.+$'
+      order: 1
+    - title: Performance
+      regexp: '^.*?perf(\([[:word:]]+\))??!?:.+$'
+      order: 2
+    - title: Refactoring
+      regexp: '^.*?refactor(\([[:word:]]+\))??!?:.+$'
+      order: 3
+    - title: Other changes
+      order: 999
+  filters:
+    exclude:
+      - '^docs(\([[:word:]]+\))??!?:'
+      - '^test(\([[:word:]]+\))??!?:'
+      - '^chore(\([[:word:]]+\))??!?:'
+      - '^ci(\([[:word:]]+\))??!?:'
+      - '^build(\([[:word:]]+\))??!?:'

@@ -1,0 +1,14 @@
+{
+	"theme": "dark",
+	"mcpServers": {
+		"old": {
+			"command": "y"
+		},
+		"new": {
+			"command": "x",
+			"args": [
+				"a"
+			]
+		}
+	}
+}

@@ -1,0 +1,33 @@
+[
+  {
+    "enabled": false,
+    "extra": {
+      "bearer_token_env_var": "DOCS_TOKEN"
+    },
+    "headers": {
+      "X-Api-Key": "••••••"
+    },
+    "name": "docs",
+    "scope": "user",
+    "transport": "http",
+    "url": "https://mcp.example.com/mcp"
+  },
+  {
+    "args": [
+      "/opt/mcp/repl.js"
+    ],
+    "command": "node",
+    "env": {
+      "REPL_TOKEN": "••••••"
+    },
+    "extra": {
+      "env_vars": [
+        "HOME_TOKEN"
+      ],
+      "startup_timeout_sec": 30
+    },
+    "name": "node_repl",
+    "scope": "user",
+    "transport": "stdio"
+  }
+]

@@ -1,0 +1,95 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - revive
+    - gosec
+    - errorlint
+    - depguard
+    - gocritic
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/app
+              desc: internal/domain must not import other internal packages
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter
+              desc: internal/domain must not import other internal packages
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: internal/domain must not import other internal packages
+            - pkg: github.com/ibrahimsn98/artio/internal/buildinfo
+              desc: internal/domain must not import other internal packages
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: internal/domain must not import other internal packages
+        app:
+          files:
+            - "**/internal/app/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter
+              desc: internal/app may import only internal/domain and internal/app/port
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: internal/app may import only internal/domain and internal/app/port
+            - pkg: github.com/ibrahimsn98/artio/internal/buildinfo
+              desc: internal/app may import only internal/domain and internal/app/port
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: internal/app may import only internal/domain and internal/app/port
+        apidto:
+          files:
+            - "**/internal/adapter/apidto/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/app
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/cli
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/httpapi
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/remote
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/store
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/tool
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+        cli:
+          files:
+            - "**/internal/adapter/cli/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/tool
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/store
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/remote
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/httpapi
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: cli is a driving adapter; only cmd/artio wires concrete adapters
+        adapters:
+          files:
+            - "**/internal/**"
+            - "!**/internal/adapter/**"
+            - "!**/internal/e2e/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter
+              desc: only cmd/artio may import concrete adapters
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

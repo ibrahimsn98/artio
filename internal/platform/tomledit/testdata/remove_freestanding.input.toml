@@ -1,0 +1,18 @@
+model = "gpt-5-codex"
+
+[mcp_servers.node_repl]
+command = "node"
+# Arguments follow.
+args = ["repl.js"]
+# args = ["--inspect", "repl.js"]
+
+# Env for the REPL (kept: free-standing).
+
+[mcp_servers.node_repl.env]
+NODE_ENV = "development"
+# ===== Projects =====
+
+[projects."/Users/x/code/app"]
+trust_level = "trusted"
+
+# vim: ft=toml

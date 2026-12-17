@@ -1,0 +1,10 @@
+package: apidto
+output: internal/adapter/apidto/server.gen.go
+generate:
+  strict-server: true
+  std-http-server: true
+compatibility:
+  always-prefix-enum-values: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  skip-prune: true

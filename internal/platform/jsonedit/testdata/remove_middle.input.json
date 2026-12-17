@@ -1,0 +1,18 @@
+{
+  "theme": "dark",
+  "mcpServers": {
+    "a": {
+      "command": "x"
+    },
+    "b": {
+      "command": "y",
+      "args": [
+        "--flag"
+      ]
+    },
+    "c": {
+      "command": "z"
+    }
+  },
+  "model": "opus"
+}

@@ -1,0 +1,8 @@
+# Codex configuration
+model = "gpt-5-codex"
+model_reasoning_effort = "high" # be thorough
+approval_policy = "on-request"
+
+# Plugins
+[plugins."browser@openai-bundled"]
+enabled = true

@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("[\"\\b00000000\"]")
+string("\x00\x01000000")
+byte('\x00')
+string("0")

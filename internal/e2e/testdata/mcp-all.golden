@@ -1,0 +1,192 @@
+{
+  "claude-code": [
+    {
+      "headers": {
+        "Authorization": "••••••"
+      },
+      "name": "docs",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp"
+    },
+    {
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/tmp"
+      ],
+      "command": "npx",
+      "env": {
+        "API_KEY": "••••••"
+      },
+      "extra": {
+        "alwaysLoad": true,
+        "timeout": 600000
+      },
+      "name": "fs",
+      "scope": "user",
+      "transport": "stdio"
+    },
+    {
+      "command": "plain-server",
+      "name": "plain",
+      "scope": "user",
+      "transport": "stdio"
+    }
+  ],
+  "codex": [
+    {
+      "enabled": false,
+      "extra": {
+        "bearer_token_env_var": "DOCS_TOKEN"
+      },
+      "headers": {
+        "X-Api-Key": "••••••"
+      },
+      "name": "docs",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp"
+    },
+    {
+      "args": [
+        "/opt/mcp/repl.js"
+      ],
+      "command": "node",
+      "env": {
+        "REPL_TOKEN": "••••••"
+      },
+      "extra": {
+        "env_vars": [
+          "HOME_TOKEN"
+        ],
+        "startup_timeout_sec": 30
+      },
+      "name": "node_repl",
+      "scope": "user",
+      "transport": "stdio"
+    }
+  ],
+  "omp": [
+    {
+      "headers": {
+        "Authorization": "••••••"
+      },
+      "name": "docs",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp"
+    },
+    {
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/tmp"
+      ],
+      "command": "npx",
+      "env": {
+        "API_KEY": "••••••"
+      },
+      "extra": {
+        "alwaysLoad": true,
+        "timeout": 600000
+      },
+      "name": "fs",
+      "scope": "user",
+      "transport": "stdio"
+    }
+  ],
+  "opencode": [
+    {
+      "enabled": false,
+      "extra": {
+        "oauth": false,
+        "timeout": 10000
+      },
+      "headers": {
+        "Authorization": "••••••"
+      },
+      "name": "docs",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp"
+    },
+    {
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/tmp"
+      ],
+      "command": "npx",
+      "enabled": true,
+      "env": {
+        "API_KEY": "••••••"
+      },
+      "extra": {
+        "cwd": "/srv"
+      },
+      "name": "fs",
+      "scope": "user",
+      "transport": "stdio"
+    }
+  ],
+  "pi": [
+    {
+      "args": [
+        "-y",
+        "some-server"
+      ],
+      "command": "npx",
+      "env": {
+        "API_TOKEN": "••••••"
+      },
+      "name": "local",
+      "scope": "user",
+      "transport": "stdio"
+    },
+    {
+      "command": "off-server",
+      "enabled": false,
+      "name": "off",
+      "scope": "user",
+      "transport": "stdio"
+    },
+    {
+      "extra": {
+        "auth": {
+          "token": "••••••"
+        },
+        "oauth": {
+          "clientId": "••••••",
+          "clientSecret": "••••••"
+        }
+      },
+      "headers": {
+        "Authorization": "••••••"
+      },
+      "name": "remote",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://example.com/mcp"
+    },
+    {
+      "extra": {
+        "type": "streamable-http"
+      },
+      "name": "stream",
+      "scope": "user",
+      "transport": "http",
+      "url": "https://stream.example.com/mcp"
+    },
+    {
+      "command": "tuned-server",
+      "extra": {
+        "cwd": "/work/dir",
+        "timeout": 120
+      },
+      "name": "tuned",
+      "scope": "user",
+      "transport": "stdio"
+    }
+  ]
+}

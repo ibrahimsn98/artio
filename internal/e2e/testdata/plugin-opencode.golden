@@ -1,0 +1,32 @@
+[
+  {
+    "commitSha": "",
+    "id": "@scope/bar@1.2.0",
+    "marketplace": "",
+    "name": "@scope/bar",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "version": "1.2.0"
+  },
+  {
+    "commitSha": "",
+    "id": "local.ts",
+    "marketplace": "",
+    "name": "local.ts",
+    "readOnly": true,
+    "scope": "user",
+    "source": "$HOME/.config/opencode/plugins/local.ts",
+    "version": ""
+  },
+  {
+    "commitSha": "",
+    "id": "opencode-foo",
+    "marketplace": "",
+    "name": "opencode-foo",
+    "readOnly": false,
+    "scope": "user",
+    "source": "",
+    "version": ""
+  }
+]

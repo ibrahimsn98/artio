@@ -1,0 +1,2 @@
+# Fixtures must keep their exact bytes (CRLF, missing final newline).
+* -text

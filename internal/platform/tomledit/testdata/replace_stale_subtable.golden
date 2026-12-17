@@ -1,0 +1,9 @@
+[mcp_servers.api]
+url = "https://api.example.com/mcp"
+
+[mcp_servers.api.http_headers]
+X-Team = "core"
+
+# Trusted project directories.
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

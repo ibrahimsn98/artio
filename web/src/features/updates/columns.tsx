@@ -1,0 +1,53 @@
+import type { components } from "@/api/schema";
+import type { DataTableColumn } from "@/components/data-table";
+import { Revision } from "@/components/revision";
+import { actionsColumn, type RowAction } from "@/components/row-actions";
+import { Badge } from "@/components/ui/badge";
+import { TOOL_NAMES } from "@/lib/tool-names";
+
+export type UpdateStatus = components["schemas"]["UpdateStatus"];
+
+// The state, and under it why an item is unknown or failed, as text anyone
+// can read (a tooltip on a badge is out of keyboard reach).
+function StateCell({ item }: { item: UpdateStatus }) {
+  return (
+    <div className="space-y-1">
+      <Badge variant={item.state === "available" ? "default" : "outline"}>
+        {item.state}
+      </Badge>
+      {item.error ? (
+        <p className="max-w-xs whitespace-normal break-words text-xs text-muted-foreground">
+          {item.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function updateColumns(
+  actionsFor: (u: UpdateStatus) => RowAction[],
+): DataTableColumn<UpdateStatus>[] {
+  return [
+    // By id: a disabled tool has no GET /tools row, its cached items do.
+    { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
+    { accessorKey: "kind", header: "Kind" },
+    { accessorKey: "ref", header: "Ref" },
+    {
+      accessorKey: "current",
+      header: "Current",
+      cell: ({ row }) => <Revision value={row.original.current} />,
+    },
+    {
+      accessorKey: "latest",
+      header: "Latest",
+      cell: ({ row }) => <Revision value={row.original.latest} />,
+    },
+    {
+      id: "state",
+      header: "State",
+      accessorFn: (u) => u.state,
+      cell: ({ row }) => <StateCell item={row.original} />,
+    },
+    actionsColumn((u) => u.ref, actionsFor),
+  ];
+}

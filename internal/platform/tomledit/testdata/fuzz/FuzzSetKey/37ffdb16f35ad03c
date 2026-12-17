@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("[mcp_servers.a]\ncommand = \"a\"\n\n[[profiles]]\nname = \"fast\"\nmodel = \"o4-mini\"\n\n[[profiles]]\nname = \"deep\"\n\n[mcps_ervers.b]\ncommand = \"b\"\n")
+string("profiles")
+string("elenabled")
+byte('\\')
+string("x")

@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "skills": {
+    "b": {
+      "source": "owner/repo",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/owner/repo.git",
+      "commit": "1111111111111111111111111111111111111111",
+      "skillPath": "skills/b/SKILL.md",
+      "skillFolderHash": "2222222222222222222222222222222222222222",
+      "installedAt": "2026-11-28T16:30:35.940Z",
+      "updatedAt": "2026-11-28T16:30:35.940Z",
+      "futureKey": {"nested": true}
+    }
+  },
+  "dismissed": {},
+  "lastSelectedAgents": ["claude-code"]
+}

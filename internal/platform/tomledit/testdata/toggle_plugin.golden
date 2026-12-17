@@ -1,0 +1,27 @@
+# Codex configuration (values are made up for tests).
+model = "gpt-5-codex"
+model_reasoning_effort = "high"
+
+[marketplaces.openai-bundled]
+source_type = "builtin"
+source = "openai-bundled"
+
+# Plugins enabled from the bundled marketplace.
+[plugins."browser@openai-bundled"]
+enabled = false
+
+[plugins."github@openai-bundled"]
+enabled = false
+
+[mcp_servers.node_repl]
+command = "node"
+args = ["--experimental-repl-await", "/opt/mcp/repl.js"]
+startup_timeout_sec = 30
+
+[mcp_servers.node_repl.env]
+NODE_ENV = "development"
+REPL_TOKEN = "example-token"
+
+# Trusted project directories.
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

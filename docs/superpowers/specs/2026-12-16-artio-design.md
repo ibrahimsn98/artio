@@ -164,6 +164,8 @@ ports. Only `cmd/artio` knows concrete types.
   Checks never touch tool files.
 - `SettingsStore`: `~/.config/artio/config.json` (honours `XDG_CONFIG_HOME`). Holds the port,
   per-tool overrides (config dir, binary path, disabled), and the update staleness window.
+  A saved change (`config set`, `PUT /settings`) rebuilds the tool adapters at once, so a running
+  server picks it up. Only a port change waits for the next `artio serve`.
 - `UpdateCache`: `~/.cache/artio/updates.json` (honours `XDG_CACHE_HOME`). Disposable.
 
 ### Write path rules (all tools)
@@ -220,9 +222,13 @@ ports. Only `cmd/artio` knows concrete types.
 
 ### Secrets
 
-- MCP `env` and `headers` values are masked (`••••`) in API responses and CLI output by default.
+- MCP secrets are masked (`••••••`) in API responses and CLI output by default: env and headers
+  values, plus tool-specific secret fields that adapters declare (e.g. OAuth client secrets, auth
+  tokens). Each adapter declares the top-level keys of a server's `extra` that hold secrets, and
+  every string under those keys is masked, in nested objects and arrays too.
   - `GET …/mcp-servers/{name}?reveal=true` and `--show-secrets` show them.
-  - On edit, a masked value sent back unchanged means "keep the existing value".
+  - On edit, a masked value sent back unchanged means "keep the existing value" (in `extra`, the
+    value at the same path). A mask with no stored value there is rejected.
 
 ## Driving adapters
 
@@ -235,14 +241,20 @@ artio marketplace list|add|remove|update       --tool <id>
 artio plugin list [--available]|install|uninstall|enable|disable|update [--all]
 artio skill list|show|delete|update [--all]
 artio mcp list|show|add|edit|remove|enable|disable
-artio update check [--tool <id>]               refresh cache, print available updates
+artio update check [--tool <id>] [--all]       refresh cache, print available updates
+artio update list [--tool <id>] [--all]        print the cached report (no network), noting staleness
 artio config path|get|set
 artio version
 global: --tool <id> (required for writes; lists default to all tools), --output table|json, --yes, --no-color
 ```
 
 - Destructive actions confirm unless `--yes` is given.
-- `--output json` uses the same DTOs as the HTTP API.
+- `--output json` uses the same DTOs as the HTTP API. `update check` and `update list` print the
+  whole report, as `GET /updates` does; `--tool` narrows only the table.
+- A settings file that fails to load fails closed: every command except `config`, `version`,
+  `help` and shell completion (`serve` included) refuses to run, naming the file's error, and exits
+  with 2 like other invalid input. A tool the settings disable is reported as disabled
+  (`tools.<id>.disabled`), exit 3.
 
 ### HTTP API (REST, `/api/v1`, OpenAPI 3.1, errors as RFC 9457 problem+json)
 
@@ -252,7 +264,8 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
   - `DELETE /{name}`
   - `POST /{name}/update`
 - `/tools/{tool}/plugins`
-  - `GET ?available=true`, `POST`
+  - `GET`, `POST`
+  - `GET /catalog` (available plugins from marketplace catalogs)
   - `DELETE /{id}`
   - `POST /{id}/{enable|disable|update}`
 - `/tools/{tool}/skills`
@@ -273,8 +286,12 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
 ### Local security
 
 - Bind to `127.0.0.1` only.
-- A random 256-bit token is created per launch and printed and opened as `/auth?token=…`. It sets an
-  `HttpOnly; SameSite=Strict` cookie, then redirects to `/`.
+- A random 256-bit token is created per launch and printed and opened as `/auth?token=…`. The login
+  link works once: it exchanges the token for a separate random session cookie
+  (`HttpOnly; SameSite=Strict`), then redirects to `/`. Reopening it in the same browser redirects to
+  `/`; a second browser needs a restart of `artio serve`.
+- The cookie is named `artio_session_<port>` after the bound port. Browsers scope cookies by host,
+  not port, so two servers on `127.0.0.1` would otherwise overwrite each other's session.
 - Every `/api` request requires the cookie.
 - Host header allowlist: `127.0.0.1:<port>` and `localhost:<port>`. This blocks DNS rebinding.
 - Non-GET requests must carry a matching `Origin` header.
@@ -282,7 +299,9 @@ global: --tool <id> (required for writes; lists default to all tools), --output 
   URL.
 - Dev mode exists only behind a `dev` build tag, so release binaries cannot enable it.
   - In dev mode the Vite origin (`localhost:5173`) is added to the Host and Origin allowlists.
-  - The token is still required; Vite's proxy forwards the cookie.
+  - A session is still required. `artio serve --dev` prints a second single-use login link for the
+    Vite URL, with its own token. It mints its own session cookie, set through Vite's proxy, which
+    forwards the cookie on every `/api` request.
 
 ## Web UI
 

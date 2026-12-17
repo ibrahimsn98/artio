@@ -1,0 +1,8 @@
+{
+  "m1": {
+    "source": {"source": "github", "repo": "owner/m1"},
+    "installLocation": "@HOME@/.claude/plugins/marketplaces/m1",
+    "lastUpdated": "2026-12-15T19:14:23.983Z",
+    "autoUpdate": true
+  }
+}

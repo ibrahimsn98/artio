@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "marketplaces": [
+    {
+      "name": "official",
+      "sourceType": "github",
+      "sourceUri": "owner/official",
+      "catalogPath": "@HOME@/.omp/plugins/cache/marketplaces/official/marketplace.json",
+      "addedAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-12-15T19:14:23.983Z"
+    }
+  ]
+}

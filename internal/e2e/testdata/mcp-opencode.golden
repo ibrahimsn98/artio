@@ -1,0 +1,34 @@
+[
+  {
+    "enabled": false,
+    "extra": {
+      "oauth": false,
+      "timeout": 10000
+    },
+    "headers": {
+      "Authorization": "••••••"
+    },
+    "name": "docs",
+    "scope": "user",
+    "transport": "http",
+    "url": "https://mcp.example.com/mcp"
+  },
+  {
+    "args": [
+      "-y",
+      "@modelcontextprotocol/server-filesystem",
+      "/tmp"
+    ],
+    "command": "npx",
+    "enabled": true,
+    "env": {
+      "API_KEY": "••••••"
+    },
+    "extra": {
+      "cwd": "/srv"
+    },
+    "name": "fs",
+    "scope": "user",
+    "transport": "stdio"
+  }
+]

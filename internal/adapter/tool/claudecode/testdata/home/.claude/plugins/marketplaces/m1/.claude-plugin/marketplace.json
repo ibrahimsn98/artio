@@ -1,0 +1,33 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "m1",
+  "description": "Fixture marketplace",
+  "owner": {"name": "Test"},
+  "plugins": [
+    {
+      "name": "p1",
+      "description": "First plugin.",
+      "version": "1.1.0",
+      "category": "development",
+      "source": "./plugins/p1"
+    },
+    {
+      "name": "p2",
+      "description": "Second plugin.",
+      "version": "2.0.0",
+      "source": "./plugins/p2"
+    },
+    {
+      "name": "p3",
+      "description": "Lives on GitHub, no version.",
+      "source": {"source": "github", "repo": "owner/p3"}
+    },
+    {
+      "name": "p5",
+      "description": "Not installed.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "source": "./plugins/p5"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "local": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "some-server"],
+      "env": {"API_TOKEN": "tok-secret-1"},
+      "enabled": false
+    },
+    "remote": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers": {"Authorization": "Bearer hdr-secret-2"},
+      "oauth": {"clientId": "pi-client", "clientSecret": "pi-oauth-secret-3"},
+      "auth": {"token": "pi-auth-secret-4"}
+    },
+    "stream": {
+      "type": "streamable-http",
+      "url": "https://stream.example.com/mcp"
+    },
+    "off": {
+      "command": "off-server",
+      "enabled": false
+    },
+    "tuned": {
+      "command": "tuned-server",
+      "cwd": "/work/dir",
+      "timeout": 120
+    }
+  },
+  "unrelated": {"keep": true}
+}

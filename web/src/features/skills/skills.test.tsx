@@ -1,0 +1,209 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { expect, it } from "vitest";
+import { renderTab } from "@/test/render";
+import { server } from "@/test/server";
+import { SkillsTable } from "./skills-table";
+
+const skill = (over: Record<string, unknown>) => ({
+  name: "alpha",
+  description: "Alpha skill",
+  path: "$HOME/.claude/skills/alpha",
+  origin: "user",
+  symlink: false,
+  readOnly: false,
+  scope: "user",
+  ...over,
+});
+
+const ok = { commands: [], output: "", file: "", restartHint: false };
+
+function useSkills(items: unknown[]) {
+  server.use(
+    http.get("/api/v1/tools/:tool/skills", () => HttpResponse.json(items)),
+  );
+}
+
+async function openActions(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  const row = (await screen.findByText(name)).closest("tr") as HTMLElement;
+  await user.click(
+    within(row).getByRole("button", { name: `Actions for ${name}` }),
+  );
+}
+
+function useDetail(body: string, frontmatter: Record<string, unknown> = {}) {
+  server.use(
+    http.get("/api/v1/tools/claude-code/skills/alpha", () =>
+      HttpResponse.json({ ...skill({}), frontmatter, body }),
+    ),
+  );
+}
+
+async function openSheet(user: ReturnType<typeof userEvent.setup>) {
+  renderTab(SkillsTable, "claude-code");
+  await openActions(user, "alpha");
+  await user.click(await screen.findByRole("menuitem", { name: "View" }));
+  return await screen.findByRole("dialog");
+}
+
+it("skill sheet renders markdown body", async () => {
+  useSkills([skill({})]);
+  useDetail(
+    "# Heading\n\nSome **bold** text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+    {
+      name: "alpha",
+      license: "MIT",
+    },
+  );
+  const user = userEvent.setup();
+  const sheet = await openSheet(user);
+  expect(
+    (await within(sheet).findByRole("heading", { name: "Heading" })).tagName,
+  ).toBe("H1");
+  expect(within(sheet).getByText("bold").tagName).toBe("STRONG");
+  // remark-gfm: tables.
+  expect(within(sheet).getByRole("columnheader", { name: "a" })).toBeTruthy();
+  // Frontmatter as a table.
+  expect(within(sheet).getByRole("cell", { name: "license" })).toBeTruthy();
+  expect(within(sheet).getByRole("cell", { name: "MIT" })).toBeTruthy();
+});
+
+it("skill body renders raw html as text or nothing, never elements", async () => {
+  useSkills([skill({})]);
+  useDetail(
+    'Before <script>window.__pwned = 1</script> <b id="raw">raw bold</b> <img src=x onerror="window.__pwned = 2"> after',
+  );
+  const user = userEvent.setup();
+  const sheet = await openSheet(user);
+  await within(sheet).findByText(/Before/);
+  expect(sheet.querySelector("script")).toBeNull();
+  expect(sheet.querySelector("#raw")).toBeNull();
+  expect(sheet.querySelector("b")).toBeNull();
+  expect(sheet.querySelector("img")).toBeNull();
+  expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+});
+
+it("skill body links are hardened and javascript: urls are blocked", async () => {
+  useSkills([skill({})]);
+  useDetail("[ok](https://example.com/x) and [bad](javascript:alert(1))");
+  const user = userEvent.setup();
+  const sheet = await openSheet(user);
+  const ok = await within(sheet).findByRole("link", { name: "ok" });
+  expect(ok.getAttribute("href")).toBe("https://example.com/x");
+  expect(ok.getAttribute("target")).toBe("_blank");
+  expect(ok.getAttribute("rel")).toBe("noopener noreferrer");
+  for (const a of Array.from(sheet.querySelectorAll("a"))) {
+    expect(a.getAttribute("href") ?? "").not.toMatch(/^javascript:/i);
+  }
+});
+
+it("delete hidden for read-only skills", async () => {
+  useSkills([skill({ readOnly: true })]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await openActions(user, "alpha");
+  expect(await screen.findByRole("menuitem", { name: "View" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+});
+
+it("delete confirms the path it will delete", async () => {
+  useSkills([skill({})]);
+  let deleted = 0;
+  server.use(
+    http.delete("/api/v1/tools/claude-code/skills/alpha", () => {
+      deleted++;
+      return HttpResponse.json(ok);
+    }),
+  );
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await openActions(user, "alpha");
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  expect(screen.getByText("This will delete:")).toBeTruthy();
+  expect(screen.queryByText("This will edit:")).toBeNull();
+  expect(screen.getByText("$HOME/.claude/skills/alpha")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(deleted).toBe(1));
+});
+
+it("delete confirms the skill's real path, not the capability's template", async () => {
+  // OpenCode also reads skill/ (singular); the template says skills/.
+  useSkills([skill({ name: "k2", path: "$HOME/.config/opencode/skill/k2" })]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "opencode");
+  await openActions(user, "k2");
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(
+    within(dialog).getByText("$HOME/.config/opencode/skill/k2"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).queryByText("$HOME/.config/opencode/skills/k2"),
+  ).toBeNull();
+});
+
+it("shared skill delete explains it only removes the link", async () => {
+  useSkills([skill({ origin: "shared", symlink: true })]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await openActions(user, "alpha");
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  expect(
+    await screen.findByText(
+      "Removes the link; the shared skill stays in ~/.agents/skills.",
+    ),
+  ).toBeTruthy();
+});
+
+it("update only for shared skills", async () => {
+  useSkills([
+    skill({ name: "alpha", origin: "shared" }),
+    skill({ name: "beta", origin: "user" }),
+  ]);
+  let updated = 0;
+  server.use(
+    http.post("/api/v1/tools/claude-code/skills/alpha/update", () => {
+      updated++;
+      return HttpResponse.json(ok);
+    }),
+  );
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await openActions(user, "alpha");
+  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
+  expect(
+    await screen.findByText("npx --yes skills@1 update -g alpha"),
+  ).toBeTruthy();
+  // A shared skill is linked into every tool: the update reaches them all.
+  expect(
+    screen.getByText(
+      "Update alpha for Claude Code. Shared skill: updating it affects every tool that links it.",
+    ),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(updated).toBe(1));
+  await openActions(user, "beta");
+  await screen.findByRole("menuitem", { name: "Delete" });
+  expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
+});
+
+it("origin badge has a variant per origin", async () => {
+  useSkills(
+    ["user", "plugin", "shared", "system"].map((origin) =>
+      skill({ name: `s-${origin}`, origin }),
+    ),
+  );
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("s-user");
+  const variants = ["user", "plugin", "shared", "system"].map((o) => {
+    const badge = screen
+      .getAllByText(o)
+      .find((el) => el.getAttribute("data-slot") === "badge");
+    return badge?.getAttribute("data-variant");
+  });
+  expect(new Set(variants).size).toBe(4);
+});

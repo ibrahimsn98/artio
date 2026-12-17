@@ -1,0 +1,156 @@
+package cli
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ibrahimsn98/artio/internal/adapter/apidto"
+	"github.com/ibrahimsn98/artio/internal/domain"
+)
+
+func newMarketplaceCmd(d Deps) *cobra.Command {
+	m := newGroup("marketplace", "Manage plugin marketplaces")
+	m.AddCommand(
+		newMarketplaceListCmd(d),
+		newMarketplaceAddCmd(d),
+		newMarketplaceRemoveCmd(d),
+		newMarketplaceUpdateCmd(d),
+	)
+	return m
+}
+
+func sourceCell(s domain.MarketplaceSource) string {
+	v := string(s.Type) + ":" + s.Value
+	if s.Ref != "" {
+		v += "@" + s.Ref
+	}
+	return oneLine(v)
+}
+
+func newMarketplaceListCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List marketplaces (of every detected tool without --tool)",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return listResource(cmd, d, listSpec[domain.Marketplace, apidto.Marketplace]{
+				fetch: d.App.Marketplaces.List,
+				dto:   apidto.MarketplaceToDTO,
+				cols:  []string{"name", "source", "location", "updated", "auto-update"},
+				cells: func(m domain.Marketplace) []string {
+					return []string{oneLine(m.Name), sourceCell(m.Source), oneLine(m.Location), dateCell(m.LastUpdated), yesNo(m.AutoUpdate)}
+				},
+			})
+		},
+	}
+}
+
+func newMarketplaceAddCmd(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "add <source>",
+		Short: "Add a marketplace",
+		Long: "Add a marketplace from a GitHub repository (owner/repo), a git URL, an\n" +
+			"http(s) URL of a marketplace.json, or a local directory. Pass --type when\n" +
+			"the type cannot be inferred from <source>.",
+		Args: exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := requireTool(cmd)
+			if err != nil {
+				return err
+			}
+			src, err := sourceFromArgs(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			res, err := d.App.Marketplaces.Add(cmd.Context(), id, src)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, d, id, res)
+		},
+	}
+	cmd.Flags().String("type", "", "source type: github, git, url or local (default: inferred)")
+	cmd.Flags().String("ref", "", "branch, tag or commit to track")
+	return cmd
+}
+
+// sourceFromArgs builds the marketplace source of "marketplace add".
+func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, error) {
+	var typ domain.SourceType
+	if t, _ := cmd.Flags().GetString("type"); t != "" {
+		typ = domain.SourceType(t)
+		switch typ {
+		case domain.SourceGitHub, domain.SourceGit, domain.SourceURL, domain.SourceLocal:
+		default:
+			return domain.MarketplaceSource{}, usageErr("unknown --type %q (use github, git, url or local)", t)
+		}
+	} else if typ = inferSourceType(arg); typ == "" {
+		return domain.MarketplaceSource{}, usageErr("cannot infer the source type of %s; pass --type github|git|url|local", arg)
+	}
+	value := arg
+	if typ == domain.SourceLocal {
+		var err error
+		if value, err = absLocalPath(cmd, arg); err != nil {
+			return domain.MarketplaceSource{}, err
+		}
+	}
+	ref, _ := cmd.Flags().GetString("ref")
+	return domain.MarketplaceSource{Type: typ, Value: value, Ref: ref}, nil
+}
+
+// homeDir returns --home, else the user's home directory.
+func homeDir(cmd *cobra.Command) (string, error) {
+	if home, _ := cmd.Flags().GetString("home"); home != "" {
+		return home, nil
+	}
+	return os.UserHomeDir()
+}
+
+// absLocalPath expands a leading "~/" against --home (the user's home
+// directory when unset) and makes a relative path absolute.
+func absLocalPath(cmd *cobra.Command, p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := homeDir(cmd)
+		if err != nil {
+			return "", usageErr("cannot expand ~ in %s: %v (use --home DIR)", p, err)
+		}
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", usageErr("cannot resolve %s: %v", p, err)
+	}
+	return abs, nil
+}
+
+func newMarketplaceRemoveCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a marketplace",
+		Args:  exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return destructive(cmd, d, domain.KindMarketplace, domain.ActRemove, "Remove", args[0],
+				func(ctx context.Context, id domain.ToolID) (domain.OpResult, error) {
+					return d.App.Marketplaces.Remove(ctx, id, args[0])
+				})
+		},
+	}
+}
+
+func newMarketplaceUpdateCmd(d Deps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "update <name>",
+		Short: "Refresh a marketplace from its source",
+		Args:  exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return destructive(cmd, d, domain.KindMarketplace, domain.ActUpdate, "Update", args[0],
+				func(ctx context.Context, id domain.ToolID) (domain.OpResult, error) {
+					return d.App.Marketplaces.Update(ctx, id, args[0])
+				})
+		},
+	}
+}

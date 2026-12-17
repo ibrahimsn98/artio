@@ -1,0 +1,19 @@
+{
+  "$schema": "https://example.com/omp/mcp.schema.json",
+  // servers OMP loads at startup
+  "mcpServers": {
+    "fs": {
+      // started by OMP itself; no "type": stdio is inferred
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": {"API_KEY": "fixture-key", "LOG_LEVEL": "debug"},
+      "timeout": 600000,
+      "alwaysLoad": true
+    },
+    "docs": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer fixture-token"}
+    }
+  }
+}

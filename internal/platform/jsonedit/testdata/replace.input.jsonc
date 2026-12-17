@@ -1,0 +1,14 @@
+{
+  "theme": "dark",
+  // MCP servers managed by artio
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"]
+    }, // keep me
+    "fs": {
+      "command": "fs-server"
+    }
+  },
+  "model": "sonnet" // default model
+}

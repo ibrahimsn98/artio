@@ -1,0 +1,15 @@
+model = "gpt-5-codex"
+
+[mcp_servers.docs]
+# Launch through npx so the package stays current.
+command = "npx"
+args = [ "-y",   "@example/docs-mcp" ] # pinned by the registry
+startup_timeout_sec = 45
+enabled = true
+
+[mcp_servers.docs.env]
+# Read-only token.
+DOCS_TOKEN = 'example'
+
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

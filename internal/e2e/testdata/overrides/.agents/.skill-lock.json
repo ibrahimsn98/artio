@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "skills": {
+    "s2": {
+      "source": "owner/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/owner/skills.git",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "skillPath": "skills/s2/SKILL.md",
+      "skillFolderHash": "5555555555555555555555555555555555555555",
+      "installedAt": "2026-11-28T16:30:35.940Z",
+      "updatedAt": "2026-11-28T16:30:35.940Z"
+    },
+    "shared1": {
+      "source": "owner/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/owner/skills.git",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "skillPath": "skills/shared1/SKILL.md"
+    }
+  },
+  "dismissed": {}
+}

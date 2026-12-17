@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("# Codzx\r\nmodel = \"o3\"\r\n\r\n[pers.node_repl]\r\ncommand = \"node\"\r\n\r\n[bcp_servers.node_repl.eny]\r\nAb= \"1\"\r\n")
+string("\x02\x00ofiles")
+string("enablYd")
+byte('\x04')
+string("x")

@@ -1,0 +1,9 @@
+{
+  "theme": "dark",
+  "packages": [
+    "npm:@foo/pi-tools@1.0.0",
+    "git:github.com/u/r",
+    {"source": "npm:bar"},
+    {"source": "npm:baz@2.0.0", "extensions": ["ext/*.ts"]}
+  ]
+}

@@ -1,0 +1,17 @@
+# Codex
+model = "o3"
+model_reasoning_effort = "high"
+
+[plugins."browser@openai-bundled"]
+enabled = false
+
+[mcp_servers.node_repl]
+command = "node"
+args = ["repl.js"]
+
+[mcp_servers.node_repl.env]
+A = "1"
+B = "2"
+
+[projects."/Users/x/code/app"]
+trust_level = "trusted"

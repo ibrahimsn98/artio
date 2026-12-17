@@ -1,0 +1,30 @@
+{
+  "numStartups": 12,
+  "theme": "dark",
+  "projects": {
+    "/work/app": {
+      "allowedTools": [],
+      "mcpServers": {
+        "project-only": {"type": "stdio", "command": "npx", "args": ["project-server"]}
+      }
+    }
+  },
+  "mcpServers": {
+    "fs": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": {"API_KEY": "fixture-key"},
+      "alwaysLoad": true,
+      "timeout": 600000
+    },
+    "docs": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer fixture-token"}
+    },
+    "plain": {
+      "command": "plain-server"
+    }
+  }
+}

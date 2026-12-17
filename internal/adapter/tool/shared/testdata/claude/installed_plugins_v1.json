@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "plugins": {
+    "superpowers@claude-plugins-official": {
+      "version": "7.0.2",
+      "installPath": "/home/u/.claude/plugins/cache/superpowers"
+    }
+  }
+}

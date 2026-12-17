@@ -1,0 +1,16 @@
+{
+    "theme": "dark",
+    "mcpServers": {
+        "old": {
+            "command": "y"
+        },
+        "new": {
+            "command": "x"
+        }
+    },
+    "permissions": {
+        "allow": [
+            "Bash(ls)"
+        ]
+    }
+}

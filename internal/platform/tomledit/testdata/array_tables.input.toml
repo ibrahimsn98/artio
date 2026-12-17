@@ -1,0 +1,12 @@
+[mcp_servers.a]
+command = "a"
+
+[[profiles]]
+name = "fast"
+model = "o4-mini"
+
+[[profiles]]
+name = "deep"
+
+[mcp_servers.b]
+command = "b"

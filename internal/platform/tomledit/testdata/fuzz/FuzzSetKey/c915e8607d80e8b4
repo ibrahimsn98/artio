@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("[mcp_servers.node_repl]\n0=\"\"\n1=[]\n2=0\n[mcp_servers]\n0=\"\"\n1=\"\"")
+string("mcp_servers|node_repl|")
+string("0")
+byte('\x04')
+string("0")

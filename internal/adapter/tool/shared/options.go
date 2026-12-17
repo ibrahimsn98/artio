@@ -1,0 +1,69 @@
+package shared
+
+import (
+	"context"
+	"os/exec"
+	"time"
+
+	"github.com/ibrahimsn98/artio/internal/domain"
+	"github.com/ibrahimsn98/artio/internal/platform/execx"
+)
+
+// Remote answers update-check questions about upstream sources. It is
+// implemented by *remote.Client.
+type Remote interface {
+	// LsRemote returns the commit sha ref (HEAD when empty) points to.
+	LsRemote(ctx context.Context, repoURL, ref string) (string, error)
+	// FetchFile returns path at ref (HEAD when empty) and that commit's sha.
+	FetchFile(ctx context.Context, repoURL, ref, path string) ([]byte, string, error)
+	// HTTPGet returns the body of a 200 response.
+	HTTPGet(ctx context.Context, url string) ([]byte, error)
+	// NPMLatest returns the latest published version of an npm package.
+	NPMLatest(ctx context.Context, pkg string) (string, error)
+}
+
+// Options configures a tool adapter.
+type Options struct {
+	// Home is the user's home directory.
+	Home string
+	// ConfigDir overrides the tool's config directory when non-empty.
+	ConfigDir string
+	// Binary overrides the tool's executable when non-empty.
+	Binary string
+	// Getenv reads environment variables (os.Getenv in production).
+	Getenv func(string) string
+	// Runner runs tool CLIs; nil means execx.OSRunner.
+	Runner execx.Runner
+	// Remote serves update checks.
+	Remote Remote
+	// Timeout bounds each tool CLI run; zero means
+	// domain.DefaultCommandTimeout.
+	Timeout time.Duration
+	// LookPath finds executables on PATH; nil means exec.LookPath.
+	LookPath func(string) (string, error)
+	// Env holds extra KEY=VALUE pairs for the tool CLI that RunCLI runs,
+	// added to the inherited environment (e.g. CLAUDE_CONFIG_DIR). Never
+	// put secrets here.
+	Env []string
+}
+
+func (o Options) runner() execx.Runner {
+	if o.Runner != nil {
+		return o.Runner
+	}
+	return execx.OSRunner{}
+}
+
+func (o Options) timeout() time.Duration {
+	if o.Timeout > 0 {
+		return o.Timeout
+	}
+	return domain.DefaultCommandTimeout
+}
+
+func (o Options) lookPath(name string) (string, error) {
+	if o.LookPath != nil {
+		return o.LookPath(name)
+	}
+	return exec.LookPath(name)
+}

@@ -1,0 +1,12 @@
+{
+  "theme": "dark",
+  "mcpServers": {
+    "a": {
+      "command": "x"
+    },
+    "c": {
+      "command": "z"
+    }
+  },
+  "model": "opus"
+}

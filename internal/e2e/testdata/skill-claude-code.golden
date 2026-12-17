@@ -1,0 +1,39 @@
+[
+  {
+    "description": "User skill, turned off in settings.",
+    "enabled": false,
+    "name": "s1",
+    "origin": "user",
+    "path": "$HOME/.claude/skills/s1",
+    "readOnly": false,
+    "scope": "user",
+    "symlink": false
+  },
+  {
+    "description": "Shared skill installed by the skills CLI.",
+    "enabled": true,
+    "name": "s2",
+    "origin": "shared",
+    "path": "$HOME/.claude/skills/s2",
+    "readOnly": false,
+    "scope": "user",
+    "source": {
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": "owner/skills",
+      "url": "https://github.com/owner/skills.git"
+    },
+    "symlink": true,
+    "target": "$HOME/.agents/skills/s2"
+  },
+  {
+    "description": "Skill shipped by plugin p1.",
+    "enabled": true,
+    "name": "ps",
+    "origin": "plugin",
+    "path": "$HOME/.claude/plugins/cache/m1/p1/1.0.0/skills/ps",
+    "pluginId": "p1@m1",
+    "readOnly": true,
+    "scope": "user",
+    "symlink": false
+  }
+]

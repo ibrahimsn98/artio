@@ -1,0 +1,5 @@
+{
+  "theme": "dark",
+  "env": {"A": "1"},
+  "model": "opus"
+}

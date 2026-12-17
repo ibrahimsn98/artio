@@ -1,0 +1,682 @@
+[
+  {
+    "binary": "",
+    "capabilities": [
+      {
+        "action": "add",
+        "command": "claude plugin marketplace add --scope user -- <source>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "claude plugin marketplace remove --scope user -- <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "claude plugin marketplace update -- <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "add",
+        "command": "claude mcp add-json --scope user -- <name> -",
+        "kind": "mcp",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "disable",
+        "kind": "mcp",
+        "supported": false
+      },
+      {
+        "action": "edit",
+        "command": "claude mcp remove --scope user -- <name> && claude mcp add-json --scope user -- <name> -",
+        "kind": "mcp",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "enable",
+        "kind": "mcp",
+        "supported": false
+      },
+      {
+        "action": "list",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "claude mcp remove --scope user -- <name>",
+        "kind": "mcp",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "add",
+        "command": "claude plugin install --scope user -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "disable",
+        "command": "claude plugin disable --scope user -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "enable",
+        "command": "claude plugin enable --scope user -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "claude plugin uninstall --scope user -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "claude plugin update --scope user -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.claude/skills/<name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "npx --yes skills@1 update -g <name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      }
+    ],
+    "configDir": "$HOME/.claude",
+    "detected": true,
+    "displayDir": "~/.claude",
+    "id": "claude-code",
+    "name": "Claude Code",
+    "version": ""
+  },
+  {
+    "binary": "$ROOT/fakebin/codex",
+    "capabilities": [
+      {
+        "action": "add",
+        "command": "codex plugin marketplace add [--ref=<ref>] -- <source>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "codex plugin marketplace remove -- <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "codex plugin marketplace upgrade -- <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "add",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "disable",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "edit",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "enable",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "list",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "codex mcp remove -- <name>",
+        "kind": "mcp",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "add",
+        "command": "codex plugin add -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "disable",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "enable",
+        "command": "$HOME/.codex/config.toml",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "list",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "codex plugin remove -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "codex plugin marketplace upgrade -- <marketplace> && codex plugin add -- <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.codex/skills/<name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "npx --yes skills@1 update -g <name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      }
+    ],
+    "configDir": "$HOME/.codex",
+    "detected": true,
+    "displayDir": "~/.codex",
+    "id": "codex",
+    "name": "Codex",
+    "version": "0.0.0-e2e"
+  },
+  {
+    "binary": "",
+    "capabilities": [
+      {
+        "action": "add",
+        "command": "omp plugin marketplace add <source>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "omp plugin marketplace remove <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "omp plugin marketplace update <name>",
+        "kind": "marketplace",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "add",
+        "command": "$HOME/.omp/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "disable",
+        "kind": "mcp",
+        "supported": false
+      },
+      {
+        "action": "edit",
+        "command": "$HOME/.omp/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "enable",
+        "kind": "mcp",
+        "supported": false
+      },
+      {
+        "action": "list",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.omp/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "view",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "add",
+        "command": "omp plugin install <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "disable",
+        "command": "omp plugin disable <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "enable",
+        "command": "omp plugin enable <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "omp plugin uninstall <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "omp plugin upgrade <id>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.omp/agent/skills/<name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "npx --yes skills@1 update -g <name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      }
+    ],
+    "configDir": "$HOME/.omp",
+    "detected": true,
+    "displayDir": "~/.omp",
+    "id": "omp",
+    "name": "OMP",
+    "version": ""
+  },
+  {
+    "binary": "",
+    "capabilities": [
+      {
+        "action": "add",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "disable",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "edit",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "enable",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "list",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "view",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "add",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "disable",
+        "kind": "plugin",
+        "supported": false
+      },
+      {
+        "action": "enable",
+        "kind": "plugin",
+        "supported": false
+      },
+      {
+        "action": "list",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "$HOME/.config/opencode/opencode.jsonc",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "list",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.config/opencode/skills/<name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "npx --yes skills@1 update -g <name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      }
+    ],
+    "configDir": "$HOME/.config/opencode",
+    "detected": true,
+    "displayDir": "~/.config/opencode",
+    "id": "opencode",
+    "name": "OpenCode",
+    "version": ""
+  },
+  {
+    "binary": "",
+    "capabilities": [
+      {
+        "action": "add",
+        "command": "$HOME/.pi/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "disable",
+        "command": "$HOME/.pi/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "edit",
+        "command": "$HOME/.pi/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "enable",
+        "command": "$HOME/.pi/agent/mcp.json",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "list",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "pi mcp remove <name>",
+        "kind": "mcp",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "mcp",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "add",
+        "command": "pi install <source>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "plugin",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "pi remove <source>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "update",
+        "command": "pi update <source>",
+        "kind": "plugin",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "list",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "remove",
+        "command": "$HOME/.pi/agent/skills/<name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      },
+      {
+        "action": "update",
+        "command": "npx --yes skills@1 update -g <name>",
+        "kind": "skill",
+        "supported": true,
+        "via": "cli"
+      },
+      {
+        "action": "view",
+        "kind": "skill",
+        "supported": true,
+        "via": "file"
+      }
+    ],
+    "configDir": "$HOME/.pi/agent",
+    "detected": true,
+    "displayDir": "~/.pi/agent",
+    "id": "pi",
+    "name": "Pi",
+    "version": ""
+  }
+]

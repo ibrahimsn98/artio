@@ -1,0 +1,8 @@
+{
+  "name": "omp-plugins",
+  "private": true,
+  "dependencies": {
+    "@scope/pkg": "1.2.3",
+    "superpowers": "^7.0.2"
+  }
+}
