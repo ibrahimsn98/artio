@@ -1,18 +1,13 @@
 package pi
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"reflect"
 	"slices"
-	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
@@ -25,7 +20,7 @@ import (
 // enable/disable edit mcp.json (never `pi mcp add`, whose --env would put
 // secrets in argv); a skill delete removes its directory. Pi's parser is not
 // known to accept "--" on these commands, so the argv has none: every user
-// value goes through checkArg first, which refuses what could be read as an
+// value goes through shared.CheckArg first, which refuses what could be read as an
 // option. artio never passes -l/--local, --extensions, --all, --self or -y.
 
 // pi runs `pi <args>`.
@@ -33,25 +28,9 @@ func (a *Adapter) pi(ctx context.Context, args ...string) (domain.OpResult, erro
 	return shared.RunCLI(ctx, a.o, a.binary(), args, "")
 }
 
-// checkArg rejects a value that must not reach the pi CLI as a positional
-// argument: empty (`pi update` with no target updates Pi itself, not a
-// package), option-like, or holding whitespace, control characters or
-// invalid UTF-8.
-func checkArg(what, v string) error {
-	switch {
-	case v == "":
-		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
-	case strings.HasPrefix(v, "-"):
-		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
-		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
-	}
-	return nil
-}
-
 // pkg runs `pi <verb> <source>`.
 func (a *Adapter) pkg(ctx context.Context, verb, source string) (domain.OpResult, error) {
-	if err := checkArg("package source", source); err != nil {
+	if err := shared.CheckArg("package source", source); err != nil {
 		return domain.OpResult{}, err
 	}
 	return a.pi(ctx, verb, source)
@@ -67,7 +46,7 @@ func (p pluginPort) Uninstall(ctx context.Context, id string) (domain.OpResult, 
 	return p.pkg(ctx, "remove", id)
 }
 
-// Update runs `pi update <source>`. The source is never empty (checkArg):
+// Update runs `pi update <source>`. The source is never empty (shared.CheckArg):
 // without a target, pi updates itself.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
 	return p.pkg(ctx, "update", id)
@@ -84,7 +63,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -97,7 +76,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -105,46 +84,6 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 		return shared.UpdateSharedSkill(ctx, p.o, name)
 	}
 	return domain.OpResult{}, fmt.Errorf("%w: skill %q has no source to update from", domain.ErrNotSupported, name)
-}
-
-// marshal encodes v like jsonedit does: without HTML escaping.
-func marshal(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
-}
-
-// member is one key of a server object.
-type member struct {
-	key string
-	val any
-}
-
-// object is a JSON object whose members are written in order.
-type object []member
-
-// MarshalJSON writes the members in order.
-func (o object) MarshalJSON() ([]byte, error) {
-	b := []byte{'{'}
-	for i, m := range o {
-		k, err := marshal(m.key)
-		if err != nil {
-			return nil, err
-		}
-		v, err := marshal(m.val)
-		if err != nil {
-			return nil, err
-		}
-		if i > 0 {
-			b = append(b, ',')
-		}
-		b = append(append(append(b, k...), ':'), v...)
-	}
-	return append(b, '}'), nil
 }
 
 // checkServer validates a server before it is written. A masked secret
@@ -180,11 +119,11 @@ func checkServer(s domain.MCPServer) error {
 //   - a stored server without a "type" whose transport is s's keeps none;
 //   - the flag is written when s.Enabled is false or the server already
 //     has one; a nil s.Enabled keeps the stored flag.
-func serverObject(s domain.MCPServer, stored map[string]any) object {
-	var o object
+func serverObject(s domain.MCPServer, stored map[string]any) shared.Object {
+	var o shared.Object
 	typed := map[string]bool{"type": true, "enabled": true}
 	add := func(k string, v any) {
-		o = append(o, member{k, v})
+		o = append(o, shared.Member{Key: k, Val: v})
 		typed[k] = true
 	}
 	typ := string(s.Transport)
@@ -193,7 +132,7 @@ func serverObject(s domain.MCPServer, stored map[string]any) object {
 	}
 	_, hadType := stored["type"]
 	if stored == nil || hadType || mcpFromPi(s.Name, stored).Transport != s.Transport || typ != string(s.Transport) {
-		o = append(o, member{"type", typ})
+		o = append(o, shared.Member{Key: "type", Val: typ})
 	}
 	switch s.Transport {
 	case domain.TransportStdio:
@@ -212,28 +151,17 @@ func serverObject(s domain.MCPServer, stored map[string]any) object {
 	}
 	for _, k := range slices.Sorted(maps.Keys(s.Extra)) {
 		if !typed[k] {
-			o = append(o, member{k, s.Extra[k]})
+			o = append(o, shared.Member{Key: k, Val: s.Extra[k]})
 		}
 	}
 	old, had := stored["enabled"]
 	switch {
 	case s.Enabled == nil && had:
-		o = append(o, member{"enabled", old})
+		o = append(o, shared.Member{Key: "enabled", Val: old})
 	case s.Enabled != nil && (had || !*s.Enabled):
-		o = append(o, member{"enabled", *s.Enabled})
+		o = append(o, shared.Member{Key: "enabled", Val: *s.Enabled})
 	}
 	return o
-}
-
-// sameJSON reports whether a and b encode to the same JSON (object keys
-// sorted), so a stored 120.0 equals an incoming 120.
-func sameJSON(a, b any) bool {
-	if reflect.DeepEqual(a, b) {
-		return true
-	}
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
-	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
 // mcpPointer addresses one server of mcp.json (a "/" in name is escaped).
@@ -307,7 +235,7 @@ func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult,
 		}
 		keep := make(map[string]bool, len(want))
 		for _, m := range want {
-			keep[m.key] = true
+			keep[m.Key] = true
 		}
 		for _, k := range slices.Sorted(maps.Keys(stored)) {
 			if !keep[k] {
@@ -317,10 +245,10 @@ func (p mcpPort) Update(_ context.Context, s domain.MCPServer) (domain.OpResult,
 			}
 		}
 		for _, m := range want {
-			if old, ok := stored[m.key]; ok && sameJSON(old, m.val) {
+			if old, ok := stored[m.Key]; ok && shared.SameJSON(old, m.Val) {
 				continue
 			}
-			if err := d.Set(mcpPointer(s.Name, m.key), m.val); err != nil {
+			if err := d.Set(mcpPointer(s.Name, m.Key), m.Val); err != nil {
 				return err
 			}
 		}
@@ -348,7 +276,7 @@ func (p mcpPort) SetEnabled(_ context.Context, name string, enabled bool) (domai
 // what the result and the error carry: argv has none, but the CLI may echo
 // what it removed.
 func (p mcpPort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("mcp server name", name); err != nil {
+	if err := shared.CheckArg("mcp server name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	var secrets []string
@@ -356,11 +284,11 @@ func (p mcpPort) Remove(ctx context.Context, name string) (domain.OpResult, erro
 		secrets = secretsOf(s)
 	}
 	res, err := p.pi(ctx, "mcp", "remove", name)
-	return redact(res, err, secrets)
+	return shared.Redact(res, err, secrets)
 }
 
 // secretsOf lists the server's env and header values and the strings inside
-// its auth and oauth blocks, longest first so that redact masks a secret
+// its auth and oauth blocks, longest first so that shared.Redact masks a secret
 // before any shorter one inside it.
 func secretsOf(s domain.MCPServer) []string {
 	var out []string
@@ -392,26 +320,4 @@ func secretsOf(s domain.MCPServer) []string {
 	walk(s.Extra["oauth"])
 	slices.SortFunc(out, func(x, y string) int { return cmp.Compare(len(y), len(x)) })
 	return out
-}
-
-// redact masks each secret in what shared.RunCLI returned: the output and,
-// for a failed command, the *domain.CommandError's stderr.
-func redact(res domain.OpResult, err error, secrets []string) (domain.OpResult, error) {
-	if len(secrets) == 0 {
-		return res, err
-	}
-	mask := func(s string) string {
-		for _, v := range secrets {
-			s = strings.ReplaceAll(s, v, domain.SecretMask)
-		}
-		return s
-	}
-	res.Output = mask(res.Output)
-	var ce *domain.CommandError
-	if errors.As(err, &ce) {
-		masked := *ce
-		masked.Stderr = mask(ce.Stderr)
-		err = &masked
-	}
-	return res, err
 }

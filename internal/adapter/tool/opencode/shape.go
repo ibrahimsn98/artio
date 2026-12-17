@@ -3,10 +3,10 @@ package opencode
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/jsonedit"
 )
@@ -152,16 +152,6 @@ func splitSpec(spec string) (name, version string) {
 	return spec, ""
 }
 
-// exactVersion matches an exact npm version (x.y.z, with an optional
-// pre-release and build); anything else after "@" is a range or a tag.
-var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
-
-// exactPin reports whether a plugin's pin is an exact version, which
-// OpenCode keeps; it updates a range or tag pin ("^1.2.0", "latest") itself.
-func exactPin(pin string) bool {
-	return exactVersion.MatchString(pin)
-}
-
 // pluginEntry is what one element of the plugin array names.
 type pluginEntry struct {
 	// id is the spec string, the "package" of a V2 object or the path of a
@@ -232,7 +222,7 @@ func mcpFromOpenCode(name string, raw map[string]any, sh shape) domain.MCPServer
 			typ, ok = v.(string)
 		case "command":
 			var cmd []string
-			if cmd, ok = stringList(v); ok && len(cmd) > 0 {
+			if cmd, ok = shared.StringList(v); ok && len(cmd) > 0 {
 				s.Command = cmd[0]
 				if len(cmd) > 1 {
 					s.Args = cmd[1:]
@@ -275,21 +265,6 @@ func mcpFromOpenCode(name string, raw map[string]any, sh shape) domain.MCPServer
 		s.Extra = extra
 	}
 	return s
-}
-
-// stringList accepts a JSON array of strings; ok is false for anything else.
-func stringList(v any) ([]string, bool) {
-	l, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := make([]string, len(l))
-	for i, e := range l {
-		if out[i], ok = e.(string); !ok {
-			return nil, false
-		}
-	}
-	return out, true
 }
 
 // stringMap converts an environment or headers object; ok is false only

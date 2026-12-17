@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -73,15 +72,6 @@ func readJSON(path string, v any) error {
 		return &fsx.ParseError{Path: path, Err: err}
 	}
 	return nil
-}
-
-// parseTime parses an ISO timestamp; anything else gives the zero time.
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
 }
 
 // parseSource reads a marketplace source: a Claude-style object, or the
@@ -149,7 +139,7 @@ func (a *Adapter) listMarketplaces() ([]domain.Marketplace, error) {
 	out := make([]domain.Marketplace, 0, len(entries))
 	for _, e := range entries {
 		m := domain.Marketplace{
-			Name: e.Name, Source: entrySource(e), LastUpdated: parseTime(e.UpdatedAt), Scope: domain.ScopeUser,
+			Name: e.Name, Source: entrySource(e), LastUpdated: shared.ParseTime(e.UpdatedAt), Scope: domain.ScopeUser,
 		}
 		if e.CatalogPath != "" {
 			m.Location = filepath.Dir(e.CatalogPath)
@@ -307,20 +297,6 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	return skills, nil
 }
 
-// findSkill returns the first listed skill called name, so a user skill
-// wins over a plugin skill of the same name.
-func (a *Adapter) findSkill(name string) (domain.Skill, error) {
-	skills, err := a.listSkills()
-	if err != nil {
-		return domain.Skill{}, err
-	}
-	i := slices.IndexFunc(skills, func(s domain.Skill) bool { return s.Name == name })
-	if i < 0 {
-		return domain.Skill{}, fmt.Errorf("%w: skill %q", domain.ErrNotFound, name)
-	}
-	return skills[i], nil
-}
-
 // mcpPointer addresses one server of agent/mcp.json.
 func mcpPointer(name string) string { return jsonedit.Pointer("mcpServers", name) }
 
@@ -421,7 +397,7 @@ func (p skillPort) List(context.Context) ([]domain.Skill, error) {
 
 // Get returns a skill with its parsed SKILL.md.
 func (p skillPort) Get(_ context.Context, name string) (domain.SkillDetail, error) {
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.SkillDetail{}, err
 	}

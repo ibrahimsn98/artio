@@ -192,19 +192,6 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	return shared.AnnotateShared(all, lock, shared.AgentsSkillsDir(a.o.Home)), nil
 }
 
-// findSkill returns the listed skill called name.
-func (a *Adapter) findSkill(name string) (domain.Skill, error) {
-	skills, err := a.listSkills()
-	if err != nil {
-		return domain.Skill{}, err
-	}
-	i := slices.IndexFunc(skills, func(s domain.Skill) bool { return s.Name == name })
-	if i < 0 {
-		return domain.Skill{}, fmt.Errorf("%w: skill %q", domain.ErrNotFound, name)
-	}
-	return skills[i], nil
-}
-
 // servers decodes the shape's servers object of d, keyed by name; a missing
 // key gives none. A value of the wrong type gives a *fsx.ParseError naming
 // path.
@@ -267,7 +254,7 @@ func (p skillPort) List(context.Context) ([]domain.Skill, error) {
 
 // Get returns a skill with its parsed SKILL.md.
 func (p skillPort) Get(_ context.Context, name string) (domain.SkillDetail, error) {
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.SkillDetail{}, err
 	}

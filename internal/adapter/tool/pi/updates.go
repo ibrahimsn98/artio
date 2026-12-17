@@ -3,10 +3,8 @@ package pi
 import (
 	"context"
 	"path/filepath"
-	"regexp"
 	"strings"
 
-	"golang.org/x/mod/semver"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
@@ -19,7 +17,7 @@ const updateParallelism = 4
 // Check reports the update state of settings.json's packages and the
 // shared-installer skills:
 //   - an npm package pinned to an exact version compares npm's latest
-//     version with the pin (versionState);
+//     version with the pin (shared.SemverState);
 //   - an unpinned npm package, one pinned to a range or tag, and a git
 //     source are StateUnknown and not looked up;
 //   - local paths are not checked;
@@ -57,7 +55,7 @@ func (a *Adapter) checkPlugins(ctx context.Context, plugins []domain.Plugin) []d
 		}
 		seen[pl.ID] = true
 		st := domain.UpdateStatus{Tool: domain.Pi, Kind: domain.KindPlugin, Ref: pl.ID, Current: pl.Version, State: domain.StateUnknown}
-		if exactPin(pl.Version) {
+		if shared.ExactPin(pl.Version) {
 			if a.o.Remote == nil {
 				st.Error = "no remote client configured for update checks"
 			} else {
@@ -77,60 +75,10 @@ func (a *Adapter) checkPlugins(ctx context.Context, plugins []domain.Plugin) []d
 				return nil
 			}
 			out[i].Latest = latest
-			out[i].State = versionState(out[i].Current, latest)
+			out[i].State = shared.SemverState(out[i].Current, latest)
 			return nil
 		})
 	}
 	_ = g.Wait()
 	return out
-}
-
-// exactVersion matches an exact npm version (x.y.z, with an optional
-// pre-release and build); anything else after "@" is a range or a tag.
-var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
-
-// exactPin reports whether a package's pin is an exact version; Pi keeps
-// those, and a range or tag has no single version to compare.
-func exactPin(pin string) bool {
-	return exactVersion.MatchString(pin)
-}
-
-// versionState decides whether latest, npm's latest version of a package,
-// is an update over current, its exact pin:
-//   - a placeholder ("", "unknown", "0.0.0") or a non-semver value on either
-//     side cannot be compared: StateUnknown;
-//   - pre-releases are opt-in by what is pinned: a stable pin is never
-//     offered a pre-release, a pre-release pin moves to a newer pre-release
-//     or the final release;
-//   - otherwise StateAvailable iff latest is strictly greater (a pin ahead
-//     of npm's latest is not an update).
-func versionState(current, latest string) domain.UpdateState {
-	cur, lat := canonicalSemver(current), canonicalSemver(latest)
-	switch {
-	case cur == "" || lat == "":
-		return domain.StateUnknown
-	case semver.Prerelease(cur) == "" && semver.Prerelease(lat) != "":
-		return domain.StateUpToDate
-	case semver.Compare(lat, cur) > 0:
-		return domain.StateAvailable
-	default:
-		return domain.StateUpToDate
-	}
-}
-
-// canonicalSemver returns v in the "v"-prefixed form golang.org/x/mod/semver
-// expects, or "" when v is a placeholder or not valid semver.
-func canonicalSemver(v string) string {
-	v = strings.TrimSpace(v)
-	switch strings.TrimPrefix(v, "v") {
-	case "", "unknown", "0.0.0":
-		return ""
-	}
-	if !strings.HasPrefix(v, "v") {
-		v = "v" + v
-	}
-	if !semver.IsValid(v) {
-		return ""
-	}
-	return v
 }

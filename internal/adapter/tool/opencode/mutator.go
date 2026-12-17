@@ -1,7 +1,6 @@
 package opencode
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -66,18 +64,7 @@ func (a *Adapter) editConfig(ctx context.Context, create bool, fn func(d *jsoned
 
 // jsonString encodes s as a JSON string without HTML escaping.
 func jsonString(s string) (json.RawMessage, error) {
-	return marshal(s)
-}
-
-// marshal encodes v like jsonedit does: without HTML escaping.
-func marshal(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+	return shared.Marshal(s)
 }
 
 // checkSpec validates an npm spec to install: not empty, not option-like,
@@ -202,7 +189,7 @@ func (pluginPort) SetEnabled(context.Context, string, bool) (domain.OpResult, er
 // (name@latest), changing only that element; a V2 object keeps its options.
 // OpenCode itself updates an unpinned plugin, or one pinned to a range or
 // tag, when it starts, so those are unsupported. When latest is not newer
-// than the pin (see versionState) nothing is written and the result names
+// than the pin (see shared.SemverState) nothing is written and the result names
 // no file.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
 	if id == "" {
@@ -219,7 +206,7 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 	switch {
 	case pin == "":
 		return domain.OpResult{}, fmt.Errorf("%w: plugin %q is not pinned: unpinned plugins update when OpenCode starts", domain.ErrNotSupported, id)
-	case !exactPin(pin):
+	case !shared.ExactPin(pin):
 		return domain.OpResult{}, fmt.Errorf("%w: plugin %q is pinned to the range or tag %q, which OpenCode updates when it starts", domain.ErrNotSupported, id, pin)
 	case p.o.Remote == nil:
 		return domain.OpResult{}, errors.New("no remote client configured for npm lookups")
@@ -228,7 +215,7 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 	if err != nil {
 		return domain.OpResult{}, fmt.Errorf("latest version of %s: %w", name, err)
 	}
-	if versionState(pin, latest) != domain.StateAvailable {
+	if shared.SemverState(pin, latest) != domain.StateAvailable {
 		// Nothing newer to move to (npm's latest is the pin, older, or a
 		// pre-release over a release): no edit, so no file and no restart.
 		return domain.OpResult{Output: id + " is already at the latest version " + pin}, nil
@@ -297,7 +284,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -310,7 +297,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -346,35 +333,6 @@ func checkServer(s domain.MCPServer) error {
 	return nil
 }
 
-// member is one key of a server object.
-type member struct {
-	key string
-	val any
-}
-
-// object is a JSON object whose members are written in order.
-type object []member
-
-// MarshalJSON writes the members in order, without HTML escaping.
-func (o object) MarshalJSON() ([]byte, error) {
-	b := []byte{'{'}
-	for i, m := range o {
-		k, err := marshal(m.key)
-		if err != nil {
-			return nil, err
-		}
-		v, err := marshal(m.val)
-		if err != nil {
-			return nil, err
-		}
-		if i > 0 {
-			b = append(b, ',')
-		}
-		b = append(append(append(b, k...), ':'), v...)
-	}
-	return append(b, '}'), nil
-}
-
 // serverObject is s as an OpenCode server object in shape sh, the inverse
 // of mcpFromOpenCode: type, then command and environment (local) or url
 // and headers (remote), then s.Extra's keys in name order (exactly those:
@@ -382,11 +340,11 @@ func (o object) MarshalJSON() ([]byte, error) {
 // the shape's flag. The flag is written when s.Enabled is not the default
 // (enabled) or when stored, the server as the file holds it, already has
 // it; a nil s.Enabled keeps the stored flag.
-func serverObject(s domain.MCPServer, sh shape, stored map[string]any) object {
-	var o object
+func serverObject(s domain.MCPServer, sh shape, stored map[string]any) shared.Object {
+	var o shared.Object
 	typed := map[string]bool{}
 	add := func(k string, v any) {
-		o = append(o, member{k, v})
+		o = append(o, shared.Member{Key: k, Val: v})
 		typed[k] = true
 	}
 	switch s.Transport {
@@ -406,15 +364,15 @@ func serverObject(s domain.MCPServer, sh shape, stored map[string]any) object {
 	flag := sh.flagKey()
 	for _, k := range slices.Sorted(maps.Keys(s.Extra)) {
 		if !typed[k] && k != flag {
-			o = append(o, member{k, s.Extra[k]})
+			o = append(o, shared.Member{Key: k, Val: s.Extra[k]})
 		}
 	}
 	old, had := stored[flag]
 	switch {
 	case s.Enabled == nil && had:
-		o = append(o, member{flag, old})
+		o = append(o, shared.Member{Key: flag, Val: old})
 	case s.Enabled != nil && (had || !*s.Enabled):
-		o = append(o, member{flag, sh.flagValue(*s.Enabled)})
+		o = append(o, shared.Member{Key: flag, Val: sh.flagValue(*s.Enabled)})
 	}
 	return o
 }
@@ -429,17 +387,6 @@ func serverIn(d *jsonedit.Doc, sh shape, name, path string) (map[string]any, boo
 		return nil, false, &fsx.ParseError{Path: path, Err: err}
 	}
 	return raw, ok, nil
-}
-
-// sameJSON reports whether a and b encode to the same JSON (object keys
-// sorted), so a stored 30000.0 equals an incoming 30000.
-func sameJSON(a, b any) bool {
-	if reflect.DeepEqual(a, b) {
-		return true
-	}
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
-	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
 // Add writes a new server at the end of the shape's servers object
@@ -481,7 +428,7 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 		at := func(key string) string { return jsonedit.Pointer(sh.serverTokens(s.Name, key)...) }
 		keep := make(map[string]bool, len(want))
 		for _, m := range want {
-			keep[m.key] = true
+			keep[m.Key] = true
 		}
 		for _, k := range slices.Sorted(maps.Keys(stored)) {
 			if !keep[k] {
@@ -491,10 +438,10 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 			}
 		}
 		for _, m := range want {
-			if old, ok := stored[m.key]; ok && sameJSON(old, m.val) {
+			if old, ok := stored[m.Key]; ok && shared.SameJSON(old, m.Val) {
 				continue
 			}
-			if err := d.Set(at(m.key), m.val); err != nil {
+			if err := d.Set(at(m.Key), m.Val); err != nil {
 				return err
 			}
 		}

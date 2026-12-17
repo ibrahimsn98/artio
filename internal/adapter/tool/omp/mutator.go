@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -18,7 +15,7 @@ import (
 // Marketplace and plugin changes run the omp CLI, MCP changes edit
 // agent/mcp.json, and a skill delete removes its directory. The omp CLI's
 // argument parser is not known to accept "--", so the argv has none: every
-// user value goes through checkArg (or a domain validator) first, which
+// user value goes through shared.CheckArg (or a domain validator) first, which
 // refuses what could be read as an option. artio never passes
 // --yes/-y, --force, --set or --enable/--disable.
 
@@ -29,22 +26,6 @@ func (a *Adapter) omp(ctx context.Context, args ...string) (domain.OpResult, err
 		return domain.OpResult{}, fmt.Errorf("%w: omp CLI cannot target an overridden config dir (%s)", domain.ErrNotSupported, a.configDir)
 	}
 	return shared.RunCLI(ctx, a.o, a.binary(), args, "")
-}
-
-// checkArg rejects a value that must not reach the omp CLI as a positional
-// argument: empty (`marketplace update` and `plugin upgrade` with no target
-// act on everything), option-like, or holding whitespace, control characters
-// or invalid UTF-8.
-func checkArg(what, v string) error {
-	switch {
-	case v == "":
-		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
-	case strings.HasPrefix(v, "-"):
-		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
-		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
-	}
-	return nil
 }
 
 // Add registers a marketplace: `omp plugin marketplace add <source>`. The
@@ -58,7 +39,7 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 		return domain.OpResult{}, fmt.Errorf("%w: adding a marketplace at ref %q", domain.ErrNotSupported, src.Ref)
 	}
 	arg := shared.SourceArg(src)
-	if err := checkArg("marketplace source", arg); err != nil {
+	if err := shared.CheckArg("marketplace source", arg); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.omp(ctx, "plugin", "marketplace", "add", arg)
@@ -66,7 +47,7 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 
 // Remove unregisters a marketplace.
 func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.omp(ctx, "plugin", "marketplace", "remove", name)
@@ -74,7 +55,7 @@ func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResu
 
 // Update refreshes one marketplace's local copy.
 func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.omp(ctx, "plugin", "marketplace", "update", name)
@@ -84,7 +65,7 @@ func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResu
 // ("name@marketplace", or the npm package name): omp checks it against the
 // installed full IDs to tell marketplace plugins from npm packages.
 func (a *Adapter) plugin(ctx context.Context, verb, id string) (domain.OpResult, error) {
-	if err := checkArg("plugin id", id); err != nil {
+	if err := shared.CheckArg("plugin id", id); err != nil {
 		return domain.OpResult{}, err
 	}
 	return a.omp(ctx, "plugin", verb, id)
@@ -119,7 +100,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -135,7 +116,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -103,19 +102,10 @@ func toMarketplace(name string, m marketplaceDTO) domain.Marketplace {
 		Name:        name,
 		Source:      shared.ClaudeSource(m.Source),
 		Location:    m.InstallLocation,
-		LastUpdated: parseTime(m.LastUpdated),
+		LastUpdated: shared.ParseTime(m.LastUpdated),
 		AutoUpdate:  m.AutoUpdate,
 		Scope:       domain.ScopeUser,
 	}
-}
-
-// parseTime parses an ISO timestamp; anything else gives the zero time.
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
 }
 
 // installedPlugins returns the user-scope installs in installed_plugins.json,
@@ -241,20 +231,6 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	return skills, nil
 }
 
-// findSkill returns the first listed skill called name, so a user skill
-// wins over a plugin skill of the same name.
-func (a *Adapter) findSkill(name string) (domain.Skill, error) {
-	skills, err := a.listSkills()
-	if err != nil {
-		return domain.Skill{}, err
-	}
-	i := slices.IndexFunc(skills, func(s domain.Skill) bool { return s.Name == name })
-	if i < 0 {
-		return domain.Skill{}, fmt.Errorf("%w: skill %q", domain.ErrNotFound, name)
-	}
-	return skills[i], nil
-}
-
 // listMCP returns the user-scope servers in .claude.json, sorted by name.
 func (a *Adapter) listMCP() ([]domain.MCPServer, error) {
 	var f claudeJSONDTO
@@ -323,7 +299,7 @@ func (p skillPort) List(context.Context) ([]domain.Skill, error) {
 
 // Get returns a skill with its parsed SKILL.md.
 func (p skillPort) Get(_ context.Context, name string) (domain.SkillDetail, error) {
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.SkillDetail{}, err
 	}

@@ -1,16 +1,13 @@
 package codex
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"math"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -202,7 +199,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -219,7 +216,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -341,7 +338,7 @@ func editExtra(next, stored map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(next))
 	for k, v := range next {
-		if old, ok := stored[k]; ok && sameJSON(old, v) {
+		if old, ok := stored[k]; ok && shared.SameJSON(old, v) {
 			out[k] = old
 			continue
 		}
@@ -374,15 +371,6 @@ func tomlValue(v any) any {
 		return out
 	}
 	return v
-}
-
-func sameJSON(a, b any) bool {
-	if reflect.DeepEqual(a, b) {
-		return true
-	}
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
-	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
 // Add writes a new [mcp_servers.<name>] table at the end of config.toml,
@@ -443,7 +431,7 @@ func (p mcpPort) Remove(ctx context.Context, name string) (domain.OpResult, erro
 		return domain.OpResult{}, err
 	}
 	res, err := p.codex(ctx, "mcp", "remove", "--", name)
-	return redact(res, err, secretsOf(s))
+	return shared.Redact(res, err, secretsOf(s))
 }
 
 // SetEnabled sets enabled in the server's table; only that line changes (or
@@ -463,7 +451,7 @@ func (p mcpPort) SetEnabled(_ context.Context, name string, enabled bool) (domai
 }
 
 // secretsOf lists a server's env and header values, longest first so that
-// redact masks a secret before any shorter one inside it.
+// shared.Redact masks a secret before any shorter one inside it.
 func secretsOf(s domain.MCPServer) []string {
 	var out []string
 	for _, m := range []map[string]string{s.Env, s.Headers} {
@@ -475,27 +463,4 @@ func secretsOf(s domain.MCPServer) []string {
 	}
 	slices.SortFunc(out, func(x, y string) int { return cmp.Compare(len(y), len(x)) })
 	return out
-}
-
-// redact masks each secret in what shared.RunCLI returned: the output and,
-// for a failed command, the *domain.CommandError's stderr (a config parse
-// error may quote the line). argv never holds a secret.
-func redact(res domain.OpResult, err error, secrets []string) (domain.OpResult, error) {
-	if len(secrets) == 0 {
-		return res, err
-	}
-	mask := func(s string) string {
-		for _, v := range secrets {
-			s = strings.ReplaceAll(s, v, domain.SecretMask)
-		}
-		return s
-	}
-	res.Output = mask(res.Output)
-	var ce *domain.CommandError
-	if errors.As(err, &ce) {
-		masked := *ce
-		masked.Stderr = mask(ce.Stderr)
-		err = &masked
-	}
-	return res, err
 }

@@ -57,20 +57,12 @@ func ParseInstalledPlugins(b []byte, path string) (map[string][]InstalledEntry, 
 		for i, e := range entries {
 			list[i] = InstalledEntry{
 				Scope: e.Scope, InstallPath: e.InstallPath, Version: e.Version, GitCommitSha: e.GitCommitSha,
-				InstalledAt: parseTime(e.InstalledAt), LastUpdated: parseTime(e.LastUpdated),
+				InstalledAt: ParseTime(e.InstalledAt), LastUpdated: ParseTime(e.LastUpdated),
 			}
 		}
 		out[id] = list
 	}
 	return out, nil
-}
-
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
 }
 
 // ManifestPlugin is a plugin entry of a Claude-format marketplace.json.

@@ -31,7 +31,7 @@ func MCPFromClaudeJSON(name string, raw map[string]any) domain.MCPServer {
 		case "url":
 			s.URL, ok = v.(string)
 		case "args":
-			s.Args, ok = stringList(v)
+			s.Args, ok = StringList(v)
 		case "env":
 			s.Env, ok = stringMap(v)
 		case "headers":
@@ -84,26 +84,6 @@ func MCPToClaudeJSON(s domain.MCPServer) map[string]any {
 		out["headers"] = maps.Clone(s.Headers)
 	}
 	return out
-}
-
-// stringList accepts a JSON array of strings ([]any after decoding, or
-// []string); ok is false for anything else.
-func stringList(v any) ([]string, bool) {
-	switch l := v.(type) {
-	case []string:
-		return append([]string(nil), l...), true
-	case []any:
-		out := make([]string, len(l))
-		for i, e := range l {
-			s, ok := e.(string)
-			if !ok {
-				return nil, false
-			}
-			out[i] = s
-		}
-		return out, true
-	}
-	return nil, false
 }
 
 // stringMap converts an "env" or "headers" JSON object (map[string]any

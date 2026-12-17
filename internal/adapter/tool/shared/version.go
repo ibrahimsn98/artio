@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"regexp"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -31,16 +32,34 @@ import (
 //     the commit SHA comparison instead of guessing.
 func compareVersions(current, latest string) domain.UpdateState {
 	current, latest = strings.TrimSpace(current), strings.TrimSpace(latest)
+	if !isPlaceholderVersion(current) && !isPlaceholderVersion(latest) &&
+		canonicalSemver(current) == "" && canonicalSemver(latest) == "" {
+		if current == latest {
+			return domain.StateUpToDate
+		}
+		return domain.StateAvailable
+	}
+	return SemverState(current, latest)
+}
+
+// SemverState decides whether latest is an update over current when both
+// must be semver, as for an exact npm pin and npm's latest version. It
+// follows compareVersions' rules except that two non-semver values are not
+// compared as strings:
+//   - a placeholder ("", "unknown", "0.0.0", surrounding whitespace ignored)
+//     or a non-semver value on either side cannot be compared: StateUnknown;
+//   - pre-releases are opt-in by what is installed: a stable version is
+//     never offered a pre-release, a pre-release moves to a newer
+//     pre-release or the final release;
+//   - otherwise StateAvailable iff latest is strictly greater (a current
+//     version ahead of latest is not an update).
+func SemverState(current, latest string) domain.UpdateState {
+	current, latest = strings.TrimSpace(current), strings.TrimSpace(latest)
 	if isPlaceholderVersion(current) || isPlaceholderVersion(latest) {
 		return domain.StateUnknown
 	}
 	cur, lat := canonicalSemver(current), canonicalSemver(latest)
 	switch {
-	case cur == "" && lat == "":
-		if current == latest {
-			return domain.StateUpToDate
-		}
-		return domain.StateAvailable
 	case cur == "" || lat == "":
 		return domain.StateUnknown
 	case semver.Prerelease(cur) == "" && semver.Prerelease(lat) != "":
@@ -50,6 +69,16 @@ func compareVersions(current, latest string) domain.UpdateState {
 	default:
 		return domain.StateUpToDate
 	}
+}
+
+// exactVersion matches an exact npm version (x.y.z, with an optional
+// pre-release and build); anything else after "@" is a range or a tag.
+var exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+
+// ExactPin reports whether an npm pin is an exact version; a range or tag
+// ("^1.2.0", "latest") has no single version to compare.
+func ExactPin(pin string) bool {
+	return exactVersion.MatchString(pin)
 }
 
 // isPlaceholderVersion reports whether v (already trimmed) carries no usable

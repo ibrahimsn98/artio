@@ -104,19 +104,6 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	return shared.AnnotateShared(user, lock, shared.AgentsSkillsDir(a.o.Home)), nil
 }
 
-// findSkill returns the listed skill called name.
-func (a *Adapter) findSkill(name string) (domain.Skill, error) {
-	skills, err := a.listSkills()
-	if err != nil {
-		return domain.Skill{}, err
-	}
-	i := slices.IndexFunc(skills, func(s domain.Skill) bool { return s.Name == name })
-	if i < 0 {
-		return domain.Skill{}, fmt.Errorf("%w: skill %q", domain.ErrNotFound, name)
-	}
-	return skills[i], nil
-}
-
 // streamableHTTP is the mcp.json "type" of an HTTP server that Pi reaches
 // with the streamable-http transport. artio has no such transport: it is
 // HTTP, with the exact type kept in Extra["type"] so that a write puts it
@@ -191,7 +178,7 @@ func (p skillPort) List(context.Context) ([]domain.Skill, error) { return p.list
 
 // Get returns a skill with its parsed SKILL.md.
 func (p skillPort) Get(_ context.Context, name string) (domain.SkillDetail, error) {
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.SkillDetail{}, err
 	}

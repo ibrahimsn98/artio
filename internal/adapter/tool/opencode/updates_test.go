@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx/execxtest"
 	"github.com/ibrahimsn98/artio/internal/platform/fsx"
@@ -159,7 +160,7 @@ func TestVersionState(t *testing.T) {
 		{"1.2.0", "a1b2c3d", domain.StateUnknown},
 		{"^1.2.0", "1.3.0", domain.StateUnknown},
 	} {
-		if got := versionState(tt.current, tt.latest); got != tt.want {
+		if got := shared.SemverState(tt.current, tt.latest); got != tt.want {
 			t.Errorf("versionState(%q, %q) = %s, want %s", tt.current, tt.latest, got, tt.want)
 		}
 	}
@@ -170,7 +171,7 @@ func TestExactPin(t *testing.T) {
 		"1.2.0": true, "v1.2.0": true, "1.2.0-beta.1": true, "1.2.0+build.5": true,
 		"": false, "1.2": false, "^1.2.0": false, "~1.2.0": false, "latest": false, "1.x": false, ">=1.0.0": false,
 	} {
-		if got := exactPin(pin); got != want {
+		if got := shared.ExactPin(pin); got != want {
 			t.Errorf("exactPin(%q) = %t, want %t", pin, got, want)
 		}
 	}

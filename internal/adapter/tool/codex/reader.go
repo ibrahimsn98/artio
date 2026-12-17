@@ -213,20 +213,6 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	return skills, nil
 }
 
-// findSkill returns the first listed skill called name, so a user skill
-// wins over a built-in or plugin skill of the same name.
-func (a *Adapter) findSkill(name string) (domain.Skill, error) {
-	skills, err := a.listSkills()
-	if err != nil {
-		return domain.Skill{}, err
-	}
-	i := slices.IndexFunc(skills, func(s domain.Skill) bool { return s.Name == name })
-	if i < 0 {
-		return domain.Skill{}, fmt.Errorf("%w: skill %q", domain.ErrNotFound, name)
-	}
-	return skills[i], nil
-}
-
 // mcpFromTOML converts one [mcp_servers.<name>] table. command and args make
 // a stdio server, url an http one (Codex speaks streamable HTTP). The env
 // and http_headers tables land in Env and Headers, every member stringified
@@ -244,7 +230,7 @@ func mcpFromTOML(name string, raw map[string]any) domain.MCPServer {
 		case "url":
 			s.URL, ok = v.(string)
 		case "args":
-			s.Args, ok = stringList(v)
+			s.Args, ok = shared.StringList(v)
 		case "env":
 			s.Env, ok = stringMap(v)
 		case "http_headers":
@@ -271,21 +257,6 @@ func mcpFromTOML(name string, raw map[string]any) domain.MCPServer {
 		s.Extra = extra
 	}
 	return s
-}
-
-// stringList accepts a TOML array of strings; ok is false for anything else.
-func stringList(v any) ([]string, bool) {
-	l, ok := v.([]any)
-	if !ok {
-		return nil, false
-	}
-	out := make([]string, len(l))
-	for i, e := range l {
-		if out[i], ok = e.(string); !ok {
-			return nil, false
-		}
-	}
-	return out, true
 }
 
 // stringMap converts an env or http_headers table; ok is false only when v
@@ -557,7 +528,7 @@ func (p skillPort) List(context.Context) ([]domain.Skill, error) {
 
 // Get returns a skill with its parsed SKILL.md.
 func (p skillPort) Get(_ context.Context, name string) (domain.SkillDetail, error) {
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.SkillDetail{}, err
 	}

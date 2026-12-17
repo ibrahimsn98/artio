@@ -4,12 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -17,29 +13,13 @@ import (
 
 // Every change except a skill delete runs the claude CLI. The argv puts the
 // options first, then "--" (the CLI stops parsing options there), then the
-// user's values, which checkArg or a domain validator has checked. artio
+// user's values, which shared.CheckArg or a domain validator has checked. artio
 // never passes -y/--yes: a plugin whose marketplace declares a command to
 // accept makes the CLI fail, and that *domain.CommandError is surfaced.
 
 // claude runs `claude <args>` with stdin.
 func (a *Adapter) claude(ctx context.Context, stdin string, args ...string) (domain.OpResult, error) {
 	return shared.RunCLI(ctx, a.o, a.binary(), args, stdin)
-}
-
-// checkArg rejects a value that must not reach the claude CLI as a
-// positional argument: empty (`marketplace update` with no name updates
-// every marketplace), option-like, or holding whitespace, control
-// characters or invalid UTF-8.
-func checkArg(what, v string) error {
-	switch {
-	case v == "":
-		return fmt.Errorf("%w: empty %s", domain.ErrInvalidArgument, what)
-	case strings.HasPrefix(v, "-"):
-		return fmt.Errorf("%w: %s %q must not start with '-'", domain.ErrInvalidArgument, what, v)
-	case !utf8.ValidString(v) || strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
-		return fmt.Errorf("%w: %s %q has whitespace or control characters", domain.ErrInvalidArgument, what, v)
-	}
-	return nil
 }
 
 // Add registers a marketplace: `claude plugin marketplace add --scope user
@@ -57,7 +37,7 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 
 // Remove unregisters a marketplace.
 func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.claude(ctx, "", "plugin", "marketplace", "remove", "--scope", "user", "--", name)
@@ -65,7 +45,7 @@ func (p marketplacePort) Remove(ctx context.Context, name string) (domain.OpResu
 
 // Update refreshes one marketplace's local copy.
 func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("marketplace name", name); err != nil {
+	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	return p.claude(ctx, "", "plugin", "marketplace", "update", "--", name)
@@ -73,7 +53,7 @@ func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResu
 
 // plugin runs `claude plugin <verb> --scope user -- <id>`.
 func (a *Adapter) plugin(ctx context.Context, verb, id string) (domain.OpResult, error) {
-	if err := checkArg("plugin id", id); err != nil {
+	if err := shared.CheckArg("plugin id", id); err != nil {
 		return domain.OpResult{}, err
 	}
 	return a.claude(ctx, "", "plugin", verb, "--scope", "user", "--", id)
@@ -108,7 +88,7 @@ func (p skillPort) Delete(_ context.Context, name string) (domain.OpResult, erro
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -124,7 +104,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 	if err := domain.ValidateSkillName(name); err != nil {
 		return domain.OpResult{}, err
 	}
-	s, err := p.findSkill(name)
+	s, err := shared.FindSkill(p.listSkills, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -142,7 +122,7 @@ func (p skillPort) Update(ctx context.Context, name string) (domain.OpResult, er
 // checkServer validates a server before it reaches the CLI. A masked secret
 // fails here: the service merges stored secrets in before calling the port.
 func checkServer(s domain.MCPServer) error {
-	if err := checkArg("mcp server name", s.Name); err != nil {
+	if err := shared.CheckArg("mcp server name", s.Name); err != nil {
 		return err
 	}
 	return s.Validate()
@@ -200,7 +180,7 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 
 // Remove removes a server.
 func (p mcpPort) Remove(ctx context.Context, name string) (domain.OpResult, error) {
-	if err := checkArg("mcp server name", name); err != nil {
+	if err := shared.CheckArg("mcp server name", name); err != nil {
 		return domain.OpResult{}, err
 	}
 	var secrets []string
@@ -224,17 +204,17 @@ func (a *Adapter) addJSON(ctx context.Context, s domain.MCPServer, secrets []str
 		return domain.OpResult{}, fmt.Errorf("encode mcp server %q: %w", s.Name, err)
 	}
 	res, err := a.claude(ctx, string(b), "mcp", "add-json", "--scope", "user", "--", s.Name, "-")
-	return redact(res, err, secrets)
+	return shared.Redact(res, err, secrets)
 }
 
 // removeMCP runs `claude mcp remove --scope user -- <name>`.
 func (a *Adapter) removeMCP(ctx context.Context, name string, secrets []string) (domain.OpResult, error) {
 	res, err := a.claude(ctx, "", "mcp", "remove", "--scope", "user", "--", name)
-	return redact(res, err, secrets)
+	return shared.Redact(res, err, secrets)
 }
 
 // secretsOf lists the servers' env and header values, longest first so that
-// redact masks a secret before any shorter one inside it.
+// shared.Redact masks a secret before any shorter one inside it.
 func secretsOf(servers ...domain.MCPServer) []string {
 	var out []string
 	for _, s := range servers {
@@ -248,29 +228,6 @@ func secretsOf(servers ...domain.MCPServer) []string {
 	}
 	slices.SortFunc(out, func(x, y string) int { return cmp.Compare(len(y), len(x)) })
 	return out
-}
-
-// redact masks each secret in what shared.RunCLI returned: the output and,
-// for a failed command, the *domain.CommandError's stderr. The claude CLI
-// may echo the JSON it read from stdin; argv never holds a secret.
-func redact(res domain.OpResult, err error, secrets []string) (domain.OpResult, error) {
-	if len(secrets) == 0 {
-		return res, err
-	}
-	mask := func(s string) string {
-		for _, v := range secrets {
-			s = strings.ReplaceAll(s, v, domain.SecretMask)
-		}
-		return s
-	}
-	res.Output = mask(res.Output)
-	var ce *domain.CommandError
-	if errors.As(err, &ce) {
-		masked := *ce
-		masked.Stderr = mask(ce.Stderr)
-		err = &masked
-	}
-	return res, err
 }
 
 // appendResult adds r's commands and output to dst.

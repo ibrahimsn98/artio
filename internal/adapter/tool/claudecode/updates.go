@@ -6,16 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
-	"github.com/ibrahimsn98/artio/internal/platform/execx"
 )
-
-// gitTimeout bounds `git rev-parse`, like the per-source update timeout.
-const gitTimeout = 15 * time.Second
 
 // Check compares the marketplaces, user-scope plugins and shared-installer
 // skills with their upstream. Reading Claude Code's files can fail the
@@ -67,22 +61,5 @@ func (a *Adapter) localIdentity(ctx context.Context, m domain.Marketplace) (stri
 		sum := sha256.Sum256(b)
 		return hex.EncodeToString(sum[:]), nil
 	}
-	return a.gitHead(ctx, m.Location)
-}
-
-// gitHead runs `git -C <dir> rev-parse HEAD` through the Runner.
-func (a *Adapter) gitHead(ctx context.Context, dir string) (string, error) {
-	run := a.o.Runner
-	if run == nil {
-		run = execx.OSRunner{}
-	}
-	res, err := run.Run(ctx, execx.Cmd{Path: "git", Args: []string{"-C", dir, "rev-parse", "HEAD"}, Timeout: gitTimeout})
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse HEAD in %s: %w", dir, err)
-	}
-	sha := strings.TrimSpace(res.Stdout)
-	if sha == "" {
-		return "", fmt.Errorf("git rev-parse HEAD in %s: no output", dir)
-	}
-	return sha, nil
+	return shared.GitHead(ctx, a.o, m.Location)
 }
