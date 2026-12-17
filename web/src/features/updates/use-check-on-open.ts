@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { api, unwrap } from "@/api/client";
+import { checkUpdates } from "@/api/check-updates";
 import { updatesQuery } from "@/api/queries";
 import { errorMessage } from "@/components/error-state";
 
@@ -24,10 +24,6 @@ export function useCheckOnOpen(): void {
   useEffect(() => {
     if (!stale || checked) return;
     checked = true;
-    void api
-      .POST("/updates/check")
-      .then(unwrap)
-      .then((report) => qc.setQueryData(updatesQuery().queryKey, report))
-      .catch((e: unknown) => toast.error(errorMessage(e)));
+    void checkUpdates(qc).catch((e: unknown) => toast.error(errorMessage(e)));
   }, [stale, qc]);
 }

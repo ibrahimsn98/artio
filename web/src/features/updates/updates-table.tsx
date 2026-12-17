@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
+import { useCheckUpdates } from "@/api/check-updates";
 import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { DataTable, type TableSearch } from "@/components/data-table";
-import { ErrorState, errorMessage } from "@/components/error-state";
+import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
@@ -53,12 +53,7 @@ function request(tool: Tool, item: UpdateStatus) {
 }
 
 function CheckNow({ checkedAt }: { checkedAt?: string }) {
-  const qc = useQueryClient();
-  const check = useMutation<components["schemas"]["UpdateReport"], Error>({
-    mutationFn: async () => unwrap(await api.POST("/updates/check")),
-    onSuccess: (report) => qc.setQueryData(updatesQuery().queryKey, report),
-    onError: (e) => toast.error(errorMessage(e)),
-  });
+  const check = useCheckUpdates();
   return (
     <div className="flex items-center gap-3">
       <span className="text-sm text-muted-foreground">

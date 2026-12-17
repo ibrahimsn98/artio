@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { api, unwrap } from "@/api/client";
-import { toolsQuery, updatesQuery } from "@/api/queries";
+import { useCheckUpdates } from "@/api/check-updates";
+import { toolsQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { type TableSearch, tableSearchSchema } from "@/components/data-table";
-import { ErrorState, errorMessage } from "@/components/error-state";
+import { ErrorState } from "@/components/error-state";
 import { tabViews } from "@/components/tab-views";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,16 +27,12 @@ export const Route = createFileRoute("/tools/$toolId/$tab")({
 });
 
 function CheckUpdates({ tool }: { tool: Tool }) {
-  const qc = useQueryClient();
-  const check = useMutation({
-    mutationFn: async () =>
-      unwrap(await api.POST("/updates/check", { body: { tools: [tool.id] } })),
+  const check = useCheckUpdates({
+    tools: [tool.id],
     onSuccess: (report) => {
-      qc.setQueryData(updatesQuery().queryKey, report);
       const n = report.items.filter((i) => i.state === "available").length;
       toast.success(`Checked ${tool.name}: ${n} update(s) available.`);
     },
-    onError: (e: Error) => toast.error(errorMessage(e)),
   });
   return (
     <Button
