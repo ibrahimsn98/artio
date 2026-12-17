@@ -635,7 +635,7 @@ func TestFetchFiles_MissingRefNotFound(t *testing.T) {
 }
 
 func TestFetchFiles_BadPath(t *testing.T) {
-	for _, p := range []string{"../x.json", "/etc/passwd", "-x.json", ""} {
+	for _, p := range []string{"../x.json", "/etc/passwd", "-x.json", "", "./x.json", "a//x.json", "a/"} {
 		_, _, err := fakeClient(&execxtest.Fake{}).FetchFiles(context.Background(), "https://github.com/a/b.git", "", []string{"ok.json", p})
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("path %q: got %v", p, err)

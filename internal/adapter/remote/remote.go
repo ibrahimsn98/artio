@@ -173,8 +173,8 @@ func validatePath(p string) error {
 			return invalid("path %q", p)
 		}
 	}
-	if path.Clean(p) == "." {
-		return invalid("path %q", p)
+	if c := path.Clean(p); c == "." || c != p {
+		return invalid("path %q", p) // not canonical: git reports paths only in canonical form
 	}
 	return nil
 }
