@@ -41,6 +41,27 @@ linters:
               desc: internal/app may import only internal/domain and internal/app/port
             - pkg: github.com/ibrahimsn98/artio/web
               desc: internal/app may import only internal/domain and internal/app/port
+        apidto:
+          files:
+            - "**/internal/adapter/apidto/**"
+            - "!**/_test.go"
+          deny:
+            - pkg: github.com/ibrahimsn98/artio/internal/app
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/cli
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/httpapi
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/remote
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/store
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/adapter/tool
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/internal/platform
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
+            - pkg: github.com/ibrahimsn98/artio/web
+              desc: apidto may import only internal/domain and the oapi-codegen runtime
         adapters:
           files:
             - "**/internal/**"

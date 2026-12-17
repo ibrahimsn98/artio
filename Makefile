@@ -15,6 +15,6 @@ lint:
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/artio ./cmd/artio
 
-# Filled in Task 19 (oapi-codegen).
 gen:
-	@echo "gen: not configured yet"
+	go tool oapi-codegen -config api/oapi-codegen.models.yaml api/openapi.yaml
+	go tool oapi-codegen -config api/oapi-codegen.server.yaml api/openapi.yaml
