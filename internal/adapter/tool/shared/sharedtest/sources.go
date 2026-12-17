@@ -27,7 +27,7 @@ func SourceCases() []SourceCase {
 		{"url", domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://example.com/marketplace.json"}, true},
 		{"local path", local("/srv/plugins"), true},
 		{"local path with a space", local("/Users/me/My Plugins"), true},
-		{"local path with a no-break space", local("/srv/my plugins"), true},
+		{"local path with a no-break space", local("/srv/my\u00a0plugins"), true},
 		{"local path with non-ASCII", local("/srv/plügins"), true},
 
 		{"empty github", domain.MarketplaceSource{Type: domain.SourceGitHub}, false},

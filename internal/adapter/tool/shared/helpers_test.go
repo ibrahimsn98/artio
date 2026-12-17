@@ -162,8 +162,8 @@ func TestMarketplaceSourceArg(t *testing.T) {
 	}{
 		{domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/repo"}, "owner/repo", true},
 		{domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/a b/c"}, "/a b/c", true},
-		{domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/a b"}, "", false},
-		{domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://x/a b"}, "", false},
+		{domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/a\u2028b"}, "", false},
+		{domain.MarketplaceSource{Type: domain.SourceURL, Value: "https://x/a\u00a0b"}, "", false},
 		{domain.MarketplaceSource{Type: domain.SourceGit, Value: "-x"}, "", false},
 	} {
 		got, err := MarketplaceSourceArg(tc.src)
