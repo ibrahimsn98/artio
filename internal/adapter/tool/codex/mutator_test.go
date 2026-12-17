@@ -466,6 +466,37 @@ func TestCodex_PluginUpdate_ConfigErrorRunsNothing(t *testing.T) {
 	}
 }
 
+// A plugin from the user's ChatGPT account can only be uninstalled: update
+// and enable/disable are refused before anything runs or changes, and say
+// why.
+func TestCodex_Plugin_RemoteOnlyUninstalls(t *testing.T) {
+	a, home, run := newTestAdapter(t)
+	addRemotePlugin(t, home, "openai-curated-remote", "gmail", "0.1.10")
+	orig := readFile(t, configFile(home))
+	ctx := context.Background()
+	const id = "gmail@openai-curated-remote"
+	_, upErr := a.Plugins().Update(ctx, id)
+	_, onErr := a.Plugins().SetEnabled(ctx, id, true)
+	_, offErr := a.Plugins().SetEnabled(ctx, id, false)
+	for _, err := range []error{upErr, onErr, offErr} {
+		if !errors.Is(err, domain.ErrNotSupported) || !strings.Contains(err.Error(), "ChatGPT account") {
+			t.Errorf("err = %v, want ErrNotSupported naming the ChatGPT account", err)
+		}
+	}
+	if calls := run.CallLog(); len(calls) != 0 {
+		t.Fatalf("ran %+v", calls)
+	}
+	assertNoFileChange(t, home, orig)
+
+	run.Responses = []execxtest.FakeResponse{{Result: execx.Result{Stdout: "removed\n"}}}
+	if _, err := a.Plugins().Uninstall(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if calls := run.CallLog(); len(calls) != 1 || !slices.Equal(calls[0].Args, []string{"plugin", "remove", "--", id}) {
+		t.Fatalf("calls = %+v, want codex plugin remove", calls)
+	}
+}
+
 func TestCodex_PluginDisable_Golden(t *testing.T) {
 	a, home, run := newTestAdapter(t)
 	p := configFile(home)
@@ -1033,6 +1064,17 @@ func TestCodex_SkillUpdate(t *testing.T) {
 		if _, err := a.Skills().Update(ctx, name); !errors.Is(err, want) {
 			t.Errorf("%s: err = %v, want %v", name, err, want)
 		}
+	}
+	// A plugin skill points at its plugin, unless the plugin comes from the
+	// user's ChatGPT account and cannot be updated either.
+	if _, err := a.Skills().Update(ctx, "b1"); err == nil || !strings.Contains(err.Error(), "update plugin browser@openai-bundled instead") {
+		t.Errorf("b1: err = %v, want it to point at its plugin", err)
+	}
+	writeFile(t, filepath.Join(addRemotePlugin(t, home, "openai-curated-remote", "pages", "0.1.50"), "0.1.50", "skills", "p1", "SKILL.md"),
+		"---\nname: p1\ndescription: Pages skill.\n---\n")
+	_, err := a.Skills().Update(ctx, "p1")
+	if !errors.Is(err, domain.ErrReadOnly) || !strings.Contains(err.Error(), "ChatGPT account") || strings.Contains(err.Error(), "update plugin") {
+		t.Errorf("p1: err = %v, want ErrReadOnly naming the ChatGPT account, without update advice", err)
 	}
 	if calls := run.CallLog(); len(calls) != 0 {
 		t.Fatalf("ran %+v", calls)

@@ -85,6 +85,10 @@ Marketplaces, plugin enable/disable and MCP enable/disable depend on what the
 tool itself offers. artio shows only what a tool supports. The table is generated
 from `artio tools -o json` (see `internal/e2e/testdata/tools.golden`).
 
+Codex also installs plugins from your ChatGPT account, which its `config.toml`
+does not list. artio lists them from Codex's plugin cache and can only
+uninstall them: Codex installs them from the account, not from a marketplace.
+
 ## Security model
 
 `artio serve` is meant for you alone, on your machine.

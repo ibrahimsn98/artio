@@ -40,6 +40,11 @@ function PluginActionDialog({
 }) {
   const path = { tool: tool.id, id: plugin.id };
   const copy = COPY[op];
+  // A remote plugin lives in the user's account with the tool's vendor.
+  const where =
+    op === "remove" && plugin.remote
+      ? ` It comes from your account online, so ${tool.name} removes it there.`
+      : "";
   return (
     <OpConfirm
       tool={tool}
@@ -75,7 +80,7 @@ function PluginActionDialog({
         }
       }}
       title={copy.title}
-      description={`${copy.verb} ${plugin.id} in ${tool.name}.`}
+      description={`${copy.verb} ${plugin.id} in ${tool.name}.${where}`}
       destructive={op === "remove"}
       confirmLabel={copy.confirm}
       onClose={onClose}
@@ -109,11 +114,13 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   const actionsFor = (p: Plugin): RowAction[] => {
     const actions: RowAction[] = [];
     // Like the CLI, update is offered unless the report says up to date:
-    // some tools never know (every Codex plugin is unknown), and a plugin
-    // missing from the report has not been checked. A read-only plugin
-    // cannot be changed at all.
+    // some tools never know (Codex plugins from a Git marketplace stay
+    // unknown), and a plugin missing from the report has not been checked.
+    // A read-only plugin cannot be changed at all, and a remote one can only
+    // be uninstalled.
     if (
       !p.readOnly &&
+      !p.remote &&
       reported.get(p.id)?.state !== "up-to-date" &&
       supports(tool, "plugins", "update")
     ) {

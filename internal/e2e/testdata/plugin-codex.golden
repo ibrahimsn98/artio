@@ -6,6 +6,7 @@
     "marketplace": "openai-bundled",
     "name": "browser",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "",
     "version": "26.1212.41730"
@@ -17,6 +18,7 @@
     "marketplace": "local-mkt",
     "name": "lint",
     "readOnly": false,
+    "remote": false,
     "scope": "user",
     "source": "",
     "version": ""

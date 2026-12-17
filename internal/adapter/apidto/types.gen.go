@@ -330,10 +330,13 @@ type Plugin struct {
 	Marketplace string     `json:"marketplace"`
 	Name        string     `json:"name"`
 	ReadOnly    bool       `json:"readOnly"`
-	Scope       Scope      `json:"scope"`
-	Source      string     `json:"source"`
-	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
-	Version     string     `json:"version"`
+
+	// Remote Installed by the tool from the user's online account (Codex's plugins from a ChatGPT account) rather than from a marketplace it configures. It can only be uninstalled.
+	Remote    bool       `json:"remote"`
+	Scope     Scope      `json:"scope"`
+	Source    string     `json:"source"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
 }
 
 // Problem defines model for Problem.

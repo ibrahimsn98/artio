@@ -16,6 +16,7 @@ const plugin = (over: Record<string, unknown>) => ({
   enabled: false,
   scope: "user",
   readOnly: false,
+  remote: false,
   ...over,
 });
 
@@ -187,6 +188,39 @@ it("read-only plugins have no uninstall", async () => {
   await screen.findByText("foo");
   // No applicable action: no menu at all.
   expect(screen.queryByRole("button", { name: "Actions for foo" })).toBeNull();
+});
+
+it("a remote plugin can only be uninstalled, in the account", async () => {
+  usePlugins([
+    plugin({
+      id: "gmail@openai-curated-remote",
+      name: "gmail",
+      marketplace: "openai-curated-remote",
+      enabled: true,
+      remote: true,
+    }),
+  ]);
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "codex");
+  // Codex can toggle plugins, but not this one. (Checked before the menu
+  // opens: an open menu hides the rest of the page from role queries.)
+  await screen.findByText("gmail");
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByText("Yes")).toBeTruthy();
+  await openActions(user, "gmail");
+  const uninstall = await screen.findByRole("menuitem", { name: "Uninstall" });
+  expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
+  await user.click(uninstall);
+  expect(
+    await screen.findByText(
+      "codex plugin remove -- gmail@openai-curated-remote",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Uninstall gmail@openai-curated-remote in Codex. It comes from your account online, so Codex removes it there.",
+    ),
+  ).toBeTruthy();
 });
 
 it("uninstall confirms with exact command", async () => {

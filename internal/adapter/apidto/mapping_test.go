@@ -155,8 +155,8 @@ func TestMapping_ReadOnlyTypes(t *testing.T) {
 	if got := apidto.PluginToDTO(domain.Plugin{ID: "a@b"}); got.InstalledAt != nil || got.UpdatedAt != nil || got.Enabled != nil {
 		t.Fatalf("zero values should be omitted: %+v", got)
 	}
-	p := apidto.PluginToDTO(domain.Plugin{ID: "a@b", InstalledAt: now, Enabled: ptr(true)})
-	if p.InstalledAt == nil || !p.InstalledAt.Equal(now) || *p.Enabled != true {
+	p := apidto.PluginToDTO(domain.Plugin{ID: "a@b", InstalledAt: now, Enabled: ptr(true), Remote: true})
+	if p.InstalledAt == nil || !p.InstalledAt.Equal(now) || *p.Enabled != true || !p.Remote {
 		t.Fatalf("plugin = %+v", p)
 	}
 	rep := apidto.UpdateReportToDTO(domain.UpdateReport{CheckedAt: now, Items: []domain.UpdateStatus{

@@ -133,6 +133,21 @@ func TestCodex_UpdatesCheck(t *testing.T) {
 	}
 }
 
+// A plugin from the user's ChatGPT account cannot be updated with artio,
+// so the check leaves it out, as it does local marketplaces.
+func TestCodex_UpdatesCheck_SkipsRemotePlugins(t *testing.T) {
+	a, home, _, run := updateFixture(t, map[string]string{teamURL + "#main": shaB, skillsURL + "#HEAD": shaB})
+	addRemotePlugin(t, home, "openai-curated-remote", "gmail", "0.1.10")
+	for _, st := range statuses(t, a) {
+		if st.Ref == "gmail@openai-curated-remote" {
+			t.Fatalf("check lists %+v", st)
+		}
+	}
+	if calls := run.CallLog(); len(calls) != 0 {
+		t.Fatalf("ran %+v", calls)
+	}
+}
+
 // An unreachable upstream, or no remote client at all, makes its item
 // unknown with the error; the check itself still succeeds.
 func TestCodex_UpdatesCheck_RemoteErrors(t *testing.T) {
