@@ -6,7 +6,7 @@ import { ErrorState } from "@/components/error-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UndetectedState } from "@/components/unsupported-state";
-import { kindLabel, supports, type Tab } from "@/lib/capabilities";
+import { kindLabel, landingTab, supports, type Tab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
 
@@ -15,11 +15,6 @@ export const Route = createFileRoute("/")({
 });
 
 const COUNTED: Tab[] = ["plugins", "skills", "mcp"];
-
-function landingTab(tool: Tool): Tab {
-  const order: Tab[] = ["plugins", "marketplaces", "skills", "mcp"];
-  return order.find((t) => supports(tool, t, "list")) ?? "plugins";
-}
 
 function Count({ tool, kind }: { tool: Tool; kind: Tab }) {
   const q = useQuery(resourceQuery(tool.id, kind));

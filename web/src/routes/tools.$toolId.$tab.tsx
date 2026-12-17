@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { api, unwrap } from "@/api/client";
-import { toolsQuery } from "@/api/queries";
+import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { type TableSearch, tableSearchSchema } from "@/components/data-table";
 import { ErrorState, errorMessage } from "@/components/error-state";
@@ -14,17 +14,9 @@ import {
   UndetectedState,
   UnsupportedState,
 } from "@/components/unsupported-state";
-import { supports, type Tab } from "@/lib/capabilities";
+import { isTab, supports, TABS, tabTitle } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
-
-const TABS: Tab[] = ["marketplaces", "plugins", "skills", "mcp"];
-const TAB_TITLES: Record<Tab, string> = {
-  marketplaces: "Marketplaces",
-  plugins: "Plugins",
-  skills: "Skills",
-  mcp: "MCP servers",
-};
 
 export const Route = createFileRoute("/tools/$toolId/$tab")({
   validateSearch: tableSearchSchema,
@@ -40,7 +32,7 @@ function CheckUpdates({ tool }: { tool: Tool }) {
     mutationFn: async () =>
       unwrap(await api.POST("/updates/check", { body: { tools: [tool.id] } })),
     onSuccess: (report) => {
-      qc.setQueryData(["updates"], report);
+      qc.setQueryData(updatesQuery().queryKey, report);
       const n = report.items.filter((i) => i.state === "available").length;
       toast.success(`Checked ${tool.name}: ${n} update(s) available.`);
     },
@@ -63,12 +55,12 @@ function ToolPage() {
   const navigate = Route.useNavigate();
   const tools = useQuery(toolsQuery());
 
-  if (!TABS.includes(tab as Tab)) {
+  if (!isTab(tab)) {
     return (
       <ErrorState title="Unknown tab" error={new Error(`No tab "${tab}".`)} />
     );
   }
-  const activeTab = tab as Tab;
+  const activeTab = tab;
   if (tools.isPending) return <Skeleton className="h-32 w-full" />;
   if (tools.isError) return <ErrorState error={tools.error} />;
   const tool = tools.data.find((t) => t.id === toolId);
@@ -111,7 +103,7 @@ function ToolPage() {
         <TabsList>
           {TABS.map((t) => (
             <TabsTrigger key={t} value={t}>
-              {TAB_TITLES[t]}
+              {tabTitle(t)}
             </TabsTrigger>
           ))}
         </TabsList>

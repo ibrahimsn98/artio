@@ -21,17 +21,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { supports, type Tab } from "@/lib/capabilities";
+import { landingTab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
-
-const TAB_ORDER: Tab[] = ["marketplaces", "plugins", "skills", "mcp"];
-
-// Plugins is the preferred landing tab; otherwise the first listable one.
-function landingTab(tool: Tool): Tab {
-  if (supports(tool, "plugins", "list")) return "plugins";
-  return TAB_ORDER.find((t) => supports(tool, t, "list")) ?? "plugins";
-}
 
 function ToolItem({ tool, pathname }: { tool: Tool; pathname: string }) {
   const link = (

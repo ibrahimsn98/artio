@@ -21,6 +21,28 @@ const labels: Record<Tab, string> = {
   mcp: "MCP servers",
 };
 
+export const TABS: readonly Tab[] = [
+  "marketplaces",
+  "plugins",
+  "skills",
+  "mcp",
+];
+
+const titles: Record<Tab, string> = {
+  marketplaces: "Marketplaces",
+  plugins: "Plugins",
+  skills: "Skills",
+  mcp: "MCP servers",
+};
+
+export function tabTitle(tab: Tab): string {
+  return titles[tab];
+}
+
+export function isTab(v: string): v is Tab {
+  return (TABS as readonly string[]).includes(v);
+}
+
 export function kindLabel(tab: Tab): string {
   return labels[tab];
 }
@@ -45,4 +67,10 @@ export function commandFor(
   return cap.command.replace(/<([^<>]+)>/g, (m, key: string) =>
     Object.hasOwn(vars, key) ? (vars[key] as string) : m,
   );
+}
+
+// Plugins is the preferred landing tab; otherwise the first listable one.
+export function landingTab(tool: Tool): Tab {
+  if (supports(tool, "plugins", "list")) return "plugins";
+  return TABS.find((t) => supports(tool, t, "list")) ?? "plugins";
 }
