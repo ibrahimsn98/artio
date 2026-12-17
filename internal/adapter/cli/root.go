@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -24,6 +25,9 @@ type Deps struct {
 	Err   io.Writer
 	In    io.Reader
 	IsTTY bool // whether In is an interactive terminal
+	// Serve runs the web UI until ctx is cancelled. cmd/artio points it at
+	// the HTTP adapter; "artio serve" fails when it is nil.
+	Serve func(ctx context.Context, r ServeRequest) error
 }
 
 // NewRootCmd builds the artio command tree.
@@ -64,6 +68,7 @@ func NewRootCmd(d Deps) *cobra.Command {
 		newVersionCmd(d),
 		newToolsCmd(d),
 		newConfigCmd(d),
+		newServeCmd(d),
 	)
 	return root
 }

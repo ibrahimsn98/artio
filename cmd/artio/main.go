@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/cli"
+	"github.com/ibrahimsn98/artio/internal/adapter/httpapi"
 	"github.com/ibrahimsn98/artio/internal/adapter/remote"
 	"github.com/ibrahimsn98/artio/internal/adapter/store/jsonfile"
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/claudecode"
@@ -27,6 +29,7 @@ import (
 	"github.com/ibrahimsn98/artio/internal/app/port"
 	"github.com/ibrahimsn98/artio/internal/domain"
 	"github.com/ibrahimsn98/artio/internal/platform/execx"
+	"github.com/ibrahimsn98/artio/web"
 )
 
 func main() {
@@ -67,7 +70,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, isTTY bool, g
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	root := cli.NewRootCmd(cli.Deps{App: application, Out: stdout, Err: stderr, In: stdin, IsTTY: isTTY})
+	serve := func(ctx context.Context, r cli.ServeRequest) error {
+		dist, err := fs.Sub(web.Dist, "dist")
+		if err != nil {
+			return fmt.Errorf("embedded web UI: %w", err)
+		}
+		return httpapi.Serve(ctx, application, httpapi.ServeOptions{
+			Port: r.Port, NoOpen: r.NoOpen, Dev: r.Dev, DistFS: dist, Out: stdout,
+		})
+	}
+
+	root := cli.NewRootCmd(cli.Deps{App: application, Out: stdout, Err: stderr, In: stdin, IsTTY: isTTY, Serve: serve})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "artio: %v\n", err)
