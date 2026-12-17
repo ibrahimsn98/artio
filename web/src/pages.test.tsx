@@ -101,13 +101,25 @@ it("fetching view does fetch on a supported tab (control)", async () => {
   rec.stop();
 });
 
+it("tool header shows the config dir with ~ and the full path as its title", async () => {
+  render(<App initialPath="/tools/codex/plugins" />);
+  const main = await screen.findByRole("main");
+  const dir = await within(main).findByText("~/.codex · 0.0.0-e2e");
+  expect(dir.getAttribute("title")).toBe("$HOME/.codex");
+});
+
 it("undetected tool shows not-found copy", async () => {
   server.use(
     http.get("/api/v1/tools", () =>
       HttpResponse.json(
         tools.map((t) =>
           t.id === "codex"
-            ? { ...t, detected: false, configDir: "/Users/x/.codex" }
+            ? {
+                ...t,
+                detected: false,
+                configDir: "/Users/x/.codex",
+                displayDir: "~/.codex",
+              }
             : t,
         ),
       ),
@@ -117,16 +129,16 @@ it("undetected tool shows not-found copy", async () => {
   const rec = recordRequests();
   const user = userEvent.setup();
   render(<App initialPath="/tools/codex/plugins" />);
-  expect(
-    await screen.findByText("Codex not found at /Users/x/.codex."),
-  ).toBeTruthy();
+  const notFound = await screen.findByText("Codex not found at ~/.codex.");
+  // The full path stays one hover away.
+  expect(notFound.getAttribute("title")).toBe("/Users/x/.codex");
   await user.click(screen.getByRole("tab", { name: "Skills" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Skills" }).dataset.state).toBe(
       "active",
     ),
   );
-  expect(screen.getByText("Codex not found at /Users/x/.codex.")).toBeTruthy();
+  expect(screen.getByText("Codex not found at ~/.codex.")).toBeTruthy();
   await settle();
   rec.stop();
   expect(screen.queryByText("fetching view")).toBeNull();
@@ -197,7 +209,12 @@ it("overview fetches only supported kinds and nothing for undetected tools", asy
       HttpResponse.json(
         tools.map((t) => {
           if (t.id === "codex") {
-            return { ...t, detected: false, configDir: "/Users/x/.codex" };
+            return {
+              ...t,
+              detected: false,
+              configDir: "/Users/x/.codex",
+              displayDir: "~/.codex",
+            };
           }
           if (t.id === "opencode") {
             return {
@@ -216,7 +233,7 @@ it("overview fetches only supported kinds and nothing for undetected tools", asy
   render(<App initialPath="/" />);
   const main = await screen.findByRole("main");
   expect(
-    await within(main).findByText("Codex not found at /Users/x/.codex."),
+    await within(main).findByText("Codex not found at ~/.codex."),
   ).toBeTruthy();
   await waitFor(() =>
     expect(rec.urls).toContain("/api/v1/tools/opencode/mcp-servers"),

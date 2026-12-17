@@ -14,7 +14,12 @@ it("sidebar lists tools and dims undetected", async () => {
       HttpResponse.json(
         tools.map((t) =>
           t.id === "codex"
-            ? { ...t, detected: false, configDir: "/Users/x/.codex" }
+            ? {
+                ...t,
+                detected: false,
+                configDir: "/Users/x/.codex",
+                displayDir: "~/.codex",
+              }
             : t,
         ),
       ),
@@ -45,5 +50,8 @@ it("sidebar lists tools and dims undetected", async () => {
   expect(dimmed.className).toContain("text-muted-foreground");
   await userEvent.hover(dimmed);
   const tip = await screen.findByRole("tooltip");
-  expect(tip.textContent).toBe("Codex not found at /Users/x/.codex.");
+  expect(tip.textContent).toBe("Codex not found at ~/.codex.");
+  expect(within(tip).getByTitle("/Users/x/.codex").textContent).toBe(
+    "Codex not found at ~/.codex.",
+  );
 });

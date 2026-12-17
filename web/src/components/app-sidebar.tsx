@@ -48,7 +48,9 @@ function ToolItem({ tool, pathname }: { tool: Tool; pathname: string }) {
         <Tooltip>
           <TooltipTrigger asChild>{link}</TooltipTrigger>
           <TooltipContent side="right">
-            {`${tool.name} not found at ${tool.configDir}.`}
+            <span title={tool.configDir}>
+              {`${tool.name} not found at ${tool.displayDir}.`}
+            </span>
           </TooltipContent>
         </Tooltip>
       )}

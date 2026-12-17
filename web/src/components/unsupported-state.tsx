@@ -13,8 +13,11 @@ export function UnsupportedState({ tool, kind }: { tool: Tool; kind: Tab }) {
 
 export function UndetectedState({ tool }: { tool: Tool }) {
   return (
-    <p className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">
-      {`${tool.name} not found at ${tool.configDir}.`}
+    <p
+      className="rounded-md border border-dashed p-6 text-sm text-muted-foreground"
+      title={tool.configDir}
+    >
+      {`${tool.name} not found at ${tool.displayDir}.`}
     </p>
   );
 }

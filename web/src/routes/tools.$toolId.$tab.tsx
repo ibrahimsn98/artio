@@ -79,8 +79,8 @@ function ToolPage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold">{tool.name}</h2>
-          <p className="text-sm text-muted-foreground">
-            {tool.configDir}
+          <p className="text-sm text-muted-foreground" title={tool.configDir}>
+            {tool.displayDir}
             {tool.version ? ` · ${tool.version}` : ""}
           </p>
         </div>
