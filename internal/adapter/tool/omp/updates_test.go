@@ -1,6 +1,7 @@
 package omp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -51,6 +52,19 @@ func (f *fakeRemote) FetchFile(_ context.Context, url, ref, path string) ([]byte
 		return []byte(s), shaB, nil
 	}
 	return nil, "", errNoAnswer
+}
+
+// FetchFiles answers from files like FetchFile, leaving out paths it has no
+// answer for; the commit sha is ref, or shaB for HEAD.
+func (f *fakeRemote) FetchFiles(_ context.Context, url, ref string, paths []string) (map[string][]byte, string, error) {
+	f.record("fetchfiles " + url + "#" + ref + "#" + strings.Join(paths, ","))
+	files := map[string][]byte{}
+	for _, p := range paths {
+		if s, ok := f.files[url+"#"+ref+"#"+p]; ok {
+			files[p] = []byte(s)
+		}
+	}
+	return files, cmp.Or(ref, shaB), nil
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {

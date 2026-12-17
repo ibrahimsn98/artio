@@ -1,12 +1,14 @@
 package shared
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -134,6 +136,23 @@ func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]
 		return ff.data, ff.sha, nil
 	}
 	return nil, "", errNoFake
+}
+
+// FetchFiles answers from files like FetchFile, by the same keys, leaving
+// out paths that are missing or have no answer; the commit sha is ref, or
+// shaB for HEAD. Its call, and its key in errs, is "fetchfiles
+// url#ref#path,path...".
+func (f *fakeRemote) FetchFiles(_ context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
+	if err := f.record("fetchfiles " + repoURL + "#" + ref + "#" + strings.Join(paths, ",")); err != nil {
+		return nil, "", err
+	}
+	files := map[string][]byte{}
+	for _, p := range paths {
+		if ff, ok := f.files[repoURL+"#"+ref+"#"+p]; ok && !ff.missing {
+			files[p] = ff.data
+		}
+	}
+	return files, cmp.Or(ref, shaB), nil
 }
 
 func (f *fakeRemote) HTTPGet(_ context.Context, url string) ([]byte, error) {
