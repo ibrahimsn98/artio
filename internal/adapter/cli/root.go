@@ -70,6 +70,7 @@ func NewRootCmd(d Deps) *cobra.Command {
 		newConfigCmd(d),
 		newServeCmd(d),
 		newMarketplaceCmd(d),
+		newPluginCmd(d),
 	)
 	return root
 }

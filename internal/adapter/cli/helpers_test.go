@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"github.com/spf13/cobra"
+
 	"bytes"
 	"context"
 	"testing"
@@ -69,4 +71,11 @@ func detectedTool(id domain.ToolID) domain.Tool {
 func (h *harness) ttyHarness(answer string) {
 	h.d.IsTTY = true
 	h.d.In = bytes.NewReader([]byte(answer))
+}
+
+// newTestCmd returns a root command with its flags parsed for -o format.
+func newTestCmd(h *harness, format string) *cobra.Command {
+	root := NewRootCmd(h.d)
+	_ = root.ParseFlags([]string{"-o", format})
+	return root
 }
