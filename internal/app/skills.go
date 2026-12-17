@@ -51,7 +51,8 @@ func (s *SkillService) Get(ctx context.Context, id domain.ToolID, name string) (
 	return d, nil
 }
 
-// Delete removes a skill. Read-only skills yield domain.ErrReadOnly.
+// Delete removes a skill and drops it from the cached update report.
+// Read-only skills yield domain.ErrReadOnly.
 func (s *SkillService) Delete(ctx context.Context, id domain.ToolID, name string) (domain.OpResult, error) {
 	p, err := s.prepare(ctx, id, name, domain.ActRemove)
 	if err != nil {
@@ -66,12 +67,14 @@ func (s *SkillService) Delete(ctx context.Context, id domain.ToolID, name string
 	}
 	res, err := p.Delete(ctx, name)
 	if err != nil {
-		err = fmt.Errorf("delete skill %q: %w", name, err)
+		return res, fmt.Errorf("delete skill %q: %w", name, err)
 	}
-	return withRestartHint(res, err)
+	forgetUpdate(ctx, s.cache, id, domain.KindSkill, name)
+	return withRestartHint(res, nil)
 }
 
-// Update updates a skill from its source.
+// Update updates a skill from its source and drops it from the cached
+// update report.
 func (s *SkillService) Update(ctx context.Context, id domain.ToolID, name string) (domain.OpResult, error) {
 	p, err := s.prepare(ctx, id, name, domain.ActUpdate)
 	if err != nil {
@@ -79,9 +82,10 @@ func (s *SkillService) Update(ctx context.Context, id domain.ToolID, name string
 	}
 	res, err := p.Update(ctx, name)
 	if err != nil {
-		err = fmt.Errorf("update skill %q: %w", name, err)
+		return res, fmt.Errorf("update skill %q: %w", name, err)
 	}
-	return withRestartHint(res, err)
+	forgetUpdate(ctx, s.cache, id, domain.KindSkill, name)
+	return withRestartHint(res, nil)
 }
 
 // UpdateAll updates every skill the cached report marks as available. It

@@ -44,6 +44,16 @@ func (r UpdateReport) Stale(now time.Time, window time.Duration) bool {
 	return now.Sub(r.CheckedAt) > window
 }
 
+// Without returns a copy without tool's kind item for ref; other items, and
+// CheckedAt, are kept.
+func (r UpdateReport) Without(tool ToolID, kind ResourceKind, ref string) UpdateReport {
+	out := r
+	out.Items = slices.DeleteFunc(slices.Clone(r.Items), func(it UpdateStatus) bool {
+		return it.Tool == tool && it.Kind == kind && it.Ref == ref
+	})
+	return out
+}
+
 // Replace returns a copy with tool's items swapped for items; other tools' items are kept.
 func (r UpdateReport) Replace(tool ToolID, items []UpdateStatus) UpdateReport {
 	out := r

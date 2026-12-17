@@ -11,7 +11,8 @@ import (
 
 // MarketplaceService manages plugin marketplaces.
 type MarketplaceService struct {
-	reg *Registry
+	reg   *Registry
+	cache port.UpdateCache
 }
 
 func (s *MarketplaceService) port(ctx context.Context, id domain.ToolID) (port.MarketplacePort, error) {
@@ -49,7 +50,7 @@ func (s *MarketplaceService) Add(ctx context.Context, id domain.ToolID, src doma
 	return withRestartHint(res, err)
 }
 
-// Remove deletes a marketplace.
+// Remove deletes a marketplace and drops it from the cached update report.
 func (s *MarketplaceService) Remove(ctx context.Context, id domain.ToolID, name string) (domain.OpResult, error) {
 	if err := requireCap(ctx, s.reg, id, domain.KindMarketplace, domain.ActRemove); err != nil {
 		return domain.OpResult{}, err
@@ -60,12 +61,13 @@ func (s *MarketplaceService) Remove(ctx context.Context, id domain.ToolID, name 
 	}
 	res, err := p.Remove(ctx, name)
 	if err != nil {
-		err = fmt.Errorf("remove marketplace %q: %w", name, err)
+		return res, fmt.Errorf("remove marketplace %q: %w", name, err)
 	}
-	return withRestartHint(res, err)
+	forgetUpdate(ctx, s.cache, id, domain.KindMarketplace, name)
+	return withRestartHint(res, nil)
 }
 
-// Update refreshes a marketplace.
+// Update refreshes a marketplace and drops it from the cached update report.
 func (s *MarketplaceService) Update(ctx context.Context, id domain.ToolID, name string) (domain.OpResult, error) {
 	if err := requireCap(ctx, s.reg, id, domain.KindMarketplace, domain.ActUpdate); err != nil {
 		return domain.OpResult{}, err
@@ -76,7 +78,8 @@ func (s *MarketplaceService) Update(ctx context.Context, id domain.ToolID, name 
 	}
 	res, err := p.Update(ctx, name)
 	if err != nil {
-		err = fmt.Errorf("update marketplace %q: %w", name, err)
+		return res, fmt.Errorf("update marketplace %q: %w", name, err)
 	}
-	return withRestartHint(res, err)
+	forgetUpdate(ctx, s.cache, id, domain.KindMarketplace, name)
+	return withRestartHint(res, nil)
 }

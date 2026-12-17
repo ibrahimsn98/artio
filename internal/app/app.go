@@ -23,7 +23,7 @@ type App struct {
 func New(reg *Registry, settings port.SettingsStore, cache port.UpdateCache, clock port.Clock) *App {
 	return &App{
 		Tools:        &ToolService{reg: reg},
-		Marketplaces: &MarketplaceService{reg: reg},
+		Marketplaces: &MarketplaceService{reg: reg, cache: cache},
 		Plugins:      &PluginService{reg: reg, cache: cache},
 		Skills:       &SkillService{reg: reg, cache: cache},
 		MCP:          &MCPService{reg: reg},
@@ -59,6 +59,26 @@ func withRestartHint(res domain.OpResult, err error) (domain.OpResult, error) {
 	}
 	res.RestartHint = true
 	return res, nil
+}
+
+// forgetUpdate drops tool id's kind item for ref from the cached update
+// report. Services call it after a successful update, uninstall, remove or
+// delete, so the report stops offering what was just done (and update --all
+// does not run it again). The cache is disposable and the operation already
+// succeeded, so a cache that fails to load or save is ignored: the next
+// check rewrites it. It still runs when ctx was cancelled after the
+// operation finished.
+func forgetUpdate(ctx context.Context, cache port.UpdateCache, id domain.ToolID, kind domain.ResourceKind, ref string) {
+	ctx = context.WithoutCancel(ctx)
+	report, err := cache.Load(ctx)
+	if err != nil {
+		return
+	}
+	next := report.Without(id, kind, ref)
+	if len(next.Items) == len(report.Items) {
+		return
+	}
+	_ = cache.Save(ctx, next)
 }
 
 // availableRefs returns the Refs of kind items for tool id that the cached

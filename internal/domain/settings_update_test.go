@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -122,5 +123,26 @@ func TestUpdateReport_Replace(t *testing.T) {
 	}
 	if got := r.Replace(Codex, nil); len(got.Items) != 2 {
 		t.Fatalf("%+v", got.Items)
+	}
+}
+
+func TestUpdateReport_Without(t *testing.T) {
+	at := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	r := UpdateReport{CheckedAt: at, Items: []UpdateStatus{
+		{Tool: ClaudeCode, Kind: KindPlugin, Ref: "a@m"},
+		{Tool: Codex, Kind: KindPlugin, Ref: "a@m"},
+		{Tool: ClaudeCode, Kind: KindSkill, Ref: "a@m"},
+		{Tool: ClaudeCode, Kind: KindPlugin, Ref: "b@m"},
+	}}
+	got := r.Without(ClaudeCode, KindPlugin, "a@m")
+	want := []UpdateStatus{r.Items[1], r.Items[2], r.Items[3]}
+	if !reflect.DeepEqual(got.Items, want) || !got.CheckedAt.Equal(at) {
+		t.Fatalf("got %+v", got)
+	}
+	if len(r.Items) != 4 {
+		t.Fatal("receiver mutated")
+	}
+	if got := r.Without(Pi, KindPlugin, "a@m"); !reflect.DeepEqual(got.Items, r.Items) {
+		t.Fatalf("nothing to drop: %+v", got.Items)
 	}
 }

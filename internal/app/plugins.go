@@ -62,18 +62,26 @@ func (s *PluginService) Install(ctx context.Context, id domain.ToolID, pluginID 
 	})
 }
 
-// Uninstall removes a plugin.
+// Uninstall removes a plugin and drops it from the cached update report.
 func (s *PluginService) Uninstall(ctx context.Context, id domain.ToolID, pluginID string) (domain.OpResult, error) {
-	return s.mutate(ctx, id, domain.ActRemove, "uninstall", pluginID, func(p port.PluginPort) (domain.OpResult, error) {
+	res, err := s.mutate(ctx, id, domain.ActRemove, "uninstall", pluginID, func(p port.PluginPort) (domain.OpResult, error) {
 		return p.Uninstall(ctx, pluginID)
 	})
+	if err == nil {
+		forgetUpdate(ctx, s.cache, id, domain.KindPlugin, pluginID)
+	}
+	return res, err
 }
 
-// Update updates a plugin.
+// Update updates a plugin and drops it from the cached update report.
 func (s *PluginService) Update(ctx context.Context, id domain.ToolID, pluginID string) (domain.OpResult, error) {
-	return s.mutate(ctx, id, domain.ActUpdate, "update", pluginID, func(p port.PluginPort) (domain.OpResult, error) {
+	res, err := s.mutate(ctx, id, domain.ActUpdate, "update", pluginID, func(p port.PluginPort) (domain.OpResult, error) {
 		return p.Update(ctx, pluginID)
 	})
+	if err == nil {
+		forgetUpdate(ctx, s.cache, id, domain.KindPlugin, pluginID)
+	}
+	return res, err
 }
 
 // SetEnabled enables or disables a plugin.
