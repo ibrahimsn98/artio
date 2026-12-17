@@ -3,6 +3,9 @@ package codex
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -98,21 +101,25 @@ func statuses(t *testing.T, a *Adapter) []domain.UpdateStatus {
 	return got
 }
 
-// Codex records no installed revision for a git marketplace and no upstream
-// version for a plugin: the marketplace gets its upstream head but stays
-// unknown, plugins are unknown, and shared skills are compared by commit.
-// Local marketplaces cannot be upgraded and are not listed.
+// Codex records no installed revision for a git marketplace: it gets its
+// upstream head but stays unknown. A plugin from a local marketplace is
+// compared with the version it declares there; one whose marketplace is not
+// configured is unknown. Shared skills are compared by commit. Local
+// marketplaces cannot be upgraded and are not listed.
 func TestCodex_UpdatesCheck(t *testing.T) {
 	if noRevisionReason != "Codex records no installed revision for marketplaces" ||
-		noUpstreamReason != "Codex records no upstream version for plugins" {
+		noUpstreamReason != "Codex records no upstream version for plugins from a Git marketplace" {
 		t.Fatalf("reasons = %q, %q", noRevisionReason, noUpstreamReason)
 	}
 	a, _, rem, run := updateFixture(t, map[string]string{teamURL + "#main": shaB, skillsURL + "#HEAD": shaB})
 	got := statuses(t, a)
 	want := []domain.UpdateStatus{
 		{Tool: domain.Codex, Kind: domain.KindMarketplace, Ref: "team", Latest: shaB, State: domain.StateUnknown, Error: noRevisionReason},
-		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "browser@openai-bundled", Current: "26.1212.41730", State: domain.StateUnknown, Error: noUpstreamReason},
-		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "lint@local-mkt", State: domain.StateUnknown, Error: noUpstreamReason},
+		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "browser@openai-bundled", Current: "26.1212.41730", State: domain.StateUnknown,
+			Error: `marketplace "openai-bundled" is not configured`},
+		// Neither lint's catalog entry nor a .codex-plugin/plugin.json declares a version.
+		{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: "lint@local-mkt", State: domain.StateUnknown,
+			Error: "neither .codex-plugin/plugin.json nor the marketplace entry declares a version"},
 		{Tool: domain.Codex, Kind: domain.KindSkill, Ref: "s2", Current: shaA, Latest: shaB, State: domain.StateAvailable},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -172,5 +179,70 @@ func TestCodex_UpdatesCheck_ReadErrorFails(t *testing.T) {
 	var pe *fsx.ParseError
 	if !errors.As(err, &pe) || pe.Path != configFile(home) {
 		t.Fatalf("err = %v, want a ParseError naming config.toml", err)
+	}
+}
+
+// A plugin from a local marketplace is compared with the version its
+// .codex-plugin/plugin.json declares there; its installed version is the
+// folder Codex caches it in. A plugin from a git marketplace stays unknown.
+func TestCodex_UpdatesCheck_LocalMarketplacePlugins(t *testing.T) {
+	a, home, _, _ := updateFixture(t, nil)
+	mkt := filepath.Join(home, "code", "local-mkt")
+	writeFile(t, filepath.Join(mkt, "plugins", "lint", ".codex-plugin", "plugin.json"), `{"name": "lint", "version": "1.2.0"}`)
+	cache := filepath.Join(home, ".codex", "plugins", "cache")
+	if err := os.MkdirAll(filepath.Join(cache, "local-mkt", "lint", "1.2.0"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(home, "code", "broken")
+	writeFile(t, filepath.Join(broken, ".agents", "plugins", "marketplace.json"), "{")
+	writeFile(t, configFile(home), readFile(t, configFile(home))+fmt.Sprintf(`
+[marketplaces.broken]
+source_type = "local"
+source = %q
+
+[marketplaces.empty]
+source_type = "local"
+source = %q
+
+[marketplaces.odd]
+source_type = "archive"
+source = "not a source"
+
+[plugins."deploy@team"]
+[plugins."o@odd"]
+[plugins."x@broken"]
+[plugins."y@broken"]
+[plugins."z@empty"]
+`, broken, filepath.Join(home, "code", "empty")))
+
+	byRef := func() map[string]domain.UpdateStatus {
+		out := map[string]domain.UpdateStatus{}
+		for _, st := range statuses(t, a) {
+			out[st.Ref] = st
+		}
+		return out
+	}
+	plugin := func(ref, cur, latest string, state domain.UpdateState, reason string) domain.UpdateStatus {
+		return domain.UpdateStatus{Tool: domain.Codex, Kind: domain.KindPlugin, Ref: ref, Current: cur, Latest: latest, State: state, Error: reason}
+	}
+	const brokenReason = "read .agents/plugins/marketplace.json in the marketplace: parse marketplace manifest: unexpected end of JSON input"
+	got := byRef()
+	for _, want := range []domain.UpdateStatus{
+		plugin("lint@local-mkt", "1.2.0", "1.2.0", domain.StateUpToDate, ""),
+		plugin("deploy@team", "", "", domain.StateUnknown, noUpstreamReason),
+		plugin("o@odd", "", "", domain.StateUnknown, `marketplace "odd" has a source artio cannot read`),
+		plugin("x@broken", "", "", domain.StateUnknown, brokenReason),
+		plugin("y@broken", "", "", domain.StateUnknown, brokenReason),
+		plugin("z@empty", "", "", domain.StateUnknown,
+			"read .agents/plugins/marketplace.json in the marketplace: no such file or directory"),
+	} {
+		if got[want.Ref] != want {
+			t.Errorf("got  %+v\nwant %+v", got[want.Ref], want)
+		}
+	}
+
+	writeFile(t, filepath.Join(mkt, "plugins", "lint", ".codex-plugin", "plugin.json"), `{"name": "lint", "version": "1.3.0"}`)
+	if got, want := byRef()["lint@local-mkt"], plugin("lint@local-mkt", "1.2.0", "1.3.0", domain.StateAvailable, ""); got != want {
+		t.Errorf("after a newer plugin.json: got %+v, want %+v", got, want)
 	}
 }

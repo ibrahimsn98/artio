@@ -29,6 +29,10 @@ const systemDir = ".system"
 // localCatalogPath is where a local Codex marketplace keeps its catalog.
 const localCatalogPath = ".agents/plugins/marketplace.json"
 
+// pluginManifestPath is where a Codex plugin keeps its manifest, under its
+// directory.
+const pluginManifestPath = ".codex-plugin/plugin.json"
+
 // Each resource decodes only its own section of config.toml, so a value of
 // the wrong type in one section fails that resource alone.
 
