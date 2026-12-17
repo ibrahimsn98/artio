@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -208,11 +207,9 @@ func (e *env) run(t *testing.T, args ...string) result {
 	return result{code: code, stdout: so.String(), stderr: se.String()}
 }
 
-var rfc3339 = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})`)
-
-// normalize replaces the temp paths with stable tokens. Timestamps carried by
-// fixtures are fixed, so only run-dependent values would need handling; the
-// RFC3339 pattern is kept out of the output only for generated values.
+// normalize replaces the temp home and temp root (raw and symlink-resolved,
+// for macOS /private/var) with the stable tokens $HOME and $ROOT. Fixture
+// timestamps are constant, so nothing else varies between runs.
 func (e *env) normalize(s string) string {
 	for _, h := range uniq(e.home, realPath(e.home)) {
 		s = strings.ReplaceAll(s, h, "$HOME")
@@ -289,12 +286,12 @@ func TestE2E_ToolsAndListsGolden(t *testing.T) {
 	for _, s := range specs {
 		t.Run(s.name, func(t *testing.T) {
 			r := e.run(t, s.args...)
-			if r.code != 0 {
+			if r.code != 0 && r.code != 4 {
+				t.Fatalf("unexpected exit %d\nstderr: %s", r.code, r.stderr)
+			}
+			if r.code == 4 {
 				// A tool without this resource exits 4 (ErrNotSupported); record that, not output.
 				checkGolden(t, s.name, fmt.Sprintf("exit %d\n", r.code))
-				if r.code != 4 {
-					t.Fatalf("unexpected exit %d\nstderr: %s", r.code, r.stderr)
-				}
 				return
 			}
 			if !json.Valid([]byte(r.stdout)) {
@@ -324,14 +321,22 @@ func TestE2E_MCPRoundTripOMP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := os.Stat(mcp)
-	if err != nil {
+	// assembleHome writes files as 0600; use a different, distinctive mode so
+	// a writer that recreates the file with a default mode is caught.
+	wantMode := fs.FileMode(0o640)
+	if err := os.Chmod(mcp, 0o640); err != nil { //nolint:gosec // G302: distinctive mode under t.TempDir()
 		t.Fatal(err)
 	}
-	if err := os.Chmod(mcp, 0o600); err != nil {
-		t.Fatal(err)
+	checkMode := func(after string) {
+		t.Helper()
+		st, err := os.Stat(mcp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := st.Mode().Perm(); got != wantMode {
+			t.Errorf("mode after %s = %v, want %v", after, got, wantMode)
+		}
 	}
-	wantMode := fs.FileMode(0o600)
 
 	mustRun := func(args ...string) result {
 		t.Helper()
@@ -360,14 +365,17 @@ func TestE2E_MCPRoundTripOMP(t *testing.T) {
 	}
 
 	mustRun("mcp", "add", "t1", "--command", "echo", "--tool", "omp", "--yes")
+	checkMode("add")
 	if _, ok := list()["t1"]; !ok {
 		t.Fatalf("t1 missing after add: %v", list())
 	}
 	mustRun("mcp", "edit", "t1", "--arg", "hi", "--tool", "omp", "--yes")
+	checkMode("edit")
 	if got := list()["t1"].Args; len(got) != 1 || got[0] != "hi" {
 		t.Fatalf("t1 args after edit = %q, want [hi]", got)
 	}
 	mustRun("mcp", "remove", "t1", "--tool", "omp", "--yes")
+	checkMode("remove")
 	if _, ok := list()["t1"]; ok {
 		t.Fatal("t1 still listed after remove")
 	}
@@ -381,12 +389,5 @@ func TestE2E_MCPRoundTripOMP(t *testing.T) {
 	}
 	if _, err := os.Stat(mcp + ".artio.bak"); err != nil {
 		t.Errorf("backup missing: %v", err)
-	}
-	st2, err := os.Stat(mcp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st2.Mode().Perm() != wantMode {
-		t.Errorf("mode = %v, want %v (fixture was %v)", st2.Mode().Perm(), wantMode, st.Mode().Perm())
 	}
 }
