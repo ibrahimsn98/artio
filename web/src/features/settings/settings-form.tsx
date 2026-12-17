@@ -1,0 +1,278 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+import { api, unwrap } from "@/api/client";
+import { settingsQuery, toolsQuery } from "@/api/queries";
+import type { components } from "@/api/schema";
+import { ErrorState, errorMessage } from "@/components/error-state";
+import { Button } from "@/components/ui/button";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+
+type Settings = components["schemas"]["Settings"];
+type Tool = components["schemas"]["Tool"];
+type Override = components["schemas"]["ToolOverride"];
+
+// Go time.ParseDuration for non-negative values: "6h", "1h30m", "1.5s", or a
+// bare "0". The server stays the authority; this only saves a round trip.
+const DURATION = /^(0|(\d+(\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h))+$/;
+export const durationSchema = z
+  .string()
+  .regex(DURATION, "Use a duration like 6h or 1h30m.");
+
+const PORT_MESSAGE = "Enter a port from 1 to 65535.";
+const portSchema = z
+  .string()
+  .regex(/^\d+$/, PORT_MESSAGE)
+  .refine((v) => Number(v) >= 1 && Number(v) <= 65535, PORT_MESSAGE);
+
+const settingsFormSchema = z.object({
+  port: portSchema,
+  updateStaleAfter: durationSchema,
+  commandTimeout: durationSchema,
+  tools: z.record(
+    z.string(),
+    z.object({
+      configDir: z.string(),
+      binary: z.string(),
+      disabled: z.boolean(),
+    }),
+  ),
+});
+
+type FormValues = z.infer<typeof settingsFormSchema>;
+
+const emptyOverride: Override = { configDir: "", binary: "", disabled: false };
+
+function toForm(s: Settings, tools: Tool[]): FormValues {
+  return {
+    port: String(s.port),
+    updateStaleAfter: s.updateStaleAfter,
+    commandTimeout: s.commandTimeout,
+    tools: Object.fromEntries(
+      tools.map((t) => [t.id, { ...emptyOverride, ...s.tools[t.id] }]),
+    ),
+  };
+}
+
+function toSettings(v: FormValues): Settings {
+  return {
+    port: Number(v.port),
+    updateStaleAfter: v.updateStaleAfter,
+    commandTimeout: v.commandTimeout,
+    tools: v.tools,
+  };
+}
+
+function SettingsForm({
+  settings,
+  tools,
+}: {
+  settings: Settings;
+  tools: Tool[];
+}) {
+  const qc = useQueryClient();
+  const [portChanged, setPortChanged] = useState(false);
+  const form = useForm<FormValues>({
+    resolver: zodResolver(settingsFormSchema),
+    defaultValues: toForm(settings, tools),
+  });
+
+  const save = useMutation<Settings, Error, Settings>({
+    mutationFn: async (body) => unwrap(await api.PUT("/settings", { body })),
+    onSuccess: async (saved, body) => {
+      // Settings apply at once except the port, which only a restart picks up.
+      if (body.port !== settings.port) setPortChanged(true);
+      qc.setQueryData(settingsQuery().queryKey, saved);
+      form.reset(toForm(saved, tools));
+      toast.success("Settings saved.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: toolsQuery().queryKey }),
+        qc.invalidateQueries({ queryKey: ["tool"] }),
+        qc.invalidateQueries({ queryKey: ["updates"] }),
+      ]);
+    },
+  });
+
+  return (
+    <form
+      noValidate
+      onSubmit={form.handleSubmit((v) => save.mutate(toSettings(v)))}
+      className="max-w-2xl space-y-6"
+    >
+      {portChanged ? (
+        <div role="status" className="rounded-md border bg-muted p-3 text-sm">
+          Restart artio serve to use the new port.
+        </div>
+      ) : null}
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="settings-path">Settings file</FieldLabel>
+          <Input id="settings-path" readOnly value={settings.path ?? ""} />
+        </Field>
+        <Controller
+          name="port"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="settings-port">Port</FieldLabel>
+              <Input
+                {...field}
+                id="settings-port"
+                inputMode="numeric"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldDescription>
+                First port artio serve tries. A change applies on the next artio
+                serve; the running server keeps its port.
+              </FieldDescription>
+              {fieldState.invalid ? (
+                <FieldError errors={[fieldState.error]} />
+              ) : null}
+            </Field>
+          )}
+        />
+        <Controller
+          name="updateStaleAfter"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="settings-stale">Update staleness</FieldLabel>
+              <Input
+                {...field}
+                id="settings-stale"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldDescription>
+                How old the last update check may be before artio re-checks on
+                open, e.g. 6h.
+              </FieldDescription>
+              {fieldState.invalid ? (
+                <FieldError errors={[fieldState.error]} />
+              ) : null}
+            </Field>
+          )}
+        />
+        <Controller
+          name="commandTimeout"
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid}>
+              <FieldLabel htmlFor="settings-timeout">
+                Command timeout
+              </FieldLabel>
+              <Input
+                {...field}
+                id="settings-timeout"
+                aria-invalid={fieldState.invalid}
+              />
+              <FieldDescription>
+                How long a tool command may run, e.g. 2m.
+              </FieldDescription>
+              {fieldState.invalid ? (
+                <FieldError errors={[fieldState.error]} />
+              ) : null}
+            </Field>
+          )}
+        />
+      </FieldGroup>
+      {tools.map((tool) => (
+        <FieldSet key={tool.id}>
+          <FieldLegend>{tool.name}</FieldLegend>
+          <FieldGroup>
+            <Controller
+              name={`tools.${tool.id}.configDir`}
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor={`${tool.id}-configDir`}>
+                    Config directory
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id={`${tool.id}-configDir`}
+                    placeholder={tool.configDir}
+                    autoComplete="off"
+                  />
+                </Field>
+              )}
+            />
+            <Controller
+              name={`tools.${tool.id}.binary`}
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor={`${tool.id}-binary`}>
+                    Binary override
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id={`${tool.id}-binary`}
+                    autoComplete="off"
+                  />
+                  <FieldDescription>
+                    artio runs this file for every {tool.name} action.
+                  </FieldDescription>
+                </Field>
+              )}
+            />
+            <Controller
+              name={`tools.${tool.id}.disabled`}
+              control={form.control}
+              render={({ field }) => (
+                <Field orientation="horizontal">
+                  <Switch
+                    id={`${tool.id}-disabled`}
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                  <FieldLabel htmlFor={`${tool.id}-disabled`}>
+                    Disable {tool.name}
+                  </FieldLabel>
+                </Field>
+              )}
+            />
+          </FieldGroup>
+        </FieldSet>
+      ))}
+      {save.isError ? (
+        <div role="alert" className="rounded-md border p-3 text-sm">
+          {errorMessage(save.error)}
+        </div>
+      ) : null}
+      <Button type="submit" disabled={save.isPending}>
+        {save.isPending ? "Saving..." : "Save"}
+      </Button>
+    </form>
+  );
+}
+
+export function SettingsPage() {
+  const settings = useQuery(settingsQuery());
+  const tools = useQuery(toolsQuery());
+  if (settings.isError) return <ErrorState error={settings.error} />;
+  if (tools.isError) return <ErrorState error={tools.error} />;
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-semibold">Settings</h2>
+      {settings.data && tools.data ? (
+        <SettingsForm settings={settings.data} tools={tools.data} />
+      ) : (
+        <Skeleton className="h-64 w-full max-w-2xl" />
+      )}
+    </div>
+  );
+}

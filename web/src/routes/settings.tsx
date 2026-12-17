@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SettingsPage } from "@/features/settings/settings-form";
 
 export const Route = createFileRoute("/settings")({
-  component: () => <h2 className="text-lg font-semibold">Settings</h2>,
+  component: SettingsPage,
 });
