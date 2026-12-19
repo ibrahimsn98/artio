@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -162,6 +163,60 @@ func gitRuns(r *recordingRunner, sub string) int {
 		}
 	}
 	return n
+}
+
+// A folder reached through a symlink is listed as a checkout shows it: the
+// target's files, under the path asked for. Links inside a folder are
+// listed, not followed.
+func TestListTree_FollowsLinksToFolders(t *testing.T) {
+	url, sha := linksRepo(t)
+	src := strings.TrimPrefix(url, "file://")
+	id := func(p string) string { return runGit(t, src, "rev-parse", sha+":"+p) }
+	manifest, hi := id("packages/a/.claude-plugin/plugin.json"), id("packages/a/commands/hi.md")
+	got, err := osClient(t).ListTree(context.Background(), url, sha, []string{
+		"plugins/a", "linked/a", "plugins/plain", "plugins/none", "plugins/self", "plugins/manifest.json", "missing",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"plugins/a":                            "", // the links themselves
+		"plugins/none":                         "",
+		"plugins/self":                         "",
+		"plugins/manifest.json":                "",
+		"plugins/a/.claude-plugin/plugin.json": manifest,
+		"plugins/a/commands/hi.md":             hi,
+		"plugins/a/inner.md":                   "",
+		"linked/a/.claude-plugin/plugin.json":  manifest,
+		"linked/a/commands/hi.md":              hi,
+		"linked/a/inner.md":                    "",
+		"plugins/plain/plugin.json":            id("plugins/plain/plugin.json"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+
+	// A link to the repository's root lists all of it.
+	got, err = osClient(t).ListTree(context.Background(), url, sha, []string{"plugins/root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["plugins/root/packages/a/commands/hi.md"] != hi || got["plugins/root/plugins/plain/plugin.json"] == "" {
+		t.Errorf("plugins/root does not list the repository: %v", got)
+	}
+}
+
+// Listing folders that are there takes one listing.
+func TestListTree_NoLinkCostsNothing(t *testing.T) {
+	url, sha := linksRepo(t)
+	run := &recordingRunner{}
+	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
+	if _, err := c.ListTree(context.Background(), url, sha, []string{".", "packages/a", "packages", "plugins/plain"}); err != nil {
+		t.Fatal(err)
+	}
+	if lists, reads := gitRuns(run, "ls-tree"), contentReads(run.cmds); lists != 1 || reads != 0 {
+		t.Errorf("listed trees %d times and read content %d times, want once and never", lists, reads)
+	}
 }
 
 // FetchFile follows links only while they stay in root, the directory a

@@ -373,6 +373,10 @@ func (c *Client) fetchFiles(ctx context.Context, repoURL, ref, root string, path
 // not fetched again. An entry that is not a regular file (a symlink, a
 // submodule) is listed with an empty id. "." stands for the whole tree, and
 // a directory missing at that commit lists nothing.
+//
+// A directory reached through a symlink lists the files it leads to, under
+// the path asked for, when that stays in the repository. Symlinks below a
+// directory are only listed.
 func (c *Client) ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, err
@@ -503,15 +507,42 @@ func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit, root strin
 	return blobs, nil
 }
 
-// listDirs lists the files under dirs at commit (see ListTree).
+// listDirs lists the files under dirs at commit (see ListTree). Git has no
+// empty directory, so one that lists nothing is either missing or reached
+// through a symlink: only those are looked up again.
 func (c *Client) listDirs(ctx context.Context, repoURL, dir, commit string, dirs []string) (map[string]string, error) {
 	entries, err := c.lsTree(ctx, repoURL, dir, commit, true, dirs)
 	if err != nil {
 		return nil, err
 	}
 	files := make(map[string]string, len(entries))
+	full := map[string]bool{".": true} // directories with something in them
 	for p, e := range entries {
 		files[p] = e.fileID()
+		for d := path.Dir(p); !full[d]; d = path.Dir(d) {
+			full[d] = true
+		}
+	}
+	empty := slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return full[d] })
+	found, err := c.follow(ctx, repoURL, dir, commit, ".", empty)
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, e := range found {
+		targets = append(targets, e.path)
+	}
+	slices.Sort(targets)
+	linked, err := c.lsTree(ctx, repoURL, dir, commit, true, slices.Compact(targets))
+	if err != nil {
+		return nil, err
+	}
+	for d, target := range found {
+		for p, e := range linked {
+			if rel, ok := below(target.path, p); ok {
+				files[d+"/"+rel] = e.fileID()
+			}
+		}
 	}
 	return files, nil
 }

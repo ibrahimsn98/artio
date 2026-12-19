@@ -33,7 +33,8 @@ type Remote interface {
 	// with their git object ids, and downloads no file content; ref is
 	// fetched as FetchFiles fetches it. An entry that is not a regular file
 	// (a symlink, a submodule) is listed with an empty id. "." stands for
-	// the whole tree.
+	// the whole tree. A directory reached through symlinks that stay in the
+	// repository lists the files it leads to, under the path asked for.
 	ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error)
 	// HTTPGet returns the body of a 200 response.
 	HTTPGet(ctx context.Context, url string) ([]byte, error)
