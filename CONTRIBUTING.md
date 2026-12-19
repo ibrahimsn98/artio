@@ -73,6 +73,15 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 small and focused, and include tests with behavior changes. Never run a test
 against your real home directory; tests use temp dirs and fixtures.
 
+## Releasing
+
+1. Optional: describe the release in `docs/releases/<tag>.md`. Without that
+   file the notes list the commits since the last release.
+2. Make sure CI is green on `main`, then push a version tag:
+   `git tag v1.2.3 && git push origin v1.2.3`.
+3. The release workflow builds the binaries and creates a **draft** release.
+   Check it on GitHub, then publish it.
+
 ## Adding a tool adapter
 
 The Pi adapter, `internal/adapter/tool/pi/`, is the smallest complete example.

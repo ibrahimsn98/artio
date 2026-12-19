@@ -34,8 +34,14 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# The release stays a draft until someone checks and publishes it on GitHub.
+release:
+  draft: true
+  replace_existing_draft: true
+
 changelog:
   sort: asc
+  abbrev: 7
   groups:
     - title: Features
       regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
@@ -53,6 +59,7 @@ changelog:
       order: 999
   filters:
     exclude:
+      - '^Merge '
       - '^docs(\([[:word:]]+\))??!?:'
       - '^test(\([[:word:]]+\))??!?:'
       - '^chore(\([[:word:]]+\))??!?:'
