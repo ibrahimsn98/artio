@@ -78,6 +78,7 @@ export type Facet = {
 
 const ALL = "__all__";
 const SKELETON_ROWS = 5;
+const NO_RESULTS = "No results.";
 
 function parseSort(sort: string | undefined): SortingState {
   if (!sort) return [];
@@ -94,6 +95,7 @@ export function DataTable<T extends RowData>({
   globalFilterPlaceholder,
   toolbar,
   facets,
+  emptyMessage = NO_RESULTS,
 }: {
   columns: DataTableColumn<T>[];
   data: T[];
@@ -103,6 +105,9 @@ export function DataTable<T extends RowData>({
   globalFilterPlaceholder: string;
   toolbar?: ReactNode;
   facets?: Facet[];
+  // Shown when there is no data at all; a filter that hides every row still
+  // says there are no results.
+  emptyMessage?: ReactNode;
 }) {
   // Stale deep links: a facet value that matches no option is ignored.
   const activeFacets: Record<string, string> = {};
@@ -244,7 +249,7 @@ export function DataTable<T extends RowData>({
                   colSpan={colCount}
                   className="h-24 text-center text-muted-foreground"
                 >
-                  No results.
+                  {data.length === 0 ? emptyMessage : NO_RESULTS}
                 </TableCell>
               </TableRow>
             ) : (

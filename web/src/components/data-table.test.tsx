@@ -98,3 +98,22 @@ it("shows skeleton rows while loading", () => {
 it("ignores invalid search params", () => {
   expect(tableSearchSchema.parse({ sort: "bad", q: 1 })).toEqual({});
 });
+
+it("shows the empty message only when there is no data, not when a filter hides it", () => {
+  const table = (rows: Row[], search: TableSearch) => (
+    <DataTable
+      columns={columns}
+      data={rows}
+      isLoading={false}
+      search={search}
+      onSearchChange={() => {}}
+      globalFilterPlaceholder="Filter..."
+      emptyMessage="All good."
+    />
+  );
+  const { rerender } = render(table([], {}));
+  expect(screen.getByText("All good.")).toBeTruthy();
+  rerender(table(data, { q: "zzz" }));
+  expect(screen.getByText("No results.")).toBeTruthy();
+  expect(screen.queryByText("All good.")).toBeNull();
+});
