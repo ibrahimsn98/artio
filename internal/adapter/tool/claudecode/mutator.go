@@ -79,9 +79,30 @@ func (p pluginPort) SetEnabled(ctx context.Context, id string, enabled bool) (do
 	return p.plugin(ctx, "disable", id)
 }
 
-// Update updates a plugin.
+// Update refreshes the plugin's marketplace, then updates the plugin. `claude
+// plugin update` refreshes it too, but when that fails it only warns, keeps
+// the installed version and exits 0, which would pass for an update. `claude
+// plugin marketplace update` fails instead, and stops here. Claude Code does
+// not refresh a marketplace again within 30 seconds, so refreshing first
+// costs little.
+//
+// The result carries both commands. An id without a marketplace, which claude
+// looks up by name, is only updated.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
-	return p.plugin(ctx, "update", id)
+	if err := shared.CheckArg("plugin id", id); err != nil {
+		return domain.OpResult{}, err
+	}
+	_, mkt := shared.SplitPluginID(id)
+	if mkt == "" {
+		return p.plugin(ctx, "update", id)
+	}
+	out, err := marketplacePort(p).Update(ctx, mkt)
+	if err != nil {
+		return out, err
+	}
+	res, err := p.plugin(ctx, "update", id)
+	appendResult(&out, res)
+	return out, err
 }
 
 // Delete deletes a user or shared-installer skill from <ConfigDir>/skills

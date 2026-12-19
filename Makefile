@@ -6,8 +6,11 @@ LDFLAGS := -s -w -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT) -X $(PK
 
 .PHONY: test lint build gen web web-install web-test web-lint demo-home
 
+# The e2e tests run a binary they build themselves, which Go's test cache does
+# not track: -count=1 keeps it from repeating an old result.
 test:
-	go test -race ./...
+	go test -race $(shell go list ./... | grep -v /internal/e2e)
+	go test -race -count=1 ./internal/e2e
 
 lint:
 	golangci-lint run

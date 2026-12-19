@@ -144,7 +144,7 @@ func TestClaude_Info_Detected(t *testing.T) {
 			domain.ActRemove:  shared.CLI("claude plugin uninstall --scope user -- <id>"),
 			domain.ActEnable:  shared.CLI("claude plugin enable --scope user -- <id>"),
 			domain.ActDisable: shared.CLI("claude plugin disable --scope user -- <id>"),
-			domain.ActUpdate:  shared.CLI("claude plugin update --scope user -- <id>"),
+			domain.ActUpdate:  shared.CLI("claude plugin marketplace update -- <marketplace> && claude plugin update --scope user -- <id>"),
 		},
 		domain.KindSkill: shared.SkillCaps(skillsDir),
 		domain.KindMCP: {
