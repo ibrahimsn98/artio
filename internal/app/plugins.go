@@ -73,13 +73,17 @@ func (s *PluginService) Uninstall(ctx context.Context, id domain.ToolID, pluginI
 	return res, err
 }
 
-// Update updates a plugin and drops it from the cached update report.
+// Update updates a plugin and drops it from the cached update report. It
+// drops the plugin's marketplace as well: every tool whose marketplaces can
+// be in the report refreshes it before updating the plugin.
 func (s *PluginService) Update(ctx context.Context, id domain.ToolID, pluginID string) (domain.OpResult, error) {
 	res, err := s.mutate(ctx, id, domain.ActUpdate, "update", pluginID, func(p port.PluginPort) (domain.OpResult, error) {
 		return p.Update(ctx, pluginID)
 	})
 	if err == nil {
 		forgetUpdate(ctx, s.cache, id, domain.KindPlugin, pluginID)
+		_, mkt := domain.SplitPluginID(pluginID)
+		forgetUpdate(ctx, s.cache, id, domain.KindMarketplace, mkt)
 	}
 	return res, err
 }

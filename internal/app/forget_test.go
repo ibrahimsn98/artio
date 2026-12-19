@@ -81,6 +81,53 @@ func TestServices_SuccessDropsCachedUpdate(t *testing.T) {
 	}
 }
 
+// Updating a plugin refreshes its marketplace too, so both leave the report.
+// What else that marketplace offers is still to be updated.
+func TestPluginService_UpdateDropsItsMarketplace(t *testing.T) {
+	item := func(tool domain.ToolID, kind domain.ResourceKind, ref string) domain.UpdateStatus {
+		return domain.UpdateStatus{Tool: tool, Kind: kind, Ref: ref, State: domain.StateAvailable}
+	}
+	plugin, mkt := item(domain.ClaudeCode, domain.KindPlugin, "a@m"), item(domain.ClaudeCode, domain.KindMarketplace, "m")
+	rest := []domain.UpdateStatus{
+		item(domain.ClaudeCode, domain.KindPlugin, "b@m"),
+		item(domain.ClaudeCode, domain.KindMarketplace, "other"),
+		item(domain.ClaudeCode, domain.KindSkill, "m"),
+		item(domain.OMP, domain.KindMarketplace, "m"),
+	}
+	update := func(e *env) error { _, err := e.app.Plugins.Update(ctx, domain.ClaudeCode, "a@m"); return err }
+	for _, tt := range []struct {
+		name string
+		run  func(e *env) error
+		want []domain.UpdateStatus
+	}{
+		{"update", update, rest},
+		{"failed update", func(e *env) error {
+			e.adapter.PluginsPort.Err = map[string]error{"Update": errors.New("boom")}
+			if update(e) == nil {
+				return errors.New("want the port's error")
+			}
+			return nil
+		}, append([]domain.UpdateStatus{plugin, mkt}, rest...)},
+		// Uninstalling refreshes nothing.
+		{"uninstall", func(e *env) error {
+			_, err := e.app.Plugins.Uninstall(ctx, domain.ClaudeCode, "a@m")
+			return err
+		}, append([]domain.UpdateStatus{mkt}, rest...)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			seedPlugins(e, "a@m")
+			e.cache.Report = domain.UpdateReport{CheckedAt: checkedAt, Items: append([]domain.UpdateStatus{plugin, mkt}, rest...)}
+			if err := tt.run(e); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.cache.Report; !reflect.DeepEqual(got.Items, tt.want) || !got.CheckedAt.Equal(checkedAt) {
+				t.Fatalf("cached report = %+v\nwant items %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 // A failed operation leaves the cached report alone.
 func TestServices_FailureKeepsCachedUpdate(t *testing.T) {
 	e := newEnv(t)
