@@ -47,7 +47,7 @@ func (f *fakeRemote) LsRemote(_ context.Context, url, ref string) (string, error
 	return "", errUnreachable
 }
 
-func (f *fakeRemote) FetchFile(_ context.Context, url, ref, path string) ([]byte, string, error) {
+func (f *fakeRemote) FetchFile(_ context.Context, url, ref, _, path string) ([]byte, string, error) {
 	f.record("fetch " + url + "#" + ref + "#" + path)
 	return nil, "", errUnreachable
 }

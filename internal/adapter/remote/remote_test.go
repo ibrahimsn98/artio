@@ -107,7 +107,7 @@ func TestBadRefRejected(t *testing.T) {
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("ref %q: got %v", ref, err)
 		}
-		_, _, err = fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", ref, "a.json")
+		_, _, err = fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", ref, ".", "a.json")
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("fetch ref %q: got %v", ref, err)
 		}
@@ -117,7 +117,7 @@ func TestBadRefRejected(t *testing.T) {
 func TestFetchFile_BadPath(t *testing.T) {
 	for _, p := range []string{"", "/etc/passwd", "../x", "a/../../x", "-x", "a/../b"} {
 		f := &execxtest.Fake{}
-		_, _, err := fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", "", p)
+		_, _, err := fakeClient(f).FetchFile(context.Background(), "https://example.com/r.git", "", ".", p)
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("path %q: got %v", p, err)
 		}
@@ -167,7 +167,7 @@ func osClient(t *testing.T) *remote.Client {
 func TestFetchFile_LocalRepo(t *testing.T) {
 	url, sha := localRepo(t)
 	c := osClient(t)
-	got, gotSHA, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	got, gotSHA, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestFetchFile_LocalRepo(t *testing.T) {
 		t.Fatalf("got %q %q want sha %q", got, gotSHA, sha)
 	}
 	// second call reuses the cache dir
-	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json"); err != nil {
 		t.Fatal(err)
 	}
 	ls, err := c.LsRemote(context.Background(), url, "")
@@ -197,7 +197,7 @@ func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
 	runGit(t, src, "config", "uploadpack.allowFilter", "true")
 	runGit(t, src, "config", "uploadpack.allowAnySHA1InWant", "true")
 	c := osClient(t)
-	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	got, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json")
 	if err != nil || string(got) != `{"name":"m"}` {
 		t.Fatalf("got %q %v", got, err)
 	}
@@ -225,7 +225,7 @@ func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
 func TestFetchFile_ClearsStaleGitLocks(t *testing.T) {
 	url, _ := localRepo(t)
 	c := osClient(t)
-	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json"); err != nil {
 		t.Fatal(err)
 	}
 	gitDirs, _ := filepath.Glob(filepath.Join(c.CacheDir, "*", ".git"))
@@ -235,7 +235,7 @@ func TestFetchFile_ClearsStaleGitLocks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(gitDirs[0], "shallow.lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json"); err != nil {
 		t.Fatalf("fetch after a stale lock: %v", err)
 	}
 }
@@ -277,7 +277,7 @@ func TestFetchFile_KeepsMaintenanceInTheForeground(t *testing.T) {
 	url, _ := localRepo(t)
 	run := &recordingRunner{}
 	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir()}
-	if _, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json"); err != nil {
+	if _, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json"); err != nil {
 		t.Fatal(err)
 	}
 	if len(run.cmds) == 0 {
@@ -310,9 +310,9 @@ func TestFetchFile_TimeoutStartsWithTheLock(t *testing.T) {
 		return errors.New("slow fetch failed")
 	}}
 	c := &remote.Client{Runner: run, Git: "git", CacheDir: t.TempDir(), Timeout: 400 * time.Millisecond}
-	go func() { _, _, _ = c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json") }()
+	go func() { _, _, _ = c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json") }()
 	<-entered
-	got, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+	got, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json")
 	if err != nil || string(got) != `{"name":"m"}` {
 		t.Fatalf("second call after waiting %v for the first: %q %v", hold, got, err)
 	}
@@ -322,7 +322,7 @@ func TestFetchFile_TimeoutStartsWithTheLock(t *testing.T) {
 // the commit sha returned with the error.
 func TestFetchFile_MissingPathNotFound(t *testing.T) {
 	url, sha := localRepo(t)
-	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", "nope.json")
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", ".", "nope.json")
 	if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha {
 		t.Fatalf("got sha %q, %v; want sha %q with a not-found error", gotSHA, err, sha)
 	}
@@ -337,7 +337,7 @@ func TestFetchFile_Concurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			b, _, err := c.FetchFile(context.Background(), url, "", ".claude-plugin/marketplace.json")
+			b, _, err := c.FetchFile(context.Background(), url, "", ".", ".claude-plugin/marketplace.json")
 			if err == nil && string(b) != `{"name":"m"}` {
 				err = errors.New("bad content")
 			}
@@ -461,7 +461,7 @@ func TestErrors_RedactCredentials(t *testing.T) {
 	for name, call := range map[string]func(*remote.Client) error{
 		"ls-remote": func(c *remote.Client) error { _, err := c.LsRemote(context.Background(), u, ""); return err },
 		"fetch": func(c *remote.Client) error {
-			_, _, err := c.FetchFile(context.Background(), u, "", "a.json")
+			_, _, err := c.FetchFile(context.Background(), u, "", ".", "a.json")
 			return err
 		},
 	} {
@@ -485,21 +485,18 @@ func TestErrors_RedactCredentials(t *testing.T) {
 
 func TestFetchFile_MissingRefNotFound(t *testing.T) {
 	url, _ := localRepo(t)
-	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", "x.json")
+	_, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "no-such-branch", ".", "x.json")
 	if !errors.Is(err, domain.ErrNotFound) || gotSHA != "" {
 		t.Fatalf("got sha %q, %v; want no sha with a not-found error", gotSHA, err)
 	}
 }
 
-// Only a regular file is read: a directory or a symlink is not found, at
-// the commit returned.
-func TestFetchFile_NotARegularFileNotFound(t *testing.T) {
+// Only a file is read: a directory is not found, at the commit returned.
+func TestFetchFile_DirectoryNotFound(t *testing.T) {
 	url, sha := pluginsRepo(t)
-	for _, p := range []string{".claude-plugin", "plugins/link.json"} {
-		got, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", p)
-		if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha || got != nil {
-			t.Errorf("%s: got %q at %q, %v; want not found at %s", p, got, gotSHA, err, sha)
-		}
+	got, gotSHA, err := osClient(t).FetchFile(context.Background(), url, "", ".", ".claude-plugin")
+	if !errors.Is(err, domain.ErrNotFound) || gotSHA != sha || got != nil {
+		t.Errorf("got %q at %q, %v; want not found at %s", got, gotSHA, err, sha)
 	}
 }
 
@@ -508,7 +505,7 @@ func TestMisconfigured(t *testing.T) {
 		t.Errorf("nil runner: %v", err)
 	}
 	c := &remote.Client{Runner: &execxtest.Fake{}}
-	if _, _, err := c.FetchFile(context.Background(), "https://h/r", "", "a"); !errors.Is(err, domain.ErrInvalidArgument) {
+	if _, _, err := c.FetchFile(context.Background(), "https://h/r", "", ".", "a"); !errors.Is(err, domain.ErrInvalidArgument) {
 		t.Errorf("empty cache dir: %v", err)
 	}
 }
@@ -571,7 +568,6 @@ func TestFetchFiles_ReadsFilesWithOneDownload(t *testing.T) {
 		"plugins/missing/.claude-plugin/plugin.json",
 		"plugins/c",
 		"plugins/*/.claude-plugin/plugin.json",
-		"plugins/link.json",
 		":(foo)plugins/a/.claude-plugin/plugin.json",
 	})
 	if err != nil {
@@ -725,10 +721,10 @@ func TestFetchFile_DefaultFileLimit(t *testing.T) {
 	runGit(t, src, "add", ".")
 	runGit(t, src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "large")
 	c := osClient(t)
-	if got, _, err := c.FetchFile(context.Background(), url, "", "max.bin"); err != nil || len(got) != 5<<20 {
+	if got, _, err := c.FetchFile(context.Background(), url, "", ".", "max.bin"); err != nil || len(got) != 5<<20 {
 		t.Fatalf("max.bin: got %d bytes, %v", len(got), err)
 	}
-	_, _, err := c.FetchFile(context.Background(), url, "", "over.bin")
+	_, _, err := c.FetchFile(context.Background(), url, "", ".", "over.bin")
 	if want := "over.bin is 5242881 bytes, more than the 5 MiB artio reads from one file"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("over.bin: got %v, want an error containing %q", err, want)
 	}

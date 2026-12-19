@@ -187,6 +187,14 @@ func validatePath(p string) error {
 	return nil
 }
 
+// validateDir is validatePath, also allowing "." for the repository's root.
+func validateDir(d string) error {
+	if d == "." {
+		return nil
+	}
+	return validatePath(d)
+}
+
 func refOrHead(ref string) string {
 	if ref == "" {
 		return "HEAD"
@@ -269,12 +277,15 @@ func notFoundStderr(err error) bool {
 // is a full commit sha already in the cache is not fetched again. It reads
 // as FetchFiles does, within the same limits.
 //
-// A path missing at that commit, or not a regular file there, gives an
-// error wrapping domain.ErrNotFound with the sha still returned; a missing
-// ref gives domain.ErrNotFound and no sha. The timeout bounds the git work,
-// not the wait for another call on the same repository.
-func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte, string, error) {
-	files, sha, err := c.FetchFiles(ctx, repoURL, ref, []string{p})
+// Symlinks are followed as FetchFiles follows them, while they stay in root:
+// a directory of the repository, or "." for all of it.
+//
+// A path that leads to no regular file at that commit gives an error
+// wrapping domain.ErrNotFound with the sha still returned; a missing ref
+// gives domain.ErrNotFound and no sha. The timeout bounds the git work, not
+// the wait for another call on the same repository.
+func (c *Client) FetchFile(ctx context.Context, repoURL, ref, root, p string) ([]byte, string, error) {
+	files, sha, err := c.fetchFiles(ctx, repoURL, ref, root, []string{p})
 	if err != nil {
 		return nil, "", err
 	}
@@ -288,16 +299,28 @@ func (c *Client) FetchFile(ctx context.Context, repoURL, ref, p string) ([]byte,
 // FetchFiles is FetchFile for several files of one commit: it fetches the
 // commit once, downloads the content of the files not yet in the cache in one
 // request, reads them with one git process, and returns the files by path
-// with the commit sha. A path missing at that commit, or not a regular file
-// there, is left out. A missing ref gives domain.ErrNotFound and no sha.
+// with the commit sha. A missing ref gives domain.ErrNotFound and no sha.
+//
+// A symlink in any part of a path is followed as in a checkout, when it
+// stays in the repository. A path that leads to no regular file at that
+// commit is left out.
 //
 // Nothing is read when a file is larger than MaxFileBytes, or the files
 // together than MaxReadBytes: the call fails, naming what is too large.
 func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error) {
+	return c.fetchFiles(ctx, repoURL, ref, ".", paths)
+}
+
+// fetchFiles is FetchFiles, following symlinks only while they stay in root
+// (see FetchFile).
+func (c *Client) fetchFiles(ctx context.Context, repoURL, ref, root string, paths []string) (map[string][]byte, string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, "", err
 	}
 	if err := validateRef(ref); err != nil {
+		return nil, "", err
+	}
+	if err := validateDir(root); err != nil {
 		return nil, "", err
 	}
 	for _, p := range paths {
@@ -314,7 +337,7 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 		if err != nil {
 			return err
 		}
-		blobs, err := c.listFiles(ctx, repoURL, dir, commit, paths)
+		blobs, err := c.listFiles(ctx, repoURL, dir, commit, root, paths)
 		if err != nil {
 			return err
 		}
@@ -350,6 +373,10 @@ func (c *Client) FetchFiles(ctx context.Context, repoURL, ref string, paths []st
 // not fetched again. An entry that is not a regular file (a symlink, a
 // submodule) is listed with an empty id. "." stands for the whole tree, and
 // a directory missing at that commit lists nothing.
+//
+// A directory reached through a symlink lists the files it leads to, under
+// the path asked for, when that stays in the repository. Symlinks below a
+// directory are only listed.
 func (c *Client) ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return nil, err
@@ -358,38 +385,21 @@ func (c *Client) ListTree(ctx context.Context, repoURL, ref string, dirs []strin
 		return nil, err
 	}
 	for _, d := range dirs {
-		if d == "." { // the whole tree
-			continue
-		}
-		if err := validatePath(d); err != nil {
+		if err := validateDir(d); err != nil {
 			return nil, err
 		}
 	}
-	files := map[string]string{}
 	if len(dirs) == 0 {
-		return files, nil
+		return map[string]string{}, nil
 	}
+	var files map[string]string
 	err := c.inCache(ctx, repoURL, func(ctx context.Context, dir string) error {
 		commit, err := c.fetchCommit(ctx, repoURL, dir, ref)
 		if err != nil {
 			return err
 		}
-		out, err := c.cacheGit(ctx, repoURL, dir, append([]string{"--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--"}, dirs...)...)
-		if err != nil {
-			return fmt.Errorf("git ls-tree: %w", err)
-		}
-		for _, entry := range strings.Split(out, "\x00") {
-			meta, p, ok := strings.Cut(entry, "\t")
-			f := strings.Fields(meta) // mode, type, id; modes 100644 and 100755 are regular files
-			if !ok || len(f) != 3 {
-				continue
-			}
-			files[p] = ""
-			if (f[0] == "100644" || f[0] == "100755") && hexSHA.MatchString(f[2]) {
-				files[p] = f[2]
-			}
-		}
-		return nil
+		files, err = c.listDirs(ctx, repoURL, dir, commit, dirs)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -481,30 +491,60 @@ func (c *Client) hasCommit(ctx context.Context, repoURL, dir, sha string) bool {
 	return err == nil
 }
 
-// listFiles maps each of paths that is a regular file at commit to its blob
-// id. It reads trees only, and takes paths literally, never as patterns.
-func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit string, paths []string) (map[string]string, error) {
-	blobs := make(map[string]string, len(paths))
-	if len(paths) == 0 {
-		return blobs, nil
-	}
-	want := make(map[string]bool, len(paths))
-	for _, p := range paths {
-		want[p] = true
-	}
-	out, err := c.cacheGit(ctx, repoURL, dir, append([]string{"--literal-pathspecs", "ls-tree", "-z", commit, "--"}, paths...)...)
+// listFiles maps each of paths that leads to a regular file at commit to its
+// blob id, following symlinks that stay in root.
+func (c *Client) listFiles(ctx context.Context, repoURL, dir, commit, root string, paths []string) (map[string]string, error) {
+	found, err := c.follow(ctx, repoURL, dir, commit, root, paths)
 	if err != nil {
-		return nil, fmt.Errorf("git ls-tree: %w", err)
+		return nil, err
 	}
-	for _, entry := range strings.Split(out, "\x00") {
-		meta, p, ok := strings.Cut(entry, "\t")
-		f := strings.Fields(meta) // mode, type, id; modes 100644 and 100755 are regular files
-		if !ok || !want[p] || len(f) != 3 || (f[0] != "100644" && f[0] != "100755") || !hexSHA.MatchString(f[2]) {
-			continue
+	blobs := make(map[string]string, len(found))
+	for p, e := range found {
+		if e.regular() {
+			blobs[p] = e.oid
 		}
-		blobs[p] = f[2]
 	}
 	return blobs, nil
+}
+
+// listDirs lists the files under dirs at commit (see ListTree). Git has no
+// empty directory, so one that lists nothing is either missing or reached
+// through a symlink: only those are looked up again.
+func (c *Client) listDirs(ctx context.Context, repoURL, dir, commit string, dirs []string) (map[string]string, error) {
+	entries, err := c.lsTree(ctx, repoURL, dir, commit, true, dirs)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]string, len(entries))
+	full := map[string]bool{".": true} // directories with something in them
+	for p, e := range entries {
+		files[p] = e.fileID()
+		for d := path.Dir(p); !full[d]; d = path.Dir(d) {
+			full[d] = true
+		}
+	}
+	empty := slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return full[d] })
+	found, err := c.follow(ctx, repoURL, dir, commit, ".", empty)
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, e := range found {
+		targets = append(targets, e.path)
+	}
+	slices.Sort(targets)
+	linked, err := c.lsTree(ctx, repoURL, dir, commit, true, slices.Compact(targets))
+	if err != nil {
+		return nil, err
+	}
+	for d, target := range found {
+		for p, e := range linked {
+			if rel, ok := below(target.path, p); ok {
+				files[d+"/"+rel] = e.fileID()
+			}
+		}
+	}
+	return files, nil
 }
 
 // defaultMaxRead is MaxReadBytes when it is zero.

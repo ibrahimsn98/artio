@@ -15,23 +15,26 @@ type Remote interface {
 	// LsRemote returns the commit sha ref (HEAD when empty) points to.
 	LsRemote(ctx context.Context, repoURL, ref string) (string, error)
 	// FetchFile returns path at ref (HEAD when empty) and that commit's sha.
-	// A path missing at that commit, or not a regular file there, gives an
-	// error wrapping domain.ErrNotFound with the sha still returned; a
-	// missing ref gives domain.ErrNotFound and no sha. A file over the
-	// client's size limit fails the call.
-	FetchFile(ctx context.Context, repoURL, ref, path string) ([]byte, string, error)
-	// FetchFiles is FetchFile for several files of one commit, fetched once.
-	// It returns the files found, by path, and the commit's sha: a path
-	// missing at that commit, or not a regular file there, is left out. A
-	// missing ref gives domain.ErrNotFound and no sha. A file over the
-	// client's size limit for one file, or files over its limit for one
-	// read, fail the whole call.
+	// Symlinks in path are followed as in a checkout while they stay in
+	// root, a directory of the repository ("." for all of it). A path that
+	// leads to no regular file at that commit gives an error wrapping
+	// domain.ErrNotFound with the sha still returned; a missing ref gives
+	// domain.ErrNotFound and no sha. A file over the client's size limit
+	// fails the call.
+	FetchFile(ctx context.Context, repoURL, ref, root, path string) ([]byte, string, error)
+	// FetchFiles is FetchFile for several files of one commit, fetched once,
+	// with the whole repository as root. It returns the files found, by
+	// path, and the commit's sha: a path that leads to no regular file at
+	// that commit is left out. A missing ref gives domain.ErrNotFound and no
+	// sha. A file over the client's size limit for one file, or files over
+	// its limit for one read, fail the whole call.
 	FetchFiles(ctx context.Context, repoURL, ref string, paths []string) (map[string][]byte, string, error)
 	// ListTree lists the files under dirs at a commit, by repository path,
 	// with their git object ids, and downloads no file content; ref is
 	// fetched as FetchFiles fetches it. An entry that is not a regular file
 	// (a symlink, a submodule) is listed with an empty id. "." stands for
-	// the whole tree.
+	// the whole tree. A directory reached through symlinks that stay in the
+	// repository lists the files it leads to, under the path asked for.
 	ListTree(ctx context.Context, repoURL, ref string, dirs []string) (map[string]string, error)
 	// HTTPGet returns the body of a 200 response.
 	HTTPGet(ctx context.Context, url string) ([]byte, error)
