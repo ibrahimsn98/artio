@@ -4,7 +4,11 @@ import { useCheckUpdates } from "@/api/check-updates";
 import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { DataTable, type TableSearch } from "@/components/data-table";
+import {
+  DataTable,
+  type Facet,
+  type TableSearch,
+} from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
@@ -13,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SHARED_SKILL_WARNING } from "@/features/skills/copy";
 import { supports, type Tab } from "@/lib/capabilities";
+import { TOOL_NAMES } from "@/lib/tool-names";
 import { type UpdateStatus, updateColumns } from "./columns";
 
 type Tool = components["schemas"]["Tool"];
@@ -92,9 +97,17 @@ export function UpdatesTable({
 
   const all = search.all === true;
   const toolOf = (id: string) => tools.data?.find((t) => t.id === id);
-  const items = (updates.data?.items ?? []).filter(
-    (i) => all || i.state === "available",
-  );
+  const reported = updates.data?.items ?? [];
+  const items = reported.filter((i) => all || i.state === "available");
+  const facets: Facet[] = [
+    {
+      columnId: "tool",
+      title: "Tool",
+      options: [...new Set(reported.map((i) => TOOL_NAMES[i.tool]))]
+        .sort()
+        .map((name) => ({ label: name, value: name })),
+    },
+  ];
 
   const actionsFor = (item: UpdateStatus): RowAction[] => {
     const tool = toolOf(item.tool);
@@ -122,6 +135,7 @@ export function UpdatesTable({
         search={table}
         onSearchChange={change}
         globalFilterPlaceholder="Filter updates"
+        facets={facets}
         toolbar={
           <div className="flex items-center gap-2">
             <Switch

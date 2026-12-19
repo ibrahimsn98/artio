@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { HttpResponse, http, type JsonBodyType } from "msw";
 import type { ReactNode } from "react";
 import { StrictMode, useState } from "react";
 import { beforeEach, expect, it } from "vitest";
@@ -242,6 +242,24 @@ it("check now posts without a body and shows the last checked time", async () =>
   await user.click(screen.getByRole("button", { name: "Check now" }));
   expect(await screen.findByText("fresh@m")).toBeTruthy();
   expect(bodies).toEqual([""]);
+});
+
+const serve = (body: JsonBodyType) =>
+  server.use(http.get("/api/v1/updates", () => HttpResponse.json(body)));
+
+it("filters by tool", async () => {
+  serve(
+    report(false, [item({ ref: "mine" }), item({ tool: "codex", ref: "cx" })]),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  expect(await screen.findByText("mine")).toBeTruthy();
+  await user.click(
+    screen.getByRole("button", { name: "Tool", expanded: false }),
+  );
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
+  expect(screen.getByText("cx")).toBeTruthy();
+  expect(screen.queryByText("mine")).toBeNull();
 });
 
 it("shows a long revision shortened, with the full value in the title", async () => {
