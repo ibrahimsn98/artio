@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Plugin is an installed plugin.
 type Plugin struct {
@@ -30,4 +33,14 @@ type CatalogEntry struct {
 	Version     string
 	Category    string
 	Installed   bool
+}
+
+// SplitPluginID splits "name@marketplace" on the last "@". An ID without
+// one, or whose only "@" starts it (an npm scope), has no marketplace.
+func SplitPluginID(id string) (name, marketplace string) {
+	i := strings.LastIndex(id, "@")
+	if i <= 0 {
+		return id, ""
+	}
+	return id[:i], id[i+1:]
 }

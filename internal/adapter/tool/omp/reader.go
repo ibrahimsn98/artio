@@ -186,7 +186,7 @@ func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 			continue
 		}
 		e := entries[i]
-		name, mkt := shared.SplitPluginID(id)
+		name, mkt := domain.SplitPluginID(id)
 		out = append(out, installedPlugin{
 			Plugin: domain.Plugin{
 				ID: id, Name: name, Marketplace: mkt, Version: e.Version, CommitSHA: e.GitCommitSha,

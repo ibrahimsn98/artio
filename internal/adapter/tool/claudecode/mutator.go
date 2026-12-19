@@ -92,7 +92,7 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 	if err := shared.CheckArg("plugin id", id); err != nil {
 		return domain.OpResult{}, err
 	}
-	_, mkt := shared.SplitPluginID(id)
+	_, mkt := domain.SplitPluginID(id)
 	if mkt == "" {
 		return p.plugin(ctx, "update", id)
 	}

@@ -892,7 +892,7 @@ func pluginStatus(tool domain.ToolID, p domain.Plugin, install string, byName ma
 	st := domain.UpdateStatus{Tool: tool, Kind: domain.KindPlugin, Ref: p.ID, Current: p.Version, State: domain.StateUnknown}
 	name, mkt := p.Name, p.Marketplace
 	if name == "" || mkt == "" {
-		idName, idMkt := SplitPluginID(p.ID)
+		idName, idMkt := domain.SplitPluginID(p.ID)
 		name, mkt = cmp.Or(name, idName), cmp.Or(mkt, idMkt)
 	}
 	i, ok := byName[mkt]

@@ -53,7 +53,7 @@ func checkPluginID(id string) (string, error) {
 	if err := shared.CheckArg("plugin id", id); err != nil {
 		return "", err
 	}
-	name, mkt := shared.SplitPluginID(id)
+	name, mkt := domain.SplitPluginID(id)
 	if name == "" || mkt == "" || shared.CheckArg("marketplace", mkt) != nil {
 		return "", fmt.Errorf("%w: plugin id %q: want <plugin>@<marketplace>", domain.ErrInvalidArgument, id)
 	}
@@ -117,7 +117,7 @@ func remoteOnly(id string) error {
 
 // checkNotRemote refuses a plugin from the user's ChatGPT account.
 func (a *Adapter) checkNotRemote(id, mkt string) error {
-	if name, _ := shared.SplitPluginID(id); a.isRemote(mkt, name) {
+	if name, _ := domain.SplitPluginID(id); a.isRemote(mkt, name) {
 		return remoteOnly(id)
 	}
 	return nil
@@ -184,7 +184,7 @@ func (a *Adapter) readOnlyError(s domain.Skill) error {
 	if s.Origin == domain.OriginSystem {
 		return fmt.Errorf("%w: skill %q is built into codex", domain.ErrReadOnly, s.Name)
 	}
-	if name, mkt := shared.SplitPluginID(s.PluginID); a.isRemote(mkt, name) {
+	if name, mkt := domain.SplitPluginID(s.PluginID); a.isRemote(mkt, name) {
 		return fmt.Errorf("%w: skill %q comes from plugin %s, which Codex installs from your ChatGPT account", domain.ErrReadOnly, s.Name, s.PluginID)
 	}
 	return fmt.Errorf("%w: skill %q comes from plugin %s; update plugin %s instead", domain.ErrReadOnly, s.Name, s.PluginID, s.PluginID)

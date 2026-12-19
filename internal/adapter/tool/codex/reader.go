@@ -154,7 +154,7 @@ func (a *Adapter) installedPlugins() ([]installedPlugin, error) {
 // cachedPlugin is plugin id with its cached version, marked Remote when
 // Codex installed it from the user's ChatGPT account.
 func (a *Adapter) cachedPlugin(id string, enabled *bool) installedPlugin {
-	name, mkt := shared.SplitPluginID(id)
+	name, mkt := domain.SplitPluginID(id)
 	version, dir := a.cachedVersion(mkt, name)
 	return installedPlugin{
 		Plugin: domain.Plugin{
@@ -516,7 +516,7 @@ func catalogEntries(l pluginList, mkt string) []domain.CatalogEntry {
 	var out []domain.CatalogEntry
 	seen := map[string]int{}
 	for _, it := range slices.Concat(l.Installed, l.Available) {
-		idName, idMkt := shared.SplitPluginID(it.PluginID)
+		idName, idMkt := domain.SplitPluginID(it.PluginID)
 		name, m := cmp.Or(it.Name, idName), cmp.Or(it.MarketplaceName, idMkt, mkt)
 		if name == "" || m != mkt {
 			continue
