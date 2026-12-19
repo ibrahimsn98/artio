@@ -8,11 +8,6 @@ import (
 
 func TestInferSourceType(t *testing.T) {
 	t.Parallel()
-	// Learning pause 3: until inferSourceType is implemented the suite stays
-	// green for everyone else; implement it and these cases run.
-	if inferSourceType("./x") == "" {
-		t.Skip("inferSourceType not implemented yet (learning pause 3)")
-	}
 	cases := []struct {
 		arg  string
 		want domain.SourceType
@@ -21,12 +16,30 @@ func TestInferSourceType(t *testing.T) {
 		{"../mkt", domain.SourceLocal},
 		{"/Users/me/mkt", domain.SourceLocal},
 		{"~/mkt", domain.SourceLocal},
+		{".", domain.SourceLocal},
+		{"..", domain.SourceLocal},
+		{"~", domain.SourceLocal},
+		{"./marketplace.json", domain.SourceLocal},
 		{"git@github.com:owner/repo.git", domain.SourceGit},
 		{"ssh://git@example.com/owner/repo.git", domain.SourceGit},
 		{"owner/repo", domain.SourceGitHub},
+		{"owner/repo.json", domain.SourceGitHub},
 		{"https://example.com/marketplace.json", domain.SourceURL},
-		// TODO(you): one case per decision you made in source.go, e.g.
-		// {"https://github.com/owner/repo", domain.SourceGit},
+		{"http://example.com/marketplace.json", domain.SourceURL},
+		// A link to anything but a JSON file is taken for a repository.
+		{"https://github.com/owner/repo", domain.SourceGit},
+		{"https://github.com/owner/plugins-json", domain.SourceGit},
+		{"https://example.com/owner/repo.git", domain.SourceGit},
+		{"ssh://git@example.com/marketplace.json", domain.SourceGit},
+		// Nothing fits: the command asks for --type.
+		{"", ""},
+		{"plain-word", ""},
+		{"a/b/c", ""},
+		{"github.com/owner/repo", ""},
+		{"ftp://example.com/marketplace.json", ""},
+		{"https://", ""},
+		{".hidden", ""},
+		{"~user/mkt", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.arg, func(t *testing.T) {

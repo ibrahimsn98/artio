@@ -160,7 +160,6 @@ func TestMarketplaceAdd_InfersType(t *testing.T) {
 		wantType domain.SourceType
 		wantVal  string
 		wantRef  string
-		skipIf   string // skip when inferSourceType(skipIf) is empty
 	}{
 		{name: "explicit type wins", args: []string{"https://example.com/o/r", "--type", "git"}, wantType: domain.SourceGit, wantVal: "https://example.com/o/r"},
 		{name: "explicit github", args: []string{"o/r", "--type", "github", "--ref", "v1"}, wantType: domain.SourceGitHub, wantVal: "o/r", wantRef: "v1"},
@@ -169,14 +168,13 @@ func TestMarketplaceAdd_InfersType(t *testing.T) {
 		{name: "bare relative local", args: []string{"mkt", "--type", "local"}, wantType: domain.SourceLocal, wantVal: filepath.Join(cwd, "mkt")},
 		{name: "tilde local uses --home", args: []string{"~/mkt", "--type", "local", "--home", "/home/u"}, wantType: domain.SourceLocal, wantVal: "/home/u/mkt"},
 		{name: "absolute local unchanged", args: []string{"/srv/mkt", "--type", "local"}, wantType: domain.SourceLocal, wantVal: "/srv/mkt"},
-		{name: "inferred", args: []string{"owner/repo"}, wantType: inferSourceType("owner/repo"), wantVal: "owner/repo", skipIf: "owner/repo"},
-		{name: "inferred local is absolute", args: []string{"/srv/mkt"}, wantType: inferSourceType("/srv/mkt"), wantVal: "/srv/mkt", skipIf: "/srv/mkt"},
+		{name: "inferred github", args: []string{"owner/repo"}, wantType: domain.SourceGitHub, wantVal: "owner/repo"},
+		{name: "inferred git keeps --ref", args: []string{"https://github.com/o/r", "--ref", "v1"}, wantType: domain.SourceGit, wantVal: "https://github.com/o/r", wantRef: "v1"},
+		{name: "inferred local becomes absolute", args: []string{"./mkt"}, wantType: domain.SourceLocal, wantVal: filepath.Join(cwd, "mkt")},
+		{name: "inferred tilde uses --home", args: []string{"~/mkt", "--home", "/home/u"}, wantType: domain.SourceLocal, wantVal: "/home/u/mkt"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.skipIf != "" && inferSourceType(tt.skipIf) == "" {
-				t.Skip("inferSourceType not implemented yet")
-			}
 			h, fm := marketplaceHarness(t)
 			args := append([]string{"--tool", "claude-code", "marketplace", "add"}, tt.args...)
 			err := h.run(args...)
@@ -199,9 +197,6 @@ func TestMarketplaceAdd_InfersType(t *testing.T) {
 }
 
 func TestMarketplaceAdd_CannotInfer(t *testing.T) {
-	if inferSourceType("plain-word") != "" {
-		t.Skip("inferSourceType classifies plain-word; the unrecognised branch is not reachable with it")
-	}
 	h, fm := marketplaceHarness(t)
 	err := h.run("--tool", "claude-code", "marketplace", "add", "plain-word")
 	if ExitCode(err) != 2 || !strings.Contains(err.Error(), "cannot infer the source type of plain-word; pass --type github|git|url|local") {

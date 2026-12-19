@@ -36,6 +36,15 @@ artio plugin list    # plugins across all detected tools
 artio serve          # open the web UI
 ```
 
+Commands that change something take the tool to change:
+
+```sh
+artio marketplace add owner/repo --tool claude-code
+```
+
+The source can also be a git URL, the URL of a `marketplace.json` or a local
+folder (`./my-plugins`).
+
 `artio --help` lists the other commands (marketplaces, skills, MCP servers,
 update checks, config). Add `-o json` for machine-readable output.
 
