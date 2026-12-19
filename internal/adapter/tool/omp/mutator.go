@@ -87,9 +87,26 @@ func (p pluginPort) SetEnabled(ctx context.Context, id string, enabled bool) (do
 	return p.plugin(ctx, "disable", id)
 }
 
-// Update upgrades a plugin.
+// Update refreshes the plugin's marketplace, then upgrades the plugin. `omp
+// plugin upgrade` never refreshes it: it installs the version in the local
+// copy again, however old, and exits 0. A failed refresh stops there. The
+// result carries both commands. An npm plugin has no marketplace: omp
+// upgrades it from the registry.
 func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, error) {
-	return p.plugin(ctx, "upgrade", id)
+	if err := shared.CheckArg("plugin id", id); err != nil {
+		return domain.OpResult{}, err
+	}
+	_, mkt := shared.SplitPluginID(id)
+	if mkt == "" {
+		return p.plugin(ctx, "upgrade", id)
+	}
+	out, err := marketplacePort(p).Update(ctx, mkt)
+	if err != nil {
+		return out, err
+	}
+	res, err := p.plugin(ctx, "upgrade", id)
+	shared.AppendResult(&out, res)
+	return out, err
 }
 
 // Delete deletes a skill from <ConfigDir>/agent/skills (a symlink loses only

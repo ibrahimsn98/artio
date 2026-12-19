@@ -175,8 +175,7 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 		return out, err
 	}
 	res, err := p.codex(ctx, "plugin", "add", "--", id)
-	out.Commands = append(out.Commands, res.Commands...)
-	out.Output = domain.TailOutput(out.Output + res.Output)
+	shared.AppendResult(&out, res)
 	return out, err
 }
 

@@ -45,3 +45,10 @@ func run(ctx context.Context, o Options, c execx.Cmd) (domain.OpResult, error) {
 		return out, err // the runner's errors already name the command
 	}
 }
+
+// AppendResult adds r's commands and output to dst, for an action that runs
+// more than one command.
+func AppendResult(dst *domain.OpResult, r domain.OpResult) {
+	dst.Commands = append(dst.Commands, r.Commands...)
+	dst.Output = domain.TailOutput(dst.Output + r.Output)
+}

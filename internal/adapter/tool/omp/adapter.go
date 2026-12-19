@@ -134,7 +134,7 @@ func (a *Adapter) capabilities() domain.Capabilities {
 			domain.ActRemove:  cli("omp plugin uninstall <id>"),
 			domain.ActEnable:  cli("omp plugin enable <id>"),
 			domain.ActDisable: cli("omp plugin disable <id>"),
-			domain.ActUpdate:  cli("omp plugin upgrade <id>"),
+			domain.ActUpdate:  cli("omp plugin marketplace update <marketplace> (marketplace plugins only) && omp plugin upgrade <id>"),
 		},
 		domain.KindSkill: shared.SkillCaps(a.skillsDir()),
 		domain.KindMCP: {

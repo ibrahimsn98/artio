@@ -78,9 +78,13 @@ func TestOMP_MutationArgv(t *testing.T) {
 		{"plugin disable scoped npm", func(a *Adapter) (domain.OpResult, error) {
 			return a.Plugins().SetEnabled(ctx, "@scope/pkg", false)
 		}, []string{"plugin", "disable", "@scope/pkg"}},
-		{"plugin upgrade", func(a *Adapter) (domain.OpResult, error) {
-			return a.Plugins().Update(ctx, "gopls-lsp@official")
-		}, []string{"plugin", "upgrade", "gopls-lsp@official"}},
+		// An npm plugin has no marketplace to refresh: omp asks the registry.
+		{"plugin upgrade npm", func(a *Adapter) (domain.OpResult, error) {
+			return a.Plugins().Update(ctx, "superpowers")
+		}, []string{"plugin", "upgrade", "superpowers"}},
+		{"plugin upgrade scoped npm", func(a *Adapter) (domain.OpResult, error) {
+			return a.Plugins().Update(ctx, "@scope/pkg")
+		}, []string{"plugin", "upgrade", "@scope/pkg"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,6 +113,52 @@ func TestOMP_MutationArgv(t *testing.T) {
 	}
 }
 
+// `omp plugin upgrade` reads the local copy of the marketplace, however old,
+// so the copy is refreshed first.
+func TestOMP_PluginUpdate_RefreshesMarketplaceFirst(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	run.Responses = []execxtest.FakeResponse{
+		{Result: execx.Result{Stdout: "refreshed\n"}},
+		{Result: execx.Result{Stdout: "upgraded\n"}},
+	}
+	res, err := a.Plugins().Update(context.Background(), "gopls-lsp@official")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{a.o.Binary, "plugin", "marketplace", "update", "official"},
+		{a.o.Binary, "plugin", "upgrade", "gopls-lsp@official"},
+	}
+	var ran [][]string
+	for _, c := range run.CallLog() {
+		ran = append(ran, append([]string{c.Path}, c.Args...))
+	}
+	if !reflect.DeepEqual(ran, want) || !reflect.DeepEqual(res.Commands, want) {
+		t.Fatalf("ran %q, Commands = %q, want both %q", ran, res.Commands, want)
+	}
+	if res.Output != "refreshed\nupgraded\n" {
+		t.Fatalf("Output = %q, want both commands'", res.Output)
+	}
+}
+
+// After a failed refresh, `omp plugin upgrade` would install the old version
+// again and exit 0.
+func TestOMP_PluginUpdate_FailedRefreshStops(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	run.Responses = []execxtest.FakeResponse{{
+		Result: execx.Result{Stderr: "repository not found\n", ExitCode: 1},
+		Err:    &execx.ExitError{Cmd: []string{"omp"}, ExitCode: 1, Stderr: "repository not found\n"},
+	}}
+	res, err := a.Plugins().Update(context.Background(), "gopls-lsp@official")
+	var ce *domain.CommandError
+	if !errors.As(err, &ce) || ce.Stderr != "repository not found\n" {
+		t.Fatalf("err = %v, want the refresh's failure", err)
+	}
+	if calls := run.CallLog(); len(calls) != 1 || len(res.Commands) != 1 {
+		t.Fatalf("calls = %+v, Commands = %q, want only the refresh", calls, res.Commands)
+	}
+}
+
 func TestOMP_CapabilityCommandsMatchArgv(t *testing.T) {
 	a, _, _ := newTestAdapter(t)
 	caps := a.capabilities()
@@ -120,7 +170,7 @@ func TestOMP_CapabilityCommandsMatchArgv(t *testing.T) {
 		{"plugin", "remove"}:      "omp plugin uninstall <id>",
 		{"plugin", "enable"}:      "omp plugin enable <id>",
 		{"plugin", "disable"}:     "omp plugin disable <id>",
-		{"plugin", "update"}:      "omp plugin upgrade <id>",
+		{"plugin", "update"}:      "omp plugin marketplace update <marketplace> (marketplace plugins only) && omp plugin upgrade <id>",
 	}
 	for k, cmd := range want {
 		if got := caps.Get(domain.ResourceKind(k[0]), domain.Action(k[1])).Command; got != cmd {
@@ -141,9 +191,9 @@ func TestOMP_CLIRejectsUnsafeValues(t *testing.T) {
 		"plugin upgrade":     func(a *Adapter, v string) error { _, err := a.Plugins().Update(ctx, v); return err },
 	}
 	// Empty values would make marketplace update and plugin upgrade act on
-	// every item.
+	// every item. A bad ID with a good marketplace must not refresh it first.
 	for name, op := range ops {
-		for _, v := range []string{"", "-x", "--all", "a b", "a\tb", "a\nb", "a\x00b", "a\xffb"} {
+		for _, v := range []string{"", "-x", "--all", "a b", "a\tb", "a\nb", "a\x00b", "a\xffb", "-x@m", "a b@m"} {
 			t.Run(name+" "+strings.NewReplacer("\x00", "NUL", "\xff", "BAD").Replace(v), func(t *testing.T) {
 				a, _, run := newTestAdapter(t)
 				if err := op(a, v); !errors.Is(err, domain.ErrInvalidArgument) {

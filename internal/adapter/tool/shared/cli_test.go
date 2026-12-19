@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -139,5 +140,23 @@ func TestRunCLI_OtherErrorWrapped(t *testing.T) {
 	_, err := RunCLI(context.Background(), Options{Runner: fake}, "/bin/x", nil, "")
 	if !errors.Is(err, context.Canceled) || errors.Is(err, domain.ErrCommandFailed) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAppendResult(t *testing.T) {
+	dst := domain.OpResult{Commands: [][]string{{"a", "1"}}, Output: "first\n"}
+	AppendResult(&dst, domain.OpResult{Commands: [][]string{{"b"}, {"c"}}, Output: "second\n"})
+	if want := [][]string{{"a", "1"}, {"b"}, {"c"}}; !reflect.DeepEqual(dst.Commands, want) {
+		t.Errorf("Commands = %q, want %q", dst.Commands, want)
+	}
+	if dst.Output != "first\nsecond\n" {
+		t.Errorf("Output = %q, want both in order", dst.Output)
+	}
+
+	// The joined output is cut again: each part may be as long as allowed.
+	long := strings.Repeat("x", domain.MaxOutputBytes)
+	AppendResult(&dst, domain.OpResult{Output: long})
+	if dst.Output != long {
+		t.Errorf("Output has %d bytes, want the last %d", len(dst.Output), domain.MaxOutputBytes)
 	}
 }

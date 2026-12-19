@@ -101,7 +101,7 @@ func (p pluginPort) Update(ctx context.Context, id string) (domain.OpResult, err
 		return out, err
 	}
 	res, err := p.plugin(ctx, "update", id)
-	appendResult(&out, res)
+	shared.AppendResult(&out, res)
 	return out, err
 }
 
@@ -184,17 +184,17 @@ func (p mcpPort) Update(ctx context.Context, s domain.MCPServer) (domain.OpResul
 	secrets := secretsOf(s, orig)
 	var out domain.OpResult
 	res, err := p.removeMCP(ctx, s.Name, secrets)
-	appendResult(&out, res)
+	shared.AppendResult(&out, res)
 	if err != nil {
 		return out, err
 	}
 	res, addErr := p.addJSON(ctx, s, secrets)
-	appendResult(&out, res)
+	shared.AppendResult(&out, res)
 	if addErr == nil {
 		return out, nil
 	}
 	res, err = p.addJSON(ctx, orig, secrets)
-	appendResult(&out, res)
+	shared.AppendResult(&out, res)
 	if err != nil {
 		return out, fmt.Errorf("%w (restoring the previous %q also failed: %v)", addErr, s.Name, err) //nolint:errorlint // the add error is the one to match
 	}
@@ -251,10 +251,4 @@ func secretsOf(servers ...domain.MCPServer) []string {
 	}
 	slices.SortFunc(out, func(x, y string) int { return cmp.Compare(len(y), len(x)) })
 	return out
-}
-
-// appendResult adds r's commands and output to dst.
-func appendResult(dst *domain.OpResult, r domain.OpResult) {
-	dst.Commands = append(dst.Commands, r.Commands...)
-	dst.Output = domain.TailOutput(dst.Output + r.Output)
 }

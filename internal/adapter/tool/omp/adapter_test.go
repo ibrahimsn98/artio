@@ -127,7 +127,7 @@ func TestOMP_Info_Detected(t *testing.T) {
 			domain.ActRemove:  shared.CLI("omp plugin uninstall <id>"),
 			domain.ActEnable:  shared.CLI("omp plugin enable <id>"),
 			domain.ActDisable: shared.CLI("omp plugin disable <id>"),
-			domain.ActUpdate:  shared.CLI("omp plugin upgrade <id>"),
+			domain.ActUpdate:  shared.CLI("omp plugin marketplace update <marketplace> (marketplace plugins only) && omp plugin upgrade <id>"),
 		},
 		domain.KindSkill: shared.SkillCaps(filepath.Join(home, ".omp", "agent", "skills")),
 		domain.KindMCP: {
