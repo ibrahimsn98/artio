@@ -47,7 +47,7 @@ func (f *fakeRemote) LsRemote(_ context.Context, url, ref string) (string, error
 	return "", errNoAnswer
 }
 
-func (f *fakeRemote) FetchFile(_ context.Context, url, ref, path string) ([]byte, string, error) {
+func (f *fakeRemote) FetchFile(_ context.Context, url, ref, _, path string) ([]byte, string, error) {
 	key := url + "#" + ref + "#" + path
 	f.record("fetch " + key)
 	if s, ok := f.files[key]; ok {

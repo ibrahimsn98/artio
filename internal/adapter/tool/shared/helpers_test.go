@@ -88,7 +88,8 @@ func (r *recorder) calls() []execx.Cmd {
 }
 
 // fakeRemote is a concurrency-safe Remote. Keys: LsRemote "url#ref",
-// FetchFile "url#ref#path", HTTPGet the URL. Unknown keys give errNoFake.
+// FetchFile "url#ref#path", HTTPGet the URL. Unknown keys give errNoFake. A
+// FetchFile call is recorded with " in root" after it unless root is ".".
 type fakeRemote struct {
 	mu    sync.Mutex
 	shas  map[string]string
@@ -128,9 +129,13 @@ func (f *fakeRemote) LsRemote(_ context.Context, repoURL, ref string) (string, e
 	return "", errNoFake
 }
 
-func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, path string) ([]byte, string, error) {
+func (f *fakeRemote) FetchFile(_ context.Context, repoURL, ref, root, path string) ([]byte, string, error) {
 	key := repoURL + "#" + ref + "#" + path
-	if err := f.record("fetch " + key); err != nil {
+	call := "fetch " + key
+	if root != "." {
+		call += " in " + root
+	}
+	if err := f.record(call); err != nil {
 		return nil, "", err
 	}
 	if ff, ok := f.files[key]; ok {

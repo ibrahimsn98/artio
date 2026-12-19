@@ -34,7 +34,7 @@ type refResult struct {
 }
 
 // fileRef is a file to read from a remote repository at a ref.
-type fileRef struct{ url, ref, path string }
+type fileRef struct{ url, ref, root, path string }
 
 // fileResult is the outcome of one FetchFile.
 type fileResult struct {
@@ -84,7 +84,7 @@ func lsRemoteAll(ctx context.Context, r Remote, refs []gitRef) map[gitRef]refRes
 // a time.
 func fetchFileAll(ctx context.Context, r Remote, files []fileRef) map[fileRef]fileResult {
 	return resolveAll(files, func(k fileRef) fileResult {
-		data, sha, err := r.FetchFile(ctx, k.url, k.ref, k.path)
+		data, sha, err := r.FetchFile(ctx, k.url, k.ref, k.root, k.path)
 		return fileResult{data: data, sha: sha, err: err}
 	})
 }
@@ -240,16 +240,16 @@ type remoteManifest struct {
 //
 // A plugin kept in its marketplace's git repository (an entry whose source is
 // a relative path) is compared with the version Claude Code computes for it
-// there: its plugin.json version, else the entry's. The plugin.json files of
-// a marketplace's plugins are read in one Remote.FetchFiles call, at the
-// commit its manifest was read from. When neither declares a version, Claude
-// Code has none to compare either, so the plugin is compared by its files
-// instead: its installed copy (InstallPath) against its directory upstream,
-// listed with one Remote.ListTree call per marketplace. The same files make
-// it StateUpToDate; any difference leaves it StateUnknown, naming the files,
-// unless its version is derived from its commit and the marketplace moved
-// on: an update then replaces it, so it is StateAvailable (see
-// settleByFiles).
+// there: its plugin.json version, else the entry's. The plugin.json files of a
+// marketplace's plugins are read in one Remote.FetchFiles call, at the commit
+// its manifest was read from, through symlinks that stay in the repository.
+// When neither declares a version, Claude Code has none to compare either, so
+// the plugin is compared by its files instead: its installed copy
+// (InstallPath) against its directory upstream, listed with one
+// Remote.ListTree call per marketplace. The same files make it StateUpToDate;
+// any difference leaves it StateUnknown, naming the files, unless its version
+// is derived from its commit and the marketplace moved on: an update then
+// replaces it, so it is StateAvailable (see settleByFiles).
 //
 // A plugin kept in a local marketplace (a directory, or a manifest file whose
 // plugins resolve from two levels up) is compared the same way there, from
@@ -269,7 +269,9 @@ type remoteManifest struct {
 // declares a version is then decided by version (see settleByCommit): when
 // the commit moved, or no commit is recorded, by the version its plugin.json
 // declares upstream, else the entry's, so a new commit that keeps the version
-// is no update. A repository that does not answer leaves it StateUnknown.
+// is no update. Its plugin.json is read through symlinks that stay in the
+// plugin's own directory. A repository that does not answer leaves it
+// StateUnknown.
 //
 // Anything that cannot be decided is StateUnknown, with Error saying why: a
 // source that failed, or what was missing to compare; the check itself never
@@ -646,9 +648,11 @@ type upstreamWait struct {
 }
 
 // manifestRef is the plugin's upstream plugin.json: at the pinned commit,
-// else at the ref, where Claude Code reads it too.
+// else at the ref, where Claude Code reads it too. Claude Code installs only
+// the plugin's own directory, without the symlinks that leave it, so
+// plugin.json is not read through one.
 func (w upstreamWait) manifestRef() fileRef {
-	return fileRef{url: w.url, ref: cmp.Or(w.sha, w.ref), path: path.Join(w.path, pluginManifestPath)}
+	return fileRef{url: w.url, ref: cmp.Or(w.sha, w.ref), root: path.Clean(w.path), path: path.Join(w.path, pluginManifestPath)}
 }
 
 // resolveUpstream settles the plugins waiting on their upstream (see
@@ -810,7 +814,7 @@ func fetchClaudeManifest(ctx context.Context, o Options, src domain.MarketplaceS
 			return remoteManifest{err: errNoRemote}
 		}
 		repo = gitURL(src)
-		data, sha, err = o.Remote.FetchFile(ctx, repo, src.Ref, claudeManifestPath)
+		data, sha, err = o.Remote.FetchFile(ctx, repo, src.Ref, ".", claudeManifestPath)
 	case domain.SourceURL:
 		if o.Remote == nil {
 			return remoteManifest{err: errNoRemote}
