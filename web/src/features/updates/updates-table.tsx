@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useCheckUpdates } from "@/api/check-updates";
 import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
@@ -18,9 +17,12 @@ import { Switch } from "@/components/ui/switch";
 import { SHARED_SKILL_WARNING } from "@/features/skills/copy";
 import { supports, type Tab } from "@/lib/capabilities";
 import { TOOL_NAMES } from "@/lib/tool-names";
+import { CheckUpdatesButton } from "./check-updates-button";
 import { type UpdateStatus, updateColumns } from "./columns";
+import { summarize } from "./summary";
 
 type Tool = components["schemas"]["Tool"];
+type UpdateReport = components["schemas"]["UpdateReport"];
 
 export type UpdatesSearch = TableSearch & { all?: boolean };
 
@@ -58,23 +60,24 @@ function request(tool: Tool, item: UpdateStatus) {
   }
 }
 
-function CheckNow({ checkedAt }: { checkedAt?: string }) {
-  const check = useCheckUpdates();
+function EmptyUpdates({
+  report,
+  onDetails,
+}: {
+  report?: UpdateReport;
+  onDetails: () => void;
+}) {
+  if (!report?.checkedAt) return "Not checked yet.";
+  const { text, complete } = summarize(report.items);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="text-sm text-muted-foreground">
-        {checkedAt
-          ? `Last checked ${new Date(checkedAt).toLocaleString()}`
-          : "Never checked"}
-      </span>
-      <Button
-        variant="outline"
-        disabled={check.isPending}
-        onClick={() => check.mutate()}
-      >
-        {check.isPending ? "Checking..." : "Check now"}
-      </Button>
-    </div>
+    <>
+      {text}
+      {complete ? null : (
+        <Button variant="link" onClick={onDetails}>
+          Show details
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -121,12 +124,16 @@ export function UpdatesTable({
   const { all: _all, ...table } = search;
   const change = (next: TableSearch) =>
     onSearchChange(all ? { ...next, all } : next);
+  const showAll = () => onSearchChange({ ...table, all: true });
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold">Updates</h2>
-        <CheckNow checkedAt={updates.data?.checkedAt} />
+        <CheckUpdatesButton
+          label="Check now"
+          checkedAt={updates.data?.checkedAt}
+        />
       </div>
       <DataTable
         columns={updateColumns(actionsFor)}
@@ -136,14 +143,15 @@ export function UpdatesTable({
         onSearchChange={change}
         globalFilterPlaceholder="Filter updates"
         facets={facets}
+        emptyMessage={
+          <EmptyUpdates report={updates.data} onDetails={showAll} />
+        }
         toolbar={
           <div className="flex items-center gap-2">
             <Switch
               id="updates-all"
               checked={all}
-              onCheckedChange={(v) =>
-                onSearchChange(v ? { ...table, all: true } : { ...table })
-              }
+              onCheckedChange={(v) => (v ? showAll() : onSearchChange(table))}
             />
             <Label htmlFor="updates-all">Show unknown and errors</Label>
           </div>
