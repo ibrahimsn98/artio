@@ -18,6 +18,13 @@ Download a release binary for macOS or Linux (amd64 or arm64) from the
 [releases page](https://github.com/ibrahimsn98/artio/releases), unpack it and
 put `artio` on your `PATH`. Each release has a `checksums.txt`.
 
+On macOS, a binary downloaded with a browser is blocked at first, because it is
+not signed by Apple. Allow it with:
+
+```sh
+xattr -d com.apple.quarantine artio
+```
+
 Or install with Go:
 
 ```sh
