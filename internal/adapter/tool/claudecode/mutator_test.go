@@ -88,7 +88,14 @@ func TestClaude_MutationArgv(t *testing.T) {
 		}, []call{{args: []string{"plugin", "disable", "--scope", "user", "--", "p1@m1"}}}},
 		{"plugin update", func(a *Adapter) (domain.OpResult, error) {
 			return a.Plugins().Update(context.Background(), "p1@m1")
-		}, []call{{args: []string{"plugin", "update", "--scope", "user", "--", "p1@m1"}}}},
+		}, []call{
+			{args: []string{"plugin", "marketplace", "update", "--", "m1"}},
+			{args: []string{"plugin", "update", "--scope", "user", "--", "p1@m1"}},
+		}},
+		// No marketplace to refresh: claude finds the plugin by its name.
+		{"plugin update by bare name", func(a *Adapter) (domain.OpResult, error) {
+			return a.Plugins().Update(context.Background(), "p1")
+		}, []call{{args: []string{"plugin", "update", "--scope", "user", "--", "p1"}}}},
 		{"mcp add", func(a *Adapter) (domain.OpResult, error) {
 			return a.MCP().Add(context.Background(), domain.MCPServer{
 				Name: "web", Transport: domain.TransportHTTP, URL: "https://mcp.example.com/web",
@@ -225,6 +232,38 @@ func TestClaude_SkillUpdate_PluginAndUserSkills(t *testing.T) {
 	}
 }
 
+// A marketplace that cannot be refreshed fails the update: `claude plugin
+// update` would only warn, keep the installed version and exit 0.
+func TestClaude_PluginUpdate_FailedRefreshStops(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	run.Responses = []execxtest.FakeResponse{cmdFailure("Updating marketplace: m1...\n", "repository not found\n")}
+	res, err := a.Plugins().Update(context.Background(), "p1@m1")
+	var ce *domain.CommandError
+	if !errors.As(err, &ce) || ce.Stderr != "repository not found\n" {
+		t.Fatalf("err = %v, want the refresh's failure", err)
+	}
+	if calls := run.CallLog(); len(calls) != 1 {
+		t.Fatalf("calls = %+v, want only the refresh", calls)
+	}
+	if want := [][]string{{a.o.Binary, "plugin", "marketplace", "update", "--", "m1"}}; !reflect.DeepEqual(res.Commands, want) {
+		t.Fatalf("Commands = %q, want %q", res.Commands, want)
+	}
+}
+
+// The result of an update carries the output of both commands, also when
+// the second one fails.
+func TestClaude_PluginUpdate_KeepsBothOutputs(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	run.Responses = []execxtest.FakeResponse{
+		{Result: execx.Result{Stdout: "refreshed\n"}},
+		cmdFailure("", "needs a confirmation\n"),
+	}
+	res, err := a.Plugins().Update(context.Background(), "p1@m1")
+	if !errors.Is(err, domain.ErrCommandFailed) || res.Output != "refreshed\nneeds a confirmation\n" || len(res.Commands) != 2 {
+		t.Fatalf("res = %+v, err = %v; want the update's failure with both outputs", res, err)
+	}
+}
+
 func TestClaude_MutationRejectsBadArgs(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
@@ -274,6 +313,10 @@ func TestClaude_MutationRejectsBadArgs(t *testing.T) {
 		}, domain.ErrInvalidArgument},
 		{"plugin update with a control char", func(a *Adapter) error {
 			_, err := a.Plugins().Update(ctx, "p1\x00@m1")
+			return err
+		}, domain.ErrInvalidArgument},
+		{"plugin update with an option-like marketplace", func(a *Adapter) error {
+			_, err := a.Plugins().Update(ctx, "p1@--all")
 			return err
 		}, domain.ErrInvalidArgument},
 		{"plugin uninstall with a tab", func(a *Adapter) error {

@@ -114,7 +114,8 @@ export const tools: Tool[] = [
       },
       {
         action: "update",
-        command: "claude plugin update --scope user -- <id>",
+        command:
+          "claude plugin marketplace update -- <marketplace> && claude plugin update --scope user -- <id>",
         kind: "plugin",
         supported: true,
         via: "cli",

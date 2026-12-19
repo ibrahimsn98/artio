@@ -176,7 +176,9 @@ it("updates a plugin through a confirm with the real command", async () => {
   await user.click(await screen.findByRole("menuitem", { name: "Update" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(
-    within(dialog).getByText("claude plugin update --scope user -- p@m"),
+    within(dialog).getByText(
+      "claude plugin marketplace update -- m && claude plugin update --scope user -- p@m",
+    ),
   ).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Update" }));
   await waitFor(() => expect(bodies).toEqual(["p@m"]));
