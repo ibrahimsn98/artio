@@ -416,7 +416,8 @@ export const tools: Tool[] = [
       },
       {
         action: "update",
-        command: "omp plugin upgrade <id>",
+        command:
+          "omp plugin marketplace update <marketplace> (marketplace plugins only) && omp plugin upgrade <id>",
         kind: "plugin",
         supported: true,
         via: "cli",
