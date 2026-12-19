@@ -8,9 +8,14 @@ on:
 jobs:
   test:
     strategy:
+      # One system's result must not depend on whether the other could start.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # The repository variable MACOS_RUNNER, if set, sends the macOS job to the
+    # self-hosted runner with that label. Only for a private repository: in a
+    # public one, anyone's pull request could run code on that machine.
+    runs-on: ${{ matrix.os == 'macos-latest' && vars.MACOS_RUNNER || matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
