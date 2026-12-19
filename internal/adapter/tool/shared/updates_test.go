@@ -117,7 +117,7 @@ const m1Manifest = `{
 }`
 
 func plugin(id, version, commit string) domain.Plugin {
-	name, mkt := SplitPluginID(id)
+	name, mkt := domain.SplitPluginID(id)
 	return domain.Plugin{ID: id, Name: name, Marketplace: mkt, Version: version, CommitSHA: commit}
 }
 
