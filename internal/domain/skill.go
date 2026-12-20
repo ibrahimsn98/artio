@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // SkillOrigin says where a skill came from.
@@ -23,6 +24,13 @@ type SkillSource struct {
 	Commit string
 }
 
+// Usage is what a tool recorded about the use of a skill.
+type Usage struct {
+	LastUsed time.Time
+	// Count is the number of uses, at least 1.
+	Count int
+}
+
 // Skill is an installed skill.
 type Skill struct {
 	Name        string
@@ -38,6 +46,9 @@ type Skill struct {
 	// Enabled is nil when the tool has no enabled state.
 	Enabled *bool
 	Scope   Scope
+	// Usage is nil when the tool has no record of a use. That is not proof
+	// that the skill was never used.
+	Usage *Usage
 }
 
 // SkillDetail is a skill with its parsed SKILL.md.

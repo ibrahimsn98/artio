@@ -242,6 +242,81 @@ func TestClaude_Skills_OriginsAndOverrides(t *testing.T) {
 	}
 }
 
+// usageByPath maps each listed skill's path to its usage. Names are no key: a
+// user skill and a plugin's can share one.
+func usageByPath(t *testing.T, a *Adapter) map[string]*domain.Usage {
+	t.Helper()
+	skills, err := a.Skills().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]*domain.Usage, len(skills))
+	for _, s := range skills {
+		out[s.Path] = s.Usage
+	}
+	return out
+}
+
+func TestClaude_Skills_Usage(t *testing.T) {
+	a, home, _ := newTestAdapter(t)
+	userPS := filepath.Join(home, ".claude", "skills", "ps")
+	writeFile(t, filepath.Join(userPS, "SKILL.md"), "---\nname: ps\ndescription: Same name as the plugin's.\n---\n")
+	writeFile(t, filepath.Join(home, ".claude.json"), `{"skillUsage": {
+		"ps": {"usageCount": 1, "lastUsedAt": 1765800000000},
+		"p1:ps": {"usageCount": 12, "lastUsedAt": 1765886400123},
+		"p1:s1": {"usageCount": 3, "lastUsedAt": 1765886400000},
+		"removed": {"usageCount": 4, "lastUsedAt": 1765886400000}
+	}}`)
+	want := map[string]*domain.Usage{
+		userPS: {Count: 1, LastUsed: mustTime(t, "2025-12-15T12:00:00Z")},
+		filepath.Join(home, ".claude", "plugins", "cache", "m1", "p1", "1.0.0", "skills", "ps"): {
+			Count: 12, LastUsed: mustTime(t, "2025-12-16T12:00:00.123Z"),
+		},
+		filepath.Join(home, ".claude", "skills", "s1"): nil,
+		filepath.Join(home, ".claude", "skills", "s2"): nil,
+	}
+	if got := usageByPath(t, a); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// The record is Claude Code's own and undocumented: whatever becomes of it,
+// the skills and the MCP servers in the same file must still be listed.
+func TestClaude_Skills_UsageIsBestEffort(t *testing.T) {
+	for name, content := range map[string]string{
+		"no record":      `{"mcpServers": {"fs": {"command": "npx"}}}`,
+		"not an object":  `{"mcpServers": {"fs": {"command": "npx"}}, "skillUsage": [1]}`,
+		"entry of text":  `{"mcpServers": {"fs": {"command": "npx"}}, "skillUsage": {"s1": "often", "s2": {"usageCount": 1, "lastUsedAt": 1765886400000}}}`,
+		"time as text":   `{"mcpServers": {"fs": {"command": "npx"}}, "skillUsage": {"s1": {"usageCount": 1, "lastUsedAt": "today"}}}`,
+		"never used":     `{"mcpServers": {"fs": {"command": "npx"}}, "skillUsage": {"s1": {"usageCount": 0, "lastUsedAt": 1765886400000}}}`,
+		"without a time": `{"mcpServers": {"fs": {"command": "npx"}}, "skillUsage": {"s1": {"usageCount": 2}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, home, _ := newTestAdapter(t)
+			writeFile(t, filepath.Join(home, ".claude.json"), content)
+			usage := usageByPath(t, a)
+			if len(usage) != 3 {
+				t.Fatalf("%d skills, want 3", len(usage))
+			}
+			for path, u := range usage {
+				if u != nil {
+					t.Errorf("%s has usage %+v, want none", path, u)
+				}
+			}
+			if servers, err := a.MCP().List(context.Background()); err != nil || len(servers) != 1 {
+				t.Errorf("mcp servers = %v, %v; want one", servers, err)
+			}
+		})
+	}
+	t.Run("broken file", func(t *testing.T) {
+		a, home, _ := newTestAdapter(t)
+		writeFile(t, filepath.Join(home, ".claude.json"), `{"skillUsage": {`)
+		if usage := usageByPath(t, a); len(usage) != 3 {
+			t.Fatalf("%d skills, want 3", len(usage))
+		}
+	})
+}
+
 func TestClaude_Skills_Get(t *testing.T) {
 	a, _, _ := newTestAdapter(t)
 	d, err := a.Skills().Get(context.Background(), "ps")

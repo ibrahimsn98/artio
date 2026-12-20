@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -39,6 +40,14 @@ type marketplaceDTO struct {
 // project-scoped servers under "projects" are out of scope.
 type claudeJSONDTO struct {
 	MCPServers map[string]map[string]any `json:"mcpServers"`
+}
+
+// skillUsageDTO is one entry of .claude.json#skillUsage, Claude Code's own
+// record of the skills that the user or the model started.
+type skillUsageDTO struct {
+	UsageCount int `json:"usageCount"`
+	// LastUsedAt is in Unix milliseconds.
+	LastUsedAt int64 `json:"lastUsedAt"`
 }
 
 // installedPlugin is a user-scope install with the directory it lives in.
@@ -205,11 +214,41 @@ func readManifest(loc string) (m shared.MarketplaceManifest, ok bool, err error)
 	return m, true, nil
 }
 
+// skillUsage returns Claude Code's record of used skills by the name it gives
+// them (see usageName). It is best effort: the record is undocumented, so one
+// that is missing or looks different counts as no record.
+func (a *Adapter) skillUsage() map[string]domain.Usage {
+	var f struct {
+		SkillUsage map[string]skillUsageDTO `json:"skillUsage"`
+	}
+	if err := readJSON(a.claudeJSON, &f); err != nil {
+		return nil
+	}
+	out := make(map[string]domain.Usage, len(f.SkillUsage))
+	for name, u := range f.SkillUsage {
+		if u.UsageCount > 0 && u.LastUsedAt > 0 {
+			out[name] = domain.Usage{Count: u.UsageCount, LastUsed: time.UnixMilli(u.LastUsedAt).UTC()}
+		}
+	}
+	return out
+}
+
+// usageName is the name Claude Code records a skill's use under: a plugin's
+// skill as "plugin:skill", any other by its own name.
+func usageName(s domain.Skill) string {
+	if s.PluginID == "" {
+		return s.Name
+	}
+	plugin, _ := domain.SplitPluginID(s.PluginID)
+	return plugin + ":" + s.Name
+}
+
 // listSkills returns the user and shared-installer skills in
 // <ConfigDir>/skills, then each user-scope plugin's skills (read-only).
 // Plugin skills are best effort: when installed_plugins.json cannot be read
 // they are left out and the other skills are still listed. A skill is
-// disabled when settings.json#skillOverrides sets it "off".
+// disabled when settings.json#skillOverrides sets it "off". Usage comes from
+// .claude.json#skillUsage.
 func (a *Adapter) listSkills() ([]domain.Skill, error) {
 	set, err := a.readSettings()
 	if err != nil {
@@ -237,10 +276,14 @@ func (a *Adapter) listSkills() ([]domain.Skill, error) {
 			}
 		}
 	}
+	usage := a.skillUsage()
 	for i := range skills {
 		mode, _ := set.SkillOverrides[skills[i].Name].(string)
 		on := mode != "off"
 		skills[i].Enabled = &on
+		if u, ok := usage[usageName(skills[i])]; ok {
+			skills[i].Usage = &u
+		}
 	}
 	return skills, nil
 }
