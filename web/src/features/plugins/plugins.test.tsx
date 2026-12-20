@@ -500,3 +500,36 @@ it("offers to install when there are no plugins", async () => {
   await user.click(screen.getByRole("button", { name: "Install" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
 });
+
+it("updates a plugin straight from its version badge", async () => {
+  const update = {
+    tool: "claude-code",
+    kind: "plugin",
+    current: "1.0.0",
+    latest: "1.1.0",
+    state: "available",
+  };
+  usePlugins(
+    [
+      plugin({}),
+      plugin({ id: "ro@m", name: "ro", readOnly: true }),
+      plugin({ id: "far@m", name: "far", remote: true }),
+    ],
+    [
+      { ...update, ref: "foo@m" },
+      { ...update, ref: "ro@m" },
+      { ...update, ref: "far@m" },
+    ],
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  await user.click(
+    await screen.findByRole("button", { name: "Update foo: 1.0.0 → 1.1.0" }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText("Update foo@m in Claude Code.")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // What cannot be updated from here keeps a plain badge.
+  expect(badges("1.0.0 → 1.1.0")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: /^Update (ro|far)/ })).toBeNull();
+});

@@ -4,6 +4,7 @@ import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { StatusBadge } from "@/components/status-badge";
 import { Switch } from "@/components/ui/switch";
+import { shortRevision } from "@/lib/revision";
 
 export type Plugin = components["schemas"]["Plugin"];
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
@@ -14,12 +15,15 @@ export function pluginColumns({
   canToggle,
   onToggle,
   updateFor,
+  onUpdate,
   actionsFor,
 }: {
   descriptionFor: (p: Plugin) => string | undefined;
   canToggle: boolean;
   onToggle: (p: Plugin, enable: boolean) => void;
   updateFor: (p: Plugin) => UpdateStatus | undefined;
+  // Undefined for a plugin that cannot be updated from here.
+  onUpdate: (p: Plugin) => (() => void) | undefined;
   actionsFor: (p: Plugin) => RowAction[];
 }): DataTableColumn<Plugin>[] {
   return [
@@ -85,13 +89,26 @@ export function pluginColumns({
       accessorFn: (p) => (updateFor(p) ? "yes" : "no"),
       cell: ({ row }) => {
         const u = updateFor(row.original);
-        return u ? (
+        if (!u) return null;
+        const badge = (
           <StatusBadge state="available">
             <Revision value={u.current} />
             {" → "}
             <Revision value={u.latest} />
           </StatusBadge>
-        ) : null;
+        );
+        const update = onUpdate(row.original);
+        if (!update) return badge;
+        return (
+          <button
+            type="button"
+            onClick={update}
+            aria-label={`Update ${row.original.name}: ${shortRevision(u.current)} → ${shortRevision(u.latest)}`}
+            className="flex cursor-pointer rounded-full py-0.5 outline-none hover:opacity-75 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {badge}
+          </button>
+        );
       },
     },
     actionsColumn((r) => r.name, actionsFor),
