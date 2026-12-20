@@ -699,3 +699,80 @@ it("offers nothing in the sheet of a plugin that cannot be changed", async () =>
       .map((b) => b.textContent),
   ).toEqual(["Close"]);
 });
+
+async function openInstall(entries: unknown[]) {
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins", () => HttpResponse.json([])),
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json(entries),
+    ),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  await user.click(await screen.findByRole("button", { name: "Install" }));
+  return { user, dialog: await screen.findByRole("dialog") };
+}
+
+const entry = (over: Record<string, unknown>) => ({
+  name: "a",
+  marketplace: "m",
+  description: "Alpha tool",
+  version: "1.2.3",
+  category: "testing",
+  installed: false,
+  ...over,
+});
+
+it("narrows the catalog by category, and says how many are left", async () => {
+  const { user, dialog } = await openInstall([
+    entry({}),
+    entry({ name: "b", description: "Beta tool", category: "design" }),
+    entry({ name: "c", description: "Gamma tool", category: "design" }),
+    entry({ name: "d", category: "unused", installed: true }),
+  ]);
+  expect(await within(dialog).findByText("3 plugins")).toBeTruthy();
+  expect(within(dialog).getAllByText("1.2.3")).toHaveLength(3);
+
+  await user.click(within(dialog).getByRole("combobox", { name: "Category" }));
+  expect(
+    (await screen.findAllByRole("option")).map((o) => o.textContent),
+  ).toEqual(["All categories", "design", "testing"]);
+  await user.click(screen.getByRole("option", { name: "design" }));
+  expect(await within(dialog).findByText("2 of 3 plugins")).toBeTruthy();
+  expect(within(dialog).queryByText("Alpha tool")).toBeNull();
+
+  await user.type(
+    within(dialog).getByRole("searchbox", { name: "Search catalog" }),
+    "nothing like this",
+  );
+  expect(await within(dialog).findByText("No plugins match.")).toBeTruthy();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Clear filters" }),
+  );
+  expect(await within(dialog).findByText("3 plugins")).toBeTruthy();
+});
+
+it("has no category filter when it could not narrow anything", async () => {
+  const { dialog } = await openInstall([
+    entry({}),
+    entry({ name: "b", category: "" }),
+  ]);
+  expect(await within(dialog).findByText("2 plugins")).toBeTruthy();
+  expect(within(dialog).queryByRole("combobox")).toBeNull();
+});
+
+it.each([
+  {
+    name: "there is none",
+    entries: [],
+    text: "No plugins to install. Add a marketplace that has some.",
+  },
+  {
+    name: "all are installed",
+    entries: [entry({ installed: true })],
+    text: "Every plugin from your marketplaces is installed.",
+  },
+])("says why the catalog is empty when $name", async ({ entries, text }) => {
+  const { dialog } = await openInstall(entries);
+  expect(await within(dialog).findByText(text)).toBeTruthy();
+});
