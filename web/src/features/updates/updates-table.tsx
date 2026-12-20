@@ -22,6 +22,7 @@ import { TOOL_NAMES } from "@/lib/tool-names";
 import { CheckUpdatesButton } from "./check-updates-button";
 import { type UpdateStatus, updateColumns } from "./columns";
 import { summarize } from "./summary";
+import { UpdateAllButton } from "./update-all";
 
 type Tool = components["schemas"]["Tool"];
 type UpdateReport = components["schemas"]["UpdateReport"];
@@ -148,10 +149,13 @@ export function UpdatesTable({
       <PageHeader
         title="Updates"
         actions={
-          <CheckUpdatesButton
-            label="Check now"
-            checkedAt={updates.data?.checkedAt}
-          />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <CheckUpdatesButton
+              label="Check now"
+              checkedAt={updates.data?.checkedAt}
+            />
+            <UpdateAllButton />
+          </div>
         }
       />
       <DataTable

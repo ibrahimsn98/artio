@@ -11,8 +11,9 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-// jsdom does not implement scrollTo; the router calls it on navigation.
+// jsdom does not implement scrolling; the router and long lists use it.
 window.scrollTo = () => {};
+Element.prototype.scrollIntoView = () => {};
 
 // Node's Request rejects relative URLs; the browser resolves them against the
 // page origin. Do the same so the production client (baseUrl "/api/v1") works.

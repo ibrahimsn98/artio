@@ -477,3 +477,33 @@ it("a tab the tool lacks stays in view when its address is opened", async () => 
   const tab = await screen.findByRole("tab", { name: "Marketplaces" });
   expect(tab.dataset.state).toBe("active");
 });
+
+it("a running Update all stays in view when the page behind it changes", async () => {
+  const update = (ref: string) => ({
+    tool: "claude-code",
+    kind: "plugin",
+    ref,
+    current: "1",
+    latest: "2",
+    state: "available",
+  });
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json({ stale: false, items: [update("a"), update("b")] }),
+    ),
+    http.post(
+      "/api/v1/tools/claude-code/plugins/:id/update",
+      () => new Promise<never>(() => {}),
+    ),
+  );
+  const user = userEvent.setup();
+  const { router } = renderWithRouter("/updates");
+  await user.click(await screen.findByRole("button", { name: "Update all" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Update 2 items" }),
+  );
+  // As the browser's Back button does.
+  await router.navigate({ to: "/settings" });
+  expect(router.state.location.pathname).toBe("/settings");
+  expect(await screen.findByText("Updating 1 of 2: a")).toBeTruthy();
+});
