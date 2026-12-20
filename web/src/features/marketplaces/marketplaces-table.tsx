@@ -66,7 +66,10 @@ export function MarketplacesTable({
   const [adding, setAdding] = useState(false);
   const [active, setActive] = useState<{ m: Marketplace; op: Op } | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
 
   const actionsFor = (m: Marketplace): RowAction[] => {
     const actions: RowAction[] = [];

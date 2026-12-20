@@ -63,7 +63,10 @@ function ToolPage() {
   }
   const activeTab = tab;
   if (tools.isPending) return <Skeleton className="h-32 w-full" />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
   const tool = tools.data.find((t) => t.id === toolId);
   if (!tool) {
     return (

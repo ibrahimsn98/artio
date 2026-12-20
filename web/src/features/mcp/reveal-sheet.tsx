@@ -81,7 +81,10 @@ export function RevealSheet({
         {query.isPending ? (
           <Skeleton className="h-32 w-full" />
         ) : query.isError ? (
-          <ErrorState error={query.error} />
+          <ErrorState
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : (
           <div className="space-y-4">
             <Pairs title="Environment" values={server?.env} />

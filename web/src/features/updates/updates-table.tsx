@@ -95,8 +95,17 @@ export function UpdatesTable({
     item: UpdateStatus;
   } | null>(null);
 
-  if (updates.isError) return <ErrorState error={updates.error} />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (updates.isError)
+    return (
+      <ErrorState
+        error={updates.error}
+        onRetry={() => void updates.refetch()}
+      />
+    );
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
 
   const all = search.all === true;
   const toolOf = (id: string) => tools.data?.find((t) => t.id === id);

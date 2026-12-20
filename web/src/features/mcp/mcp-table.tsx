@@ -89,7 +89,10 @@ export function McpTable({ tool, search, onSearchChange }: TabViewProps) {
   const [active, setActive] = useState<{ s: McpServer; op: Op } | null>(null);
   const [revealing, setRevealing] = useState<string | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
 
   const canToggle =
     supports(tool, "mcp", "enable") && supports(tool, "mcp", "disable");

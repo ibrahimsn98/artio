@@ -74,7 +74,10 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   const [viewing, setViewing] = useState<string | null>(null);
   const [active, setActive] = useState<{ s: Skill; op: Op } | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
 
   const actionsFor = (s: Skill): RowAction[] => {
     const actions: RowAction[] = [];

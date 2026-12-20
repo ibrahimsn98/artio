@@ -83,6 +83,8 @@ it("renders unsupported state without fetching", async () => {
   expect(
     await screen.findByText("Pi doesn't support marketplaces."),
   ).toBeTruthy();
+  const instead = screen.getByRole("link", { name: "Go to plugins" });
+  expect(instead.getAttribute("href")).toBe("/tools/pi/plugins");
   await settle();
   rec.stop();
   expect(screen.queryByText("fetching view")).toBeNull();
@@ -132,6 +134,8 @@ it("undetected tool shows not-found copy", async () => {
   const notFound = await screen.findByText("Codex not found at ~/.codex.");
   // The full path stays one hover away.
   expect(notFound.getAttribute("title")).toBe("/Users/x/.codex");
+  const fix = screen.getByRole("link", { name: "Change its folder" });
+  expect(fix.getAttribute("href")).toBe("/settings");
   await user.click(screen.getByRole("tab", { name: "Skills" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Skills" }).dataset.state).toBe(

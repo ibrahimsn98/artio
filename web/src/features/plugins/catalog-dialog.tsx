@@ -160,7 +160,10 @@ function CatalogPicker({
         {catalog.isPending ? (
           <Skeleton className="h-16 w-full" />
         ) : catalog.isError ? (
-          <ErrorState error={catalog.error} />
+          <ErrorState
+            error={catalog.error}
+            onRetry={() => void catalog.refetch()}
+          />
         ) : entries.length === 0 ? (
           <p className="p-4 text-center text-sm text-muted-foreground">
             No plugins to install.

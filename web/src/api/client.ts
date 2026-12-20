@@ -21,6 +21,17 @@ export class ApiError extends Error {
   }
 }
 
+// The request got no answer at all: artio stopped, or was restarted on another
+// port. fetch reports that in different words in every browser.
+export class UnreachableError extends Error {
+  constructor() {
+    super("Can't reach artio. Is artio serve still running?");
+    this.name = "UnreachableError";
+  }
+}
+
+api.use({ onError: () => new UnreachableError() });
+
 function isProblem(v: unknown): v is Problem {
   return typeof v === "object" && v !== null && "title" in v && "status" in v;
 }

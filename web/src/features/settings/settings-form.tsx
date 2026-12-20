@@ -272,8 +272,17 @@ function SettingsForm({
 export function SettingsPage() {
   const settings = useQuery(settingsQuery());
   const tools = useQuery(toolsQuery());
-  if (settings.isError) return <ErrorState error={settings.error} />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (settings.isError)
+    return (
+      <ErrorState
+        error={settings.error}
+        onRetry={() => void settings.refetch()}
+      />
+    );
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Settings</h2>

@@ -94,7 +94,10 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   const [installing, setInstalling] = useState(false);
   const [active, setActive] = useState<{ p: Plugin; op: Op } | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
 
   const plugins = query.data ?? [];
   const reported = new Map(
