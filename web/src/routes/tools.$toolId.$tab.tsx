@@ -6,6 +6,7 @@ import { type TableSearch, tableSearchSchema } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { tabViews } from "@/components/tab-views";
+import { ToolFolder } from "@/components/tool-folder";
 import { ToolTile } from "@/components/tool-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,9 +15,10 @@ import {
   UnsupportedState,
 } from "@/components/unsupported-state";
 import { CheckUpdatesButton } from "@/features/updates/check-updates-button";
+import { uncheckedOf } from "@/features/updates/links";
 import { lastCheck } from "@/features/updates/summary";
+import { UpdateAllButton } from "@/features/updates/update-all";
 import { isTab, supports, TABS, type Tab, tabTitle } from "@/lib/capabilities";
-import { TOOL_NAMES } from "@/lib/tool-names";
 
 type Tool = components["schemas"]["Tool"];
 
@@ -28,27 +30,22 @@ export const Route = createFileRoute("/tools/$toolId/$tab")({
   component: ToolPage,
 });
 
-function CheckUpdates({ tool }: { tool: Tool }) {
+function UpdateActions({ tool }: { tool: Tool }) {
   const navigate = useNavigate();
   const updates = useQuery(updatesQuery());
   const items = (updates.data?.items ?? []).filter((i) => i.tool === tool.id);
   return (
-    <CheckUpdatesButton
-      label="Check updates"
-      tool={tool}
-      checkedAt={lastCheck(items)}
-      onDetails={() =>
-        void navigate({
-          to: "/updates",
-          // By state: what failed or is unknown comes before what is current.
-          search: {
-            all: true,
-            sort: "state:asc",
-            f: { tool: TOOL_NAMES[tool.id] },
-          },
-        })
-      }
-    />
+    <div className="flex flex-wrap items-center gap-2">
+      <CheckUpdatesButton
+        label="Check updates"
+        tool={tool}
+        checkedAt={lastCheck(items)}
+        onDetails={() =>
+          void navigate({ to: "/updates", search: uncheckedOf(tool.id) })
+        }
+      />
+      <UpdateAllButton only={tool.id} variant="outline" />
+    </div>
   );
 }
 
@@ -107,13 +104,8 @@ function ToolPage() {
       <PageHeader
         icon={<ToolTile id={tool.id} size="lg" />}
         title={tool.name}
-        subtitle={
-          <p title={tool.configDir}>
-            {tool.displayDir}
-            {tool.version ? ` · ${tool.version}` : ""}
-          </p>
-        }
-        actions={<CheckUpdates tool={tool} />}
+        subtitle={<ToolFolder tool={tool} />}
+        actions={<UpdateActions tool={tool} />}
       />
       <Tabs
         className="gap-4"

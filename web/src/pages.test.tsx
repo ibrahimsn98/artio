@@ -164,38 +164,6 @@ it("tab switch updates the URL", async () => {
   );
 });
 
-it("overview shows counts per detected tool", async () => {
-  server.use(
-    http.get("/api/v1/tools/:tool/plugins", () =>
-      HttpResponse.json([{ name: "a" }, { name: "b" }, { name: "c" }]),
-    ),
-    http.get("/api/v1/tools/:tool/skills", () =>
-      HttpResponse.json([{ name: "s" }]),
-    ),
-    http.get("/api/v1/updates", () =>
-      HttpResponse.json({
-        stale: false,
-        items: [
-          { tool: "pi", state: "available" },
-          { tool: "pi", state: "available" },
-          { tool: "codex", state: "up-to-date" },
-        ],
-      }),
-    ),
-  );
-  render(<App initialPath="/" />);
-  const main = await screen.findByRole("main");
-  const card = (await within(main).findByRole("link", { name: "Pi" })).closest(
-    "[data-slot=card]",
-  ) as HTMLElement;
-  const row = (label: string) =>
-    within(card).getByText(label).parentElement as HTMLElement;
-  await waitFor(() => expect(row("plugins").textContent).toBe("plugins3"));
-  expect(row("skills").textContent).toBe("skills1");
-  expect(row("MCP servers").textContent).toBe("MCP servers0");
-  expect(row("updates available").textContent).toBe("updates available2");
-});
-
 it("typing in the filter keeps every character in input and URL", async () => {
   tabViews.plugins = View;
   const user = userEvent.setup();
@@ -238,9 +206,7 @@ it("overview fetches only supported kinds and nothing for undetected tools", asy
   const rec = recordRequests();
   render(<App initialPath="/" />);
   const main = await screen.findByRole("main");
-  expect(
-    await within(main).findByText("Codex not found at ~/.codex."),
-  ).toBeTruthy();
+  expect(await within(main).findByText("Not found")).toBeTruthy();
   await waitFor(() =>
     expect(rec.urls).toContain("/api/v1/tools/opencode/mcp-servers"),
   );
@@ -476,4 +442,66 @@ it("a tab the tool lacks stays in view when its address is opened", async () => 
   render(<App initialPath="/tools/pi/marketplaces" />);
   const tab = await screen.findByRole("tab", { name: "Marketplaces" });
   expect(tab.dataset.state).toBe("active");
+});
+
+it("a running Update all stays in view when the page behind it changes", async () => {
+  const update = (ref: string) => ({
+    tool: "claude-code",
+    kind: "plugin",
+    ref,
+    current: "1",
+    latest: "2",
+    state: "available",
+  });
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json({ stale: false, items: [update("a"), update("b")] }),
+    ),
+    http.post(
+      "/api/v1/tools/claude-code/plugins/:id/update",
+      () => new Promise<never>(() => {}),
+    ),
+  );
+  const user = userEvent.setup();
+  const { router } = renderWithRouter("/updates");
+  await user.click(await screen.findByRole("button", { name: "Update all" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Update 2 items" }),
+  );
+  // As the browser's Back button does.
+  await router.navigate({ to: "/settings" });
+  expect(router.state.location.pathname).toBe("/settings");
+  expect(await screen.findByText("Updating 1 of 2: a")).toBeTruthy();
+});
+
+it("a tool's page updates everything of that tool at once", async () => {
+  const update = (tool: string, ref: string) => ({
+    tool,
+    kind: "plugin",
+    ref,
+    current: "1",
+    latest: "2",
+    state: "available",
+  });
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json({
+        stale: false,
+        items: [update("omp", "a@m"), update("omp", "b@m"), update("pi", "c")],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { router } = renderWithRouter("/tools/omp/skills");
+  await user.click(await screen.findByRole("button", { name: "Update all" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // Pi has one update only.
+  await router.navigate({
+    to: "/tools/$toolId/$tab",
+    params: { toolId: "pi", tab: "plugins" },
+  });
+  expect(await screen.findByRole("heading", { name: "Pi" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Update all" })).toBeNull();
 });

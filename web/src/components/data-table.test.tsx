@@ -217,3 +217,29 @@ it("has no filter when there is nothing to filter", () => {
   expect(screen.queryByRole("button", { expanded: false })).toBeNull();
   expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
 });
+
+it("keeps what is in a cell when its page renders again", () => {
+  // Every page makes its columns anew on each render.
+  const table = () => (
+    <DataTable
+      columns={[
+        {
+          accessorKey: "name",
+          header: "Name",
+          cell: ({ row }) => <button type="button">{row.original.name}</button>,
+        } satisfies DataTableColumn<Row>,
+      ]}
+      data={data}
+      isLoading={false}
+      search={{}}
+      onSearchChange={() => {}}
+      noun="thing"
+    />
+  );
+  const { rerender } = render(table());
+  const button = screen.getByRole("button", { name: "beta" });
+  button.focus();
+  rerender(table());
+  expect(screen.getByRole("button", { name: "beta" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+});

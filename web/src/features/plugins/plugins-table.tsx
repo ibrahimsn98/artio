@@ -143,23 +143,26 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   const canToggle =
     supports(tool, "plugins", "enable") && supports(tool, "plugins", "disable");
 
+  // Like the CLI, update is offered unless the report says up to date: some
+  // tools never know (Codex plugins from a Git marketplace stay unknown), and a
+  // plugin missing from the report has not been checked. A read-only plugin
+  // cannot be changed at all, and a remote one can only be uninstalled.
+  const updateAction = (p: Plugin) =>
+    !p.readOnly &&
+    !p.remote &&
+    reported.get(p.id)?.state !== "up-to-date" &&
+    supports(tool, "plugins", "update")
+      ? () => setActive({ p, op: "update" })
+      : undefined;
+
   const actionsFor = (p: Plugin): RowAction[] => {
     const actions: RowAction[] = [];
-    // Like the CLI, update is offered unless the report says up to date:
-    // some tools never know (Codex plugins from a Git marketplace stay
-    // unknown), and a plugin missing from the report has not been checked.
-    // A read-only plugin cannot be changed at all, and a remote one can only
-    // be uninstalled.
-    if (
-      !p.readOnly &&
-      !p.remote &&
-      reported.get(p.id)?.state !== "up-to-date" &&
-      supports(tool, "plugins", "update")
-    ) {
+    const update = updateAction(p);
+    if (update) {
       actions.push({
         label: "Update",
         icon: CircleArrowUpIcon,
-        onSelect: () => setActive({ p, op: "update" }),
+        onSelect: update,
       });
     }
     if (!p.readOnly && supports(tool, "plugins", "remove")) {
@@ -212,6 +215,7 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
           onToggle: (p, enable) =>
             setActive({ p, op: enable ? "enable" : "disable" }),
           updateFor: availableFor,
+          onUpdate: updateAction,
           actionsFor,
         })}
         data={plugins}

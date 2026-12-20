@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import type { OpResult } from "@/api/mutations";
 import {
   AlertDialog,
+  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -12,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 function MutationError({ error }: { error: ApiError | Error }) {
   const problem = error instanceof ApiError ? error.problem : undefined;
@@ -63,6 +65,7 @@ export function ConfirmActionDialog({
   // The mutation's pending flag updates asynchronously; this ref makes a
   // second click in the same tick a no-op.
   const inFlight = useRef(false);
+  const returnFocus = useReturnFocus();
   const pending = mutation.isPending;
 
   const close = () => {
@@ -95,7 +98,7 @@ export function ConfirmActionDialog({
         close();
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
@@ -121,9 +124,7 @@ export function ConfirmActionDialog({
         ) : null}
         {mutation.error ? <MutationError error={mutation.error} /> : null}
         <AlertDialogFooter>
-          <Button variant="outline" disabled={pending} onClick={close}>
-            Cancel
-          </Button>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <Button
             variant={destructive ? "destructive" : "default"}
             disabled={pending}

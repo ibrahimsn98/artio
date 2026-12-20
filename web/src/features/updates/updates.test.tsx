@@ -169,9 +169,8 @@ it("updates a plugin through a confirm with the real command", async () => {
   const user = userEvent.setup();
   renderWithClient(<Host />);
   await user.click(
-    await screen.findByRole("button", { name: "Actions for p@m" }),
+    await screen.findByRole("button", { name: "Update p@m for Claude Code" }),
   );
-  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(
     within(dialog).getByText(
@@ -193,16 +192,14 @@ it("offers update unless the item is up to date", async () => {
       ),
     ),
   );
-  const user = userEvent.setup();
   renderWithClient(<Host initial={{ all: true }} />);
   expect(await screen.findByText("current@m")).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: "Actions for current@m" }),
+    screen.queryByRole("button", { name: /^Update current@m/ }),
   ).toBeNull();
-  await user.click(
-    screen.getByRole("button", { name: "Actions for unknown@m" }),
-  );
-  expect(await screen.findByRole("menuitem", { name: "Update" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Update unknown@m for Claude Code" }),
+  ).toBeTruthy();
 });
 
 it("a skill update warns that it reaches every tool that links the skill", async () => {
@@ -214,9 +211,8 @@ it("a skill update warns that it reaches every tool that links the skill", async
   const user = userEvent.setup();
   renderWithClient(<Host />);
   await user.click(
-    await screen.findByRole("button", { name: "Actions for sk" }),
+    await screen.findByRole("button", { name: "Update sk for Claude Code" }),
   );
-  await user.click(await screen.findByRole("menuitem", { name: "Update" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(
     within(dialog).getByText(
@@ -332,4 +328,33 @@ it("filters by the state as it is shown", async () => {
   await user.type(screen.getByLabelText("Filter items"), "check failed");
   expect(screen.getByText("broken")).toBeTruthy();
   expect(screen.queryByText("weird")).toBeNull();
+});
+
+it("shows the state only among all items: without them it is always the same", async () => {
+  useReport();
+  const user = userEvent.setup();
+  // A link that sorts by the column that is not there.
+  renderWithClient(<Host initial={{ sort: "state:asc" }} />);
+  await screen.findByText("p@m");
+  const headers = () =>
+    screen.getAllByRole("columnheader").map((h) => h.textContent);
+  expect(headers()).not.toContain("State");
+  await user.click(screen.getByRole("switch", { name: "Show all items" }));
+  expect(headers()).toContain("State");
+});
+
+it("the confirm takes the keyboard focus and gives it back", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  const update = await screen.findByRole("button", {
+    name: "Update p@m for Claude Code",
+  });
+  await user.click(update);
+  const dialog = await screen.findByRole("alertdialog");
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(update));
 });

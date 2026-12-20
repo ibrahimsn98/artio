@@ -7,6 +7,7 @@ import type { TabViewProps } from "@/components/tab-views";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { UpdateAllProvider } from "@/features/updates/update-all";
 import { toolById } from "./fixtures";
 
 // Renders a tab view with a real query client and URL-less table search state.
@@ -30,7 +31,9 @@ export function renderTab(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <Host />
+          <UpdateAllProvider>
+            <Host />
+          </UpdateAllProvider>
         </TooltipProvider>
         <Toaster />
       </QueryClientProvider>
@@ -45,7 +48,9 @@ export function renderWithClient(ui: ReactNode) {
   const result = render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider>{ui}</TooltipProvider>
+        <TooltipProvider>
+          <UpdateAllProvider>{ui}</UpdateAllProvider>
+        </TooltipProvider>
         <Toaster />
       </QueryClientProvider>
     </ThemeProvider>,
