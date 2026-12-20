@@ -189,9 +189,10 @@ func (g *guard) originCheck(next http.Handler) http.Handler {
 // auth serves GET /auth?token=T. The first request with a valid T trades it
 // for a new random session id, set as the session cookie, and redirects to
 // the UI. Later requests with T redirect a browser that already holds a
-// session and refuse any other, so a leaked link (shell history, a shared
-// screen) is worthless once used. No answer repeats the token or the
-// session id. HEAD is refused so a link checker cannot spend the link.
+// session and refuse any other (refuseLogin), so a leaked link (shell
+// history, a shared screen) is worthless once used. No answer repeats the
+// token or the session id. HEAD is refused so a link checker cannot spend
+// the link.
 func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -200,7 +201,7 @@ func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 	}
 	l := g.matchLogin(r.URL.Query().Get("token"))
 	if l == nil {
-		writeProblem(w, kindUnauthorized, "invalid or missing token")
+		refuseLogin(w, r, "invalid or missing token")
 		return
 	}
 	session, err := g.claim(l)
@@ -213,7 +214,7 @@ func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		writeProblem(w, kindUnauthorized, msgLinkUsed)
+		refuseLogin(w, r, msgLinkUsed)
 		return
 	}
 	// No Secure attribute: the server speaks plain HTTP on loopback, and a
@@ -227,6 +228,17 @@ func (g *guard) auth(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 	})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// refuseLogin answers a link that opens nothing. A browser goes to the UI,
+// whose first API call fails without a session, so it shows how to sign in.
+// Everything else gets the 401 problem. Neither grants a session.
+func refuseLogin(w http.ResponseWriter, r *http.Request, detail string) {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	writeProblem(w, kindUnauthorized, detail)
 }
 
 const (
