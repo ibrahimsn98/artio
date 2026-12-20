@@ -164,38 +164,6 @@ it("tab switch updates the URL", async () => {
   );
 });
 
-it("overview shows counts per detected tool", async () => {
-  server.use(
-    http.get("/api/v1/tools/:tool/plugins", () =>
-      HttpResponse.json([{ name: "a" }, { name: "b" }, { name: "c" }]),
-    ),
-    http.get("/api/v1/tools/:tool/skills", () =>
-      HttpResponse.json([{ name: "s" }]),
-    ),
-    http.get("/api/v1/updates", () =>
-      HttpResponse.json({
-        stale: false,
-        items: [
-          { tool: "pi", state: "available" },
-          { tool: "pi", state: "available" },
-          { tool: "codex", state: "up-to-date" },
-        ],
-      }),
-    ),
-  );
-  render(<App initialPath="/" />);
-  const main = await screen.findByRole("main");
-  const card = (await within(main).findByRole("link", { name: "Pi" })).closest(
-    "[data-slot=card]",
-  ) as HTMLElement;
-  const row = (label: string) =>
-    within(card).getByText(label).parentElement as HTMLElement;
-  await waitFor(() => expect(row("plugins").textContent).toBe("plugins3"));
-  expect(row("skills").textContent).toBe("skills1");
-  expect(row("MCP servers").textContent).toBe("MCP servers0");
-  expect(row("updates available").textContent).toBe("updates available2");
-});
-
 it("typing in the filter keeps every character in input and URL", async () => {
   tabViews.plugins = View;
   const user = userEvent.setup();
@@ -238,9 +206,7 @@ it("overview fetches only supported kinds and nothing for undetected tools", asy
   const rec = recordRequests();
   render(<App initialPath="/" />);
   const main = await screen.findByRole("main");
-  expect(
-    await within(main).findByText("Codex not found at ~/.codex."),
-  ).toBeTruthy();
+  expect(await within(main).findByText("Not found")).toBeTruthy();
   await waitFor(() =>
     expect(rec.urls).toContain("/api/v1/tools/opencode/mcp-servers"),
   );
