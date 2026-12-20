@@ -105,6 +105,10 @@ Marketplaces, plugin enable/disable and MCP enable/disable depend on what the
 tool itself offers. artio shows only what a tool supports. The table is generated
 from `artio tools -o json` (see `internal/e2e/testdata/tools.golden`).
 
+For Claude Code, the skills page also shows when each skill was last used, so you
+can find the ones you no longer need. That comes from a record Claude Code keeps
+itself: artio never reads your conversations to work it out.
+
 Codex also installs plugins from your ChatGPT account, which its `config.toml`
 does not list. artio lists them from Codex's plugin cache and can only
 uninstall them: Codex installs them from the account, not from a marketplace.
