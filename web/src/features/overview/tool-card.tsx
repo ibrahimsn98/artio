@@ -113,7 +113,11 @@ export function ToolCard({
         ) : (
           <p className="px-4 py-3 text-muted-foreground">
             Installed somewhere else?{" "}
-            <Link to="/settings" className="text-link hover:underline">
+            <Link
+              to="/settings"
+              search={{ tool: tool.id }}
+              className="text-link hover:underline"
+            >
               Set its folder
             </Link>
           </p>

@@ -41,7 +41,9 @@ export function UndetectedState({ tool }: { tool: Tool }) {
         }
         action={
           <Button variant="outline" asChild>
-            <Link to="/settings">Change its folder</Link>
+            <Link to="/settings" search={{ tool: tool.id }}>
+              Change its folder
+            </Link>
           </Button>
         }
       >

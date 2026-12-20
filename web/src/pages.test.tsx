@@ -135,7 +135,7 @@ it("undetected tool shows not-found copy", async () => {
   // The full path stays one hover away.
   expect(notFound.getAttribute("title")).toBe("/Users/x/.codex");
   const fix = screen.getByRole("link", { name: "Change its folder" });
-  expect(fix.getAttribute("href")).toBe("/settings");
+  expect(fix.getAttribute("href")).toBe("/settings?tool=codex");
   await user.click(screen.getByRole("tab", { name: "Skills" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Skills" }).dataset.state).toBe(
@@ -504,4 +504,24 @@ it("a tool's page updates everything of that tool at once", async () => {
   });
   expect(await screen.findByRole("heading", { name: "Pi" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Update all" })).toBeNull();
+});
+
+it("a link to one tool's settings opens that section, and a wrong one none", async () => {
+  server.use(
+    http.get("/api/v1/settings", () =>
+      HttpResponse.json({
+        path: "/s.json",
+        port: 7777,
+        updateStaleAfter: "6h",
+        commandTimeout: "2m",
+        tools: {},
+      }),
+    ),
+  );
+  const { unmount } = render(<App initialPath="/settings?tool=codex" />);
+  const codex = () => screen.findByRole("button", { name: /^Codex / });
+  expect((await codex()).getAttribute("aria-expanded")).toBe("true");
+  unmount();
+  render(<App initialPath="/settings?tool=nope" />);
+  expect((await codex()).getAttribute("aria-expanded")).toBe("false");
 });

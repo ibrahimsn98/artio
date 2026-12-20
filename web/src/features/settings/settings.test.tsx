@@ -1,11 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
 import { tools } from "@/test/fixtures";
 import { renderWithClient } from "@/test/render";
 import { server } from "@/test/server";
-import { durationSchema, SettingsPage } from "./settings-form";
+import { SettingsPage } from "./settings-form";
+import { durationSchema, folderSchema, programSchema } from "./settings-schema";
 
 const saved = {
   path: "/home/u/.config/artio/settings.json",
@@ -14,6 +15,7 @@ const saved = {
   commandTimeout: "2m",
   tools: {
     codex: { configDir: "/custom/codex", binary: "", disabled: true },
+    pi: { configDir: "", binary: "/opt/pi", disabled: false },
   },
 };
 
@@ -61,22 +63,131 @@ it("settings validates durations", () => {
   }
 });
 
-it("shows the read-only path and binary help text", async () => {
+it("takes a full folder path, or none", () => {
+  for (const ok of ["", "/Users/me/.codex"]) {
+    expect(folderSchema.safeParse(ok).success, ok).toBe(true);
+  }
+  for (const bad of ["~/.codex", ".codex", "code/.codex"]) {
+    expect(folderSchema.safeParse(bad).success, bad).toBe(false);
+  }
+});
+
+it("takes a program by its full path or its name, or none", () => {
+  for (const ok of ["", "/opt/bin/codex", "codex-beta"]) {
+    expect(programSchema.safeParse(ok).success, ok).toBe(true);
+  }
+  for (const bad of ["~/bin/codex", "./codex", "bin/codex"]) {
+    expect(programSchema.safeParse(bad).success, bad).toBe(false);
+  }
+});
+
+const section = (name: string) =>
+  screen.findByRole("button", { name: new RegExp(`^${name} `) });
+
+const field = (label: string) =>
+  screen.getByLabelText(label) as HTMLInputElement;
+
+it("says where the settings are saved", async () => {
   useSettings();
   renderWithClient(<SettingsPage />);
-  const path = await screen.findByLabelText("Settings file");
-  expect((path as HTMLInputElement).value).toBe(saved.path);
-  expect((path as HTMLInputElement).readOnly).toBe(true);
+  expect(await screen.findByText(`Saved in ${saved.path}`)).toBeTruthy();
+});
+
+it("lists every tool with its state, closed until one is opened", async () => {
+  useSettings();
+  server.use(
+    http.get("/api/v1/tools", () =>
+      HttpResponse.json(
+        listed.map((t) => (t.id === "omp" ? { ...t, detected: false } : t)),
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<SettingsPage />);
+  for (const [name, state] of [
+    ["Claude Code", "~/.claude"],
+    ["Codex", "Off"],
+    ["OMP", "Not found"],
+    ["OpenCode", "~/.config/opencode"],
+    ["Pi", "~/.pi/agent"],
+  ] as const) {
+    const button = await section(name);
+    expect(within(button).getByText(state), name).toBeTruthy();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  }
+  expect(screen.queryByLabelText("Config directory")).toBeNull();
+
+  await user.click(await section("Codex"));
+  expect(field("Config directory").value).toBe("/custom/codex");
   expect(
-    await screen.findByText("artio runs this file for every Codex action."),
+    screen
+      .getByRole("switch", { name: "Manage Codex with artio" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+});
+
+it("opens the tool that a link names", async () => {
+  useSettings();
+  renderWithClient(<SettingsPage tool="pi" />);
+  expect((await section("Pi")).getAttribute("aria-expanded")).toBe("true");
+  expect(field("Program path").value).toBe("/opt/pi");
+  expect((await section("Codex")).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("offers to save or discard only while there is something to save", async () => {
+  const { puts } = useSettings();
+  const user = userEvent.setup();
+  renderWithClient(<SettingsPage />);
+  const port = (await screen.findByLabelText("Port")) as HTMLInputElement;
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+  await user.clear(port);
+  await user.type(port, "8080");
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(port.value).toBe("7777");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  // The button is gone, but the keyboard is still at the form.
+  const form = screen.getByRole("form", { name: "Settings" });
+  expect(document.activeElement).toBe(form);
+
+  await user.clear(port);
+  await user.type(port, "8080");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull(),
+  );
+  expect(puts).toHaveLength(1);
+  expect(document.activeElement).toBe(form);
+});
+
+it("opens a closed section that has a mistake, and goes to it", async () => {
+  const { puts } = useSettings();
+  const user = userEvent.setup();
+  renderWithClient(<SettingsPage />);
+  await user.click(await section("Pi"));
+  await user.clear(field("Program path"));
+  await user.type(field("Program path"), "~/bin/pi");
+  await user.click(await section("Pi"));
+  expect(screen.queryByLabelText("Program path")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByText(
+      "Enter a full path that starts with /, or just the program's name.",
+    ),
   ).toBeTruthy();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(field("Program path")),
+  );
+  expect(puts).toEqual([]);
 });
 
 it("rejects an invalid duration and port without saving", async () => {
   const { puts } = useSettings();
   const user = userEvent.setup();
   renderWithClient(<SettingsPage />);
-  const stale = await screen.findByLabelText("Update staleness");
+  const stale = await screen.findByLabelText("Check for updates again after");
   await user.clear(stale);
   await user.type(stale, "abc");
   const port = screen.getByLabelText("Port");
@@ -131,7 +242,7 @@ it("a save without a port change shows no banner but refreshes tools", async () 
   const { queryClient } = renderWithClient(<SettingsPage />);
   queryClient.setQueryData(["tool", "codex", "plugins"], []);
   queryClient.setQueryData(["updates"], { stale: false, items: [] });
-  const timeout = await screen.findByLabelText("Command timeout");
+  const timeout = await screen.findByLabelText("Stop a command after");
   await waitFor(() => expect(toolGets).toHaveLength(1));
   await user.clear(timeout);
   await user.type(timeout, "5m");
@@ -164,47 +275,49 @@ it("shows the server's error when saving fails", async () => {
   );
   const user = userEvent.setup();
   renderWithClient(<SettingsPage />);
-  await user.click(await screen.findByRole("button", { name: "Save" }));
-  expect(
-    (await screen.findAllByText("binary not executable")).length,
-  ).toBeGreaterThan(0);
+  await user.type(await screen.findByLabelText("Port"), "{Backspace}");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "binary not executable",
+  );
+  // Nothing was saved, so it can be tried again.
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
 });
 
 type SavedBody = { tools: Record<string, unknown> };
 
-it("renders an override section for every tool, listed or not", async () => {
-  useSettings();
-  renderWithClient(<SettingsPage />);
-  for (const name of ["Claude Code", "Codex", "OMP", "OpenCode", "Pi"]) {
-    expect(await screen.findByText(`Disable ${name}`)).toBeTruthy();
-  }
-  const codexDir = screen.getByLabelText("Config directory", {
-    selector: "#codex-configDir",
-  }) as HTMLInputElement;
-  expect(codexDir.value).toBe("/custom/codex");
-});
-
-it("a disabled tool keeps its override through an unrelated save and can be re-enabled", async () => {
+it("turns one tool off, and keeps every other tool's values", async () => {
   const { puts } = useSettings();
   const user = userEvent.setup();
   renderWithClient(<SettingsPage />);
-  const timeout = await screen.findByLabelText("Command timeout");
-  await user.clear(timeout);
-  await user.type(timeout, "5m");
+  await user.click(await section("OMP"));
+  const managed = screen.getByRole("switch", {
+    name: "Manage OMP with artio",
+  });
+  expect(managed.getAttribute("aria-checked")).toBe("true");
+  await user.click(managed);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(puts).toHaveLength(1));
+  const untouched = { configDir: "", binary: "", disabled: false };
+  expect((puts[0] as SavedBody).tools).toEqual({
+    ...saved.tools,
+    "claude-code": untouched,
+    omp: { ...untouched, disabled: true },
+    opencode: untouched,
+  });
+});
+
+it("a tool that is off keeps its folder, and can be turned on again", async () => {
+  const { puts } = useSettings();
+  const user = userEvent.setup();
+  renderWithClient(<SettingsPage tool="codex" />);
+  await section("Codex");
+  await user.click(
+    screen.getByRole("switch", { name: "Manage Codex with artio" }),
+  );
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(puts).toHaveLength(1));
   expect((puts[0] as SavedBody).tools.codex).toEqual({
-    configDir: "/custom/codex",
-    binary: "",
-    disabled: true,
-  });
-
-  const disabled = screen.getByRole("switch", { name: "Disable Codex" });
-  expect(disabled.getAttribute("aria-checked")).toBe("true");
-  await user.click(disabled);
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(puts).toHaveLength(2));
-  expect((puts[1] as SavedBody).tools.codex).toEqual({
     configDir: "/custom/codex",
     binary: "",
     disabled: false,
