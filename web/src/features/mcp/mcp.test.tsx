@@ -432,3 +432,29 @@ it("focusing a masked value selects it so typing replaces it", async () => {
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0]?.env).toEqual({ K: "sk-new", OTHER: MASK });
 });
+
+it.each(["Edit", "Reveal secrets"])(
+  "gives the focus back after %s",
+  async (action) => {
+    useList([api]);
+    server.use(
+      http.get("/api/v1/tools/claude-code/mcp-servers/api", () =>
+        HttpResponse.json(api),
+      ),
+    );
+    const user = userEvent.setup();
+    renderTab(McpTable, "claude-code");
+    await openActions(user, "api");
+    await user.click(await screen.findByRole("menuitem", { name: action }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Actions for api" }),
+      ),
+    );
+  },
+);

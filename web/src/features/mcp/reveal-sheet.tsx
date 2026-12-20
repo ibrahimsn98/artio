@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 function Pairs({
   title,
@@ -54,6 +55,7 @@ export function RevealSheet({
 }) {
   const qc = useQueryClient();
   const options = mcpServerQuery(toolId, name, { reveal: true });
+  const returnFocus = useReturnFocus();
   const query = useQuery(options);
   useEffect(
     () => () => {
@@ -73,7 +75,10 @@ export function RevealSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent className="overflow-auto p-4 sm:max-w-xl">
+      <SheetContent
+        onCloseAutoFocus={returnFocus}
+        className="overflow-auto p-4 sm:max-w-xl"
+      >
         <SheetHeader className="p-0">
           <SheetTitle>{name}</SheetTitle>
           <SheetDescription>Secrets are shown unmasked.</SheetDescription>

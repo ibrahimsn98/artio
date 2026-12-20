@@ -233,11 +233,9 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
           </EmptyState>
         }
       />
-      <CatalogDialog
-        tool={tool}
-        open={installing}
-        onOpenChange={setInstalling}
-      />
+      {installing ? (
+        <CatalogDialog tool={tool} onClose={() => setInstalling(false)} />
+      ) : null}
       {active ? (
         <PluginActionDialog
           tool={tool}

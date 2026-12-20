@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Tool = components["schemas"]["Tool"];
 
@@ -121,11 +122,13 @@ function AddConfirm({
   source,
   onBack,
   onDone,
+  returnFocus,
 }: {
   tool: Tool;
   source: Source;
   onBack: () => void;
   onDone: () => void;
+  returnFocus: (event: Event) => void;
 }) {
   return (
     <OpConfirm
@@ -147,40 +150,35 @@ function AddConfirm({
       confirmLabel="Add"
       onClose={onBack}
       onSuccess={onDone}
+      returnFocus={returnFocus}
     />
   );
 }
 
+// Mount it only while it is in use; it starts from fresh values each time.
 export function AddMarketplaceDialog({
   tool,
-  open,
-  onOpenChange,
+  onClose,
 }: {
   tool: Tool;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
 }) {
   const [source, setSource] = useState<Source | null>(null);
+  const returnFocus = useReturnFocus();
   const form = useForm<SourceForm>({
     resolver: zodResolver(marketplaceSourceSchema),
     defaultValues: { type: "github", value: "", ref: "" },
   });
 
-  const close = () => {
-    setSource(null);
-    form.reset();
-    onOpenChange(false);
-  };
-
   return (
     <>
       <Dialog
-        open={open && !source}
-        onOpenChange={(o) => {
-          if (!o) close();
+        open={!source}
+        onOpenChange={(open) => {
+          if (!open) onClose();
         }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={returnFocus}>
           <form
             noValidate
             onSubmit={form.handleSubmit((v) =>
@@ -259,7 +257,7 @@ export function AddMarketplaceDialog({
               />
             </FieldGroup>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
+              <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit">Continue</Button>
@@ -267,12 +265,13 @@ export function AddMarketplaceDialog({
           </form>
         </DialogContent>
       </Dialog>
-      {open && source ? (
+      {source ? (
         <AddConfirm
           tool={tool}
           source={source}
           onBack={() => setSource(null)}
-          onDone={close}
+          onDone={onClose}
+          returnFocus={returnFocus}
         />
       ) : null}
     </>

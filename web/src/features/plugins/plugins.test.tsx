@@ -550,3 +550,31 @@ it("gives the focus back to a row's menu when its confirm is cancelled", async (
     ),
   );
 });
+
+it("the install flow gives the focus back to its button, through both steps", async () => {
+  usePlugins([]);
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json(catalog),
+    ),
+    http.post("/api/v1/tools/claude-code/plugins", () => HttpResponse.json(ok)),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  const install = await screen.findByRole("button", { name: "Install" });
+  await user.click(install);
+  const choose = async () =>
+    user.click(await screen.findByRole("button", { name: /^c\b.*Gamma tool/ }));
+  await choose();
+  await screen.findByRole("alertdialog");
+  // Back to the list, which keeps the focus inside.
+  await user.keyboard("{Escape}");
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  await choose();
+  await user.click(await screen.findByRole("button", { name: "Install c" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(install));
+});

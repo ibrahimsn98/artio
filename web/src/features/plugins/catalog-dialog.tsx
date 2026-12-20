@@ -21,6 +21,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supports } from "@/lib/capabilities";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Tool = components["schemas"]["Tool"];
 type CatalogEntry = components["schemas"]["CatalogEntry"];
@@ -34,12 +35,14 @@ function InstallConfirm({
   title,
   onBack,
   onDone,
+  returnFocus,
 }: {
   tool: Tool;
   id: string;
   title: string;
   onBack: () => void;
   onDone: () => void;
+  returnFocus: (event: Event) => void;
 }) {
   return (
     <OpConfirm
@@ -60,6 +63,7 @@ function InstallConfirm({
       confirmLabel={title}
       onClose={onBack}
       onSuccess={onDone}
+      returnFocus={returnFocus}
     />
   );
 }
@@ -193,32 +197,27 @@ function CatalogPicker({
 
 // Install dialog: a catalog picker when the tool has marketplaces, otherwise
 // a free-text package field. Either way it chains to a confirm of `add`.
+// Mount it only while it is in use.
 export function CatalogDialog({
   tool,
-  open,
-  onOpenChange,
+  onClose,
 }: {
   tool: Tool;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
 }) {
   const [choice, setChoice] = useState<Choice | null>(null);
+  const returnFocus = useReturnFocus();
   const byCatalog = supports(tool, "marketplaces", "list");
-
-  const close = () => {
-    setChoice(null);
-    onOpenChange(false);
-  };
 
   return (
     <>
       <Dialog
-        open={open && !choice}
-        onOpenChange={(o) => {
-          if (!o) close();
+        open={!choice}
+        onOpenChange={(open) => {
+          if (!open) onClose();
         }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={returnFocus}>
           <DialogHeader>
             <DialogTitle>Install plugin</DialogTitle>
             <DialogDescription>
@@ -232,18 +231,19 @@ export function CatalogDialog({
           ) : (
             <PackageForm
               onChoose={(id) => setChoice({ id, title: `Install ${id}` })}
-              onCancel={close}
+              onCancel={onClose}
             />
           )}
         </DialogContent>
       </Dialog>
-      {open && choice ? (
+      {choice ? (
         <InstallConfirm
           tool={tool}
           id={choice.id}
           title={choice.title}
           onBack={() => setChoice(null)}
-          onDone={close}
+          onDone={onClose}
+          returnFocus={returnFocus}
         />
       ) : null}
     </>

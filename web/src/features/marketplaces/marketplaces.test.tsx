@@ -157,3 +157,14 @@ it("update action posts to the update endpoint", async () => {
   await user.click(await screen.findByRole("button", { name: "Update" }));
   await waitFor(() => expect(updated).toBe(1));
 });
+
+it("gives the focus back when adding is cancelled", async () => {
+  useList();
+  const user = userEvent.setup();
+  renderTab(MarketplacesTable, "claude-code");
+  const add = await screen.findByRole("button", { name: "Add marketplace" });
+  await user.click(add);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(add));
+});
