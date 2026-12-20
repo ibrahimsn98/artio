@@ -41,7 +41,11 @@ func newUpdateCheckCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return renderUpdates(d, cmd, report, false, "")
+			stale, err := d.App.Updates.Stale(cmd.Context(), report)
+			if err != nil {
+				return err
+			}
+			return renderUpdates(d, cmd, report, stale, "")
 		},
 	}
 	cmd.Flags().Bool("all", false, updateAllHelp)
@@ -63,7 +67,20 @@ func newUpdateListCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return renderUpdates(d, cmd, report, stale, staleNote(report, stale))
+			id, set, err := toolFlag(cmd)
+			if err != nil {
+				return err
+			}
+			note := staleNote(report, stale)
+			if set { // that tool may have been checked on its own since
+				part := report.For(id)
+				partStale, err := d.App.Updates.Stale(cmd.Context(), part)
+				if err != nil {
+					return err
+				}
+				note = staleNote(part, partStale)
+			}
+			return renderUpdates(d, cmd, report, stale, note)
 		},
 	}
 	cmd.Flags().Bool("all", false, updateAllHelp)
@@ -74,6 +91,8 @@ func newUpdateListCmd(d Deps) *cobra.Command {
 // cached report may be out of date, or "" when it is fresh.
 func staleNote(report domain.UpdateReport, stale bool) string {
 	switch {
+	case report.CheckedAt.IsZero() && len(report.Items) > 0:
+		return `Not every tool has been checked yet; run "artio update check".`
 	case report.CheckedAt.IsZero():
 		return `No update check has run yet; run "artio update check".`
 	case stale:
@@ -94,11 +113,12 @@ func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale
 		return err
 	}
 	all, _ := cmd.Flags().GetBool("all")
+	listed := report
+	if set {
+		listed = report.For(id)
+	}
 	var shown []domain.UpdateStatus
-	for _, it := range report.Items {
-		if set && it.Tool != id {
-			continue
-		}
+	for _, it := range listed.Items {
 		if it.State == domain.StateAvailable || all && (it.State == domain.StateUnknown || it.State == domain.StateError) {
 			shown = append(shown, it)
 		}
@@ -106,7 +126,7 @@ func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale
 	return render(d, outputFlag(cmd), apidto.UpdateReportToDTO(report, stale), func(w *tabwriter.Writer) {
 		if note != "" {
 			_, _ = fmt.Fprintln(w, note)
-			if report.CheckedAt.IsZero() && len(shown) == 0 {
+			if listed.CheckedAt.IsZero() && len(shown) == 0 {
 				return // nothing was checked, so nothing is up to date either
 			}
 		}

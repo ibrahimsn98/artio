@@ -513,8 +513,12 @@ export interface components {
             error?: string;
         };
         UpdateReport: {
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When every tool was last checked. A check of some tools moves only their items' checkedAt.
+             */
             checkedAt?: string;
+            /** @description Whether checkedAt is missing or older than the updateStaleAfter setting. */
             stale: boolean;
             items: components["schemas"]["UpdateStatus"][];
         };

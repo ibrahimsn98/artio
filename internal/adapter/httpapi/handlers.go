@@ -412,8 +412,11 @@ func (h *handlers) CheckUpdates(ctx context.Context, req apidto.CheckUpdatesRequ
 	if err != nil {
 		return nil, err
 	}
-	// A report that was just checked is fresh.
-	return apidto.CheckUpdates200JSONResponse(apidto.UpdateReportToDTO(report, false)), nil
+	stale, err := h.app.Updates.Stale(ctx, report)
+	if err != nil {
+		return nil, err
+	}
+	return apidto.CheckUpdates200JSONResponse(apidto.UpdateReportToDTO(report, stale)), nil
 }
 
 // GetSettings implements GET /settings.

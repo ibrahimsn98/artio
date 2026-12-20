@@ -732,8 +732,13 @@ components:
       type: object
       required: [items, stale]
       properties:
-        checkedAt: {type: string, format: date-time}
-        stale: {type: boolean}
+        checkedAt:
+          type: string
+          format: date-time
+          description: When every tool was last checked. A check of some tools moves only their items' checkedAt.
+        stale:
+          type: boolean
+          description: Whether checkedAt is missing or older than the updateStaleAfter setting.
         items:
           type: array
           items: {$ref: '#/components/schemas/UpdateStatus'}

@@ -108,6 +108,39 @@ func TestUpdateReport_Stale(t *testing.T) {
 	}
 }
 
+func TestUpdateReport_For(t *testing.T) {
+	full := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	later := full.Add(time.Hour)
+	r := UpdateReport{CheckedAt: full, Items: []UpdateStatus{
+		{Tool: ClaudeCode, Ref: "a", CheckedAt: full},
+		{Tool: Codex, Ref: "b", CheckedAt: later},
+		{Tool: Codex, Ref: "c", CheckedAt: full},
+		{Tool: OMP, Ref: "d"},
+	}}
+	for _, tc := range []struct {
+		tool ToolID
+		refs []string
+		at   time.Time
+	}{
+		{Codex, []string{"b", "c"}, later}, // checked on its own since
+		{ClaudeCode, []string{"a"}, full},
+		{OMP, []string{"d"}, full}, // an item without a time
+		{Pi, nil, full},
+	} {
+		got := r.For(tc.tool)
+		var refs []string
+		for _, it := range got.Items {
+			refs = append(refs, it.Ref)
+		}
+		if !reflect.DeepEqual(refs, tc.refs) || !got.CheckedAt.Equal(tc.at) {
+			t.Errorf("%s: items %v at %v, want %v at %v", tc.tool, refs, got.CheckedAt, tc.refs, tc.at)
+		}
+	}
+	if len(r.Items) != 4 || !r.CheckedAt.Equal(full) {
+		t.Fatal("receiver mutated")
+	}
+}
+
 func TestUpdateReport_Replace(t *testing.T) {
 	r := UpdateReport{Items: []UpdateStatus{
 		{Tool: ClaudeCode, Ref: "a"},
