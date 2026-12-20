@@ -308,3 +308,96 @@ it("shows the words for an image in a skill", async () => {
   expect(await within(sheet).findByText(/the diagram/)).toBeTruthy();
   expect(sheet.querySelector("img")).toBeNull();
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const used = (daysAgo: number, count = 12) => ({
+  // A minute more, so that a slow test still rounds to the same day.
+  lastUsedAt: new Date(Date.now() - daysAgo * DAY_MS - 60_000).toISOString(),
+  count,
+});
+const rowOf = (name: string) =>
+  screen.getByText(name).closest("tr") as HTMLElement;
+const names = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => within(r).getAllByRole("cell")[0]?.textContent);
+
+it("shows when each skill was last used", async () => {
+  useSkills([skill({ usage: used(3) }), skill({ name: "beta" })]);
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("alpha");
+  const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+  expect(headers).toEqual([
+    "Name",
+    "Description",
+    "Origin",
+    "Last used",
+    "Actions",
+  ]);
+  expect(within(rowOf("alpha")).getByText("3 days ago")).toBeTruthy();
+  // Not "never": the tool may have started its record later.
+  expect(within(rowOf("beta")).getByText("No recorded use")).toBeTruthy();
+});
+
+it("sorts by last use, with the skills nobody used first", async () => {
+  useSkills([
+    skill({ name: "old", usage: used(90) }),
+    skill({ name: "unused" }),
+    skill({ name: "new", usage: used(1) }),
+  ]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("old");
+  await user.click(screen.getByRole("button", { name: "Last used" }));
+  expect(names()).toEqual(["unused", "old", "new"]);
+  await user.click(screen.getByRole("button", { name: "Last used" }));
+  expect(names()).toEqual(["new", "old", "unused"]);
+});
+
+it("keeps a sort by last use from the address", async () => {
+  useSkills([
+    skill({ name: "old", usage: used(90) }),
+    skill({ name: "new", usage: used(1) }),
+  ]);
+  renderTab(SkillsTable, "claude-code", { sort: "used:desc" });
+  await screen.findByText("old");
+  expect(names()).toEqual(["new", "old"]);
+});
+
+it("does not search the time behind the last use", async () => {
+  useSkills([skill({ usage: used(3) })]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("alpha");
+  await user.type(screen.getByRole("textbox", { name: "Filter skills" }), "1");
+  expect(screen.getByText("No results.")).toBeTruthy();
+});
+
+it.each([
+  ["3 days ago (12 uses)", used(3)],
+  ["yesterday (1 use)", used(1, 1)],
+])("says in the sheet how often a skill was used: %s", async (text, usage) => {
+  useSkills([skill({ usage })]);
+  useDetail("Body");
+  const sheet = await openSheet(userEvent.setup());
+  expect(detail(sheet, "Last used")).toBe(text);
+});
+
+it("says in the sheet that a skill has no recorded use", async () => {
+  useSkills([skill({}), skill({ name: "beta", usage: used(3) })]);
+  useDetail("Body");
+  const sheet = await openSheet(userEvent.setup());
+  expect(detail(sheet, "Last used")).toBe("No recorded use");
+});
+
+// Saying "no recorded use" about every skill would make them all look safe to
+// delete.
+it("says nothing about use when the tool has no record", async () => {
+  useSkills([skill({}), skill({ name: "beta" })]);
+  useDetail("Body");
+  const sheet = await openSheet(userEvent.setup());
+  expect(screen.queryByText("Last used")).toBeNull();
+  expect(screen.queryByText("No recorded use")).toBeNull();
+  expect(within(sheet).getByText("Folder")).toBeTruthy();
+});

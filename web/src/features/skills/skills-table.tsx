@@ -18,6 +18,7 @@ import type { TabViewProps } from "@/components/tab-views";
 import { supports } from "@/lib/capabilities";
 import { ORIGIN_LABELS, ORIGINS, type Skill, skillColumns } from "./columns";
 import { SHARED_SKILL_WARNING } from "./copy";
+import { recordsUse } from "./last-used";
 
 // The sheet pulls in react-markdown and remark-gfm, so load it on first open.
 const SkillSheet = lazy(() =>
@@ -89,6 +90,7 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   const skills = query.data ?? [];
 
   const canView = supports(tool, "skills", "view");
+  const withLastUsed = recordsUse(skills);
   const actionsFor = (s: Skill): RowAction[] => {
     const actions: RowAction[] = [];
     if (canView) {
@@ -131,6 +133,7 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
       <DataTable
         columns={skillColumns({
           onOpen: canView ? setViewing : undefined,
+          withLastUsed,
           actionsFor,
         })}
         data={skills}
@@ -150,6 +153,7 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
           <SkillSheet
             toolId={tool.id}
             skill={viewing}
+            withLastUsed={withLastUsed}
             onClose={() => setViewing(null)}
           />
         </Suspense>

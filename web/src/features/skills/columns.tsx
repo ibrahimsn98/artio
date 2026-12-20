@@ -7,6 +7,7 @@ import {
 import { NameButton } from "@/components/name-button";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
+import { LastUsed } from "./last-used";
 
 export type Skill = components["schemas"]["Skill"];
 type Origin = Skill["origin"];
@@ -26,12 +27,23 @@ export function OriginBadge({ origin }: { origin: Origin }) {
 
 export function skillColumns({
   onOpen,
+  withLastUsed,
   actionsFor,
 }: {
   // Undefined when the tool cannot show a skill.
   onOpen?: (s: Skill) => void;
+  withLastUsed: boolean;
   actionsFor: (s: Skill) => RowAction[];
 }): DataTableColumn<Skill>[] {
+  const lastUsed: DataTableColumn<Skill> = {
+    id: "used",
+    header: "Last used",
+    meta: { className: columnClass.wideOnly },
+    // Skills without a recorded use come before the oldest use.
+    accessorFn: (s) => (s.usage ? Date.parse(s.usage.lastUsedAt) : 0),
+    enableGlobalFilter: false,
+    cell: ({ row }) => <LastUsed usage={row.original.usage} />,
+  };
   return [
     {
       accessorKey: "name",
@@ -62,6 +74,7 @@ export function skillColumns({
       header: "Origin",
       cell: ({ row }) => <OriginBadge origin={row.original.origin} />,
     },
+    ...(withLastUsed ? [lastUsed] : []),
     actionsColumn((r) => r.name, actionsFor),
   ];
 }
