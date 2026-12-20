@@ -1,4 +1,5 @@
 import {
+  type Cell,
   type ColumnDef,
   type ColumnFiltersState,
   columnFilteringFeature,
@@ -112,6 +113,17 @@ export type Facet = {
   title: string;
   options: { label: string; value: string }[];
 };
+
+// Calls the column's cell function, unlike the library's FlexRender, which makes
+// a component of it. Pages make their columns anew on each render, so React
+// would see new components and replace every cell, losing the focus in it.
+// A cell function cannot use hooks for this reason; a component in it can.
+function renderCell<T extends RowData>(
+  cell: Cell<typeof features, T>,
+): ReactNode {
+  const content = cell.column.columnDef.cell;
+  return typeof content === "function" ? content(cell.getContext()) : content;
+}
 
 const ALL = "__all__";
 const CELL_PADDING = "px-2.5 @2xl/table:px-3.5";
@@ -366,7 +378,7 @@ export function DataTable<T extends RowData>({
                         cell.column.columnDef.meta?.className,
                       )}
                     >
-                      <table.FlexRender cell={cell} />
+                      {renderCell(cell)}
                     </TableCell>
                   ))}
                 </TableRow>
