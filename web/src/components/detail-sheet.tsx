@@ -45,11 +45,12 @@ export function DetailSheet({
             </SheetTitle>
             {badges}
           </div>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
+          {/* In here because it can be long: it must not push the rest out. */}
           <SheetDescription className="wrap-anywhere">
             {description}
           </SheetDescription>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
           {children}
         </div>
         {actions ? (
@@ -64,7 +65,7 @@ export function DetailSheet({
 
 export function DetailList({ children }: { children: ReactNode }) {
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
+    <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 gap-y-2">
       {children}
     </dl>
   );
@@ -81,7 +82,7 @@ export function Detail({
   if (!children) return null;
   return (
     <>
-      <dt className="text-muted-foreground">{label}</dt>
+      <dt className="wrap-anywhere text-muted-foreground">{label}</dt>
       <dd className="wrap-anywhere">{children}</dd>
     </>
   );
