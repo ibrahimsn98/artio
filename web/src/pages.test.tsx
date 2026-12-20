@@ -468,6 +468,8 @@ it("tabs show how much is in them, and only what the tool has", async () => {
     "Skills1",
   );
   expect(screen.queryByRole("tab", { name: "Marketplaces" })).toBeNull();
+  // Its content can be reached by keyboard, so it is no stop of its own.
+  expect(screen.getByRole("tabpanel").tabIndex).toBe(-1);
 });
 
 it("a tab the tool lacks stays in view when its address is opened", async () => {

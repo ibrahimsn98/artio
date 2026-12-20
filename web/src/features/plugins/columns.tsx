@@ -47,7 +47,7 @@ export function pluginColumns({
     {
       accessorKey: "marketplace",
       header: "Marketplace",
-      meta: { className: columnClass.wideOnly },
+      meta: { className: columnClass.widestOnly },
     },
     {
       accessorKey: "version",
@@ -70,6 +70,7 @@ export function pluginColumns({
         // refetches after the confirmed command succeeded.
         return (
           <Switch
+            className="align-middle"
             checked={p.enabled}
             aria-label={`${p.enabled ? "Disable" : "Enable"} ${p.name}`}
             onCheckedChange={(next) => onToggle(p, next)}

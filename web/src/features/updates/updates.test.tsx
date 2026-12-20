@@ -310,3 +310,16 @@ it("shows a long revision shortened, with the full value in the title", async ()
   expect(screen.getByText("fedcba987654").getAttribute("title")).toBe(next);
   expect(screen.queryByText(sha)).toBeNull();
 });
+
+it("says under the name which tool and kind an update is for", async () => {
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(
+        report(false, [item({ tool: "omp", kind: "skill", ref: "pdf" })]),
+      ),
+    ),
+  );
+  renderWithClient(<Host />);
+  const name = await screen.findByText("pdf");
+  expect(within(name).getByText("OMP · skill")).toBeTruthy();
+});

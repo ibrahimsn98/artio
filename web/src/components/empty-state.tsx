@@ -27,7 +27,7 @@ export function EmptyState({
         <EmptyMedia variant="icon">
           <Icon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle className="text-base">{title}</EmptyTitle>
+        <EmptyTitle className="text-base text-foreground">{title}</EmptyTitle>
         {children ? <EmptyDescription>{children}</EmptyDescription> : null}
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}

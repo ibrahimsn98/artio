@@ -62,6 +62,7 @@ export function mcpColumns({
         // after the confirmed operation succeeded.
         return (
           <Switch
+            className="align-middle"
             checked={s.enabled}
             aria-label={`${s.enabled ? "Disable" : "Enable"} ${s.name}`}
             onCheckedChange={(next) => onToggle(s, next)}

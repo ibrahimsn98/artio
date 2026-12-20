@@ -187,6 +187,8 @@ it("clears every filter at once and keeps the sorting", async () => {
   expect(screen.getByText("No results.")).toBeTruthy();
   const [clear] = screen.getAllByRole("button", { name: "Clear filters" });
   await user.click(clear as HTMLElement);
+  // The button is gone: the keyboard goes on from the filter.
+  expect(document.activeElement).toBe(screen.getByLabelText("Filter things"));
   const names = screen
     .getAllByRole("row")
     .slice(1)

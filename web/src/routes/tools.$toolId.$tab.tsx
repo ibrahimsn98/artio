@@ -60,7 +60,7 @@ function TabCount({ tool, tab }: { tool: Tool; tab: Tab }) {
   return (
     <span
       aria-hidden="true"
-      className="rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground tabular-nums"
+      className="rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground tabular-nums max-sm:hidden"
     >
       {list.data.length}
     </span>
@@ -128,7 +128,7 @@ function ToolPage() {
       >
         <TabsList
           variant="line"
-          className="w-full justify-start gap-6 overflow-x-auto overflow-y-hidden border-b p-0 [scrollbar-width:none]"
+          className="w-full justify-start gap-3 overflow-x-auto sm:gap-4 lg:gap-6 overflow-y-hidden border-b p-0 [scrollbar-width:none]"
         >
           {tabs.map((t) => (
             <TabsTrigger
@@ -143,7 +143,7 @@ function ToolPage() {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value={activeTab}>
+        <TabsContent value={activeTab} tabIndex={-1}>
           {!tool.detected ? (
             <UndetectedState tool={tool} />
           ) : !supports(tool, activeTab, "list") ? (

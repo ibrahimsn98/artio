@@ -25,7 +25,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import {
@@ -99,8 +99,6 @@ export const columnClass = {
   wrap: "whitespace-normal wrap-anywhere",
   // A name next to a longer wrapping column, which would squeeze it.
   name: "whitespace-normal wrap-anywhere @2xl/table:min-w-40",
-  // A few short words: kept whole, on two lines in a narrow table.
-  words: "@max-2xl/table:whitespace-normal",
 };
 
 // Text of unknown length in a cell, cut after two lines. The clamp cannot go on
@@ -116,6 +114,7 @@ export type Facet = {
 };
 
 const ALL = "__all__";
+const CELL_PADDING = "px-2.5 @2xl/table:px-3.5";
 const SKELETON_ROWS = 5;
 
 function parseSort(sort: string | undefined): SortingState {
@@ -195,11 +194,16 @@ export function DataTable<T extends RowData>({
 
   const empty = !isLoading && data.length === 0;
   const filtered = !empty && (Boolean(search.q) || columnFilters.length > 0);
+  const filterInput = useRef<HTMLInputElement>(null);
   const clearFilters = (
     <Button
       variant="ghost"
       size="sm"
-      onClick={() => update({ q: undefined, f: undefined })}
+      onClick={() => {
+        update({ q: undefined, f: undefined });
+        // This button goes away: keep the keyboard's place.
+        filterInput.current?.focus();
+      }}
     >
       <XIcon aria-hidden="true" />
       Clear filters
@@ -212,64 +216,67 @@ export function DataTable<T extends RowData>({
 
   return (
     <div className="@container/table min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {empty ? null : (
-          <>
-            <div className="relative w-full max-w-xs">
-              <SearchIcon
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                className="pl-8.5"
-                placeholder={`Filter ${noun}s`}
-                aria-label={`Filter ${noun}s`}
-                value={search.q ?? ""}
-                onChange={(e) => update({ q: e.target.value })}
-              />
-            </div>
-            {facets?.map((facet) => {
-              const active = activeFacets[facet.columnId];
-              const label = facet.options.find(
-                (o) => o.value === active,
-              )?.label;
-              return (
-                <DropdownMenu key={facet.columnId}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn(
-                        label &&
-                          "border-transparent bg-primary-soft text-link hover:bg-primary-soft hover:text-link dark:bg-primary-soft dark:hover:bg-primary-soft",
-                      )}
-                    >
-                      {label ? `${facet.title}: ${label}` : facet.title}
-                      <ChevronDownIcon aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuRadioGroup
-                      value={active ?? ALL}
-                      onValueChange={(v) => setFacet(facet.columnId, v)}
-                    >
-                      <DropdownMenuRadioItem value={ALL}>
-                        All
-                      </DropdownMenuRadioItem>
-                      {facet.options.map((o) => (
-                        <DropdownMenuRadioItem key={o.value} value={o.value}>
-                          {o.label}
+      {empty && !toolbar ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          {empty ? null : (
+            <>
+              <div className="relative w-full max-w-xs">
+                <SearchIcon
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  ref={filterInput}
+                  className="pl-8.5"
+                  placeholder={`Filter ${noun}s`}
+                  aria-label={`Filter ${noun}s`}
+                  value={search.q ?? ""}
+                  onChange={(e) => update({ q: e.target.value })}
+                />
+              </div>
+              {facets?.map((facet) => {
+                const active = activeFacets[facet.columnId];
+                const label = facet.options.find(
+                  (o) => o.value === active,
+                )?.label;
+                return (
+                  <DropdownMenu key={facet.columnId}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className={cn(
+                          label &&
+                            "border-transparent bg-primary-soft text-link hover:bg-primary-soft hover:text-link dark:bg-primary-soft dark:hover:bg-primary-soft",
+                        )}
+                      >
+                        {label ? `${facet.title}: ${label}` : facet.title}
+                        <ChevronDownIcon aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuRadioGroup
+                        value={active ?? ALL}
+                        onValueChange={(v) => setFacet(facet.columnId, v)}
+                      >
+                        <DropdownMenuRadioItem value={ALL}>
+                          All
                         </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              );
-            })}
-          </>
-        )}
-        {filtered ? clearFilters : null}
-        {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
-      </div>
+                        {facet.options.map((o) => (
+                          <DropdownMenuRadioItem key={o.value} value={o.value}>
+                            {o.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                );
+              })}
+            </>
+          )}
+          {filtered ? clearFilters : null}
+          {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
+        </div>
+      )}
       <div className="overflow-x-auto rounded-xl border bg-card">
         <Table>
           <TableHeader>
@@ -287,7 +294,8 @@ export function DataTable<T extends RowData>({
                     <TableHead
                       key={header.id}
                       className={cn(
-                        "px-3.5 text-muted-foreground",
+                        CELL_PADDING,
+                        "text-muted-foreground",
                         header.column.columnDef.meta?.className,
                       )}
                     >
@@ -323,7 +331,10 @@ export function DataTable<T extends RowData>({
                   {leafColumns.map((column) => (
                     <TableCell
                       key={column.id}
-                      className={cn("px-3.5", column.columnDef.meta?.className)}
+                      className={cn(
+                        CELL_PADDING,
+                        column.columnDef.meta?.className,
+                      )}
                     >
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
@@ -351,7 +362,7 @@ export function DataTable<T extends RowData>({
                     <TableCell
                       key={cell.id}
                       className={cn(
-                        "px-3.5",
+                        CELL_PADDING,
                         cell.column.columnDef.meta?.className,
                       )}
                     >

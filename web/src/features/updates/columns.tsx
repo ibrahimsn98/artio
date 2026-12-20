@@ -31,7 +31,7 @@ export function updateColumns(
       id: "tool",
       header: "Tool",
       accessorFn: (u) => TOOL_NAMES[u.tool],
-      meta: { className: columnClass.words },
+      meta: { className: columnClass.wideOnly },
     },
     {
       accessorKey: "kind",
@@ -41,7 +41,16 @@ export function updateColumns(
     {
       accessorKey: "ref",
       header: "Ref",
-      meta: { className: `${columnClass.wrap} font-medium` },
+      meta: { className: columnClass.wrap },
+      cell: ({ row }) => (
+        <span className="font-medium">
+          {row.original.ref}
+          {/* Stands in for the columns a narrow table leaves out. */}
+          <span className="block font-normal text-muted-foreground @2xl/table:hidden">
+            {`${TOOL_NAMES[row.original.tool]} · ${row.original.kind}`}
+          </span>
+        </span>
+      ),
     },
     {
       accessorKey: "current",
