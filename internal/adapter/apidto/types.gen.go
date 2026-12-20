@@ -385,6 +385,9 @@ type Skill struct {
 
 	// Target Symlink target when symlink is true.
 	Target *string `json:"target,omitempty"`
+
+	// Usage What the tool itself recorded about the use of a skill. Omitted when it has no record of a use, which is not proof that there was none. Read for Claude Code only.
+	Usage *SkillUsage `json:"usage,omitempty"`
 }
 
 // SkillDetail defines model for SkillDetail.
@@ -406,6 +409,9 @@ type SkillDetail struct {
 
 	// Target Symlink target when symlink is true.
 	Target *string `json:"target,omitempty"`
+
+	// Usage What the tool itself recorded about the use of a skill. Omitted when it has no record of a use, which is not proof that there was none. Read for Claude Code only.
+	Usage *SkillUsage `json:"usage,omitempty"`
 }
 
 // SkillOrigin defines model for SkillOrigin.
@@ -416,6 +422,12 @@ type SkillSource struct {
 	Commit string `json:"commit"`
 	Repo   string `json:"repo"`
 	URL    string `json:"url"`
+}
+
+// SkillUsage What the tool itself recorded about the use of a skill. Omitted when it has no record of a use, which is not proof that there was none. Read for Claude Code only.
+type SkillUsage struct {
+	Count      int       `json:"count"`
+	LastUsedAt time.Time `json:"lastUsedAt"`
 }
 
 // SourceType defines model for SourceType.

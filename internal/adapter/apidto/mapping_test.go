@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,6 +183,25 @@ func TestMapping_ReadOnlyTypes(t *testing.T) {
 	}
 	_ = apidto.ToolToDTO(domain.Tool{ID: domain.Pi}, "")
 	_ = apidto.CatalogEntryToDTO(domain.CatalogEntry{Name: "c"})
+}
+
+func TestMapping_SkillUsage(t *testing.T) {
+	used := domain.Skill{Name: "s", Usage: &domain.Usage{
+		Count: 12, LastUsed: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}}
+	const want = `"usage":{"count":12,"lastUsedAt":"2026-01-02T03:04:05Z"}`
+	for name, dto := range map[string]any{
+		"skill":  apidto.SkillToDTO(used),
+		"detail": apidto.SkillDetailToDTO(domain.SkillDetail{Skill: used}),
+	} {
+		if b, err := json.Marshal(dto); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s = %s, %v; want it to contain %s", name, b, err, want)
+		}
+	}
+	// Left out, not zero: a tool without a record must not look unused.
+	if b, err := json.Marshal(apidto.SkillToDTO(domain.Skill{Name: "s"})); err != nil || strings.Contains(string(b), "usage") {
+		t.Errorf("skill without a record = %s, %v; want no usage", b, err)
+	}
 }
 
 // A compile-time check that the generated strict interface exposes the plugin

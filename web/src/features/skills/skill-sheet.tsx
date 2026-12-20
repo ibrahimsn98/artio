@@ -8,6 +8,7 @@ import { Revision } from "@/components/revision";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { OriginBadge, type Skill } from "./columns";
+import { LastUsed } from "./last-used";
 
 function show(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
@@ -64,10 +65,12 @@ function SkillBody({ body }: { body: string }) {
 export function SkillSheet({
   toolId,
   skill,
+  withLastUsed,
   onClose,
 }: {
   toolId: string;
   skill: Skill;
+  withLastUsed: boolean;
   onClose: () => void;
 }) {
   const query = useQuery(skillQuery(toolId, skill.name));
@@ -86,6 +89,9 @@ export function SkillSheet({
       onClose={onClose}
     >
       <DetailList>
+        <Detail label="Last used">
+          {withLastUsed ? <LastUsed usage={skill.usage} withCount /> : null}
+        </Detail>
         <Detail label="Plugin">{skill.pluginId}</Detail>
         <Detail label="Source">
           {source?.repo ? (

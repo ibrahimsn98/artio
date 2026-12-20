@@ -45,5 +45,51 @@
       "type": "http",
       "url": "https://issues.example.com/mcp/v1"
     }
+  },
+  "skillUsage": {
+    "pr-description": {
+      "usageCount": 48,
+      "lastUsedAt": "@AGO:2h@"
+    },
+    "code-review-kit:review-changes": {
+      "usageCount": 31,
+      "lastUsedAt": "@AGO:5h@"
+    },
+    "go-style": {
+      "usageCount": 64,
+      "lastUsedAt": "@AGO:26h@"
+    },
+    "flaky-tests": {
+      "usageCount": 9,
+      "lastUsedAt": "@AGO:75h@"
+    },
+    "sql-review": {
+      "usageCount": 12,
+      "lastUsedAt": "@AGO:150h@"
+    },
+    "pdf-tools": {
+      "usageCount": 5,
+      "lastUsedAt": "@AGO:290h@"
+    },
+    "docs-writer:write-docs": {
+      "usageCount": 7,
+      "lastUsedAt": "@AGO:520h@"
+    },
+    "refactor-safely": {
+      "usageCount": 15,
+      "lastUsedAt": "@AGO:800h@"
+    },
+    "long-form-docs": {
+      "usageCount": 2,
+      "lastUsedAt": "@AGO:1700h@"
+    },
+    "meeting-summary": {
+      "usageCount": 1,
+      "lastUsedAt": "@AGO:4100h@"
+    },
+    "git-rescue": {
+      "usageCount": 3,
+      "lastUsedAt": "@AGO:9500h@"
+    }
   }
 }
