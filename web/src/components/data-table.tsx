@@ -84,10 +84,14 @@ export type DataTableColumn<T extends RowData> = ColumnDef<typeof features, T>;
 export const columnClass = {
   // Secondary: left out of a narrow table.
   wideOnly: "hidden @2xl/table:table-cell",
-  // The row's name: whole in a wide table, wrapped in a narrow one.
-  name: "@max-2xl/table:whitespace-normal @max-2xl/table:wrap-anywhere",
-  // Any other text of unknown length.
+  // The first to go, where the other columns need the room more.
+  widestOnly: "hidden @4xl/table:table-cell",
+  // Text of unknown length. It wraps only once the table has no room left.
   wrap: "whitespace-normal wrap-anywhere",
+  // A name next to a longer wrapping column, which would squeeze it.
+  name: "whitespace-normal wrap-anywhere @2xl/table:min-w-40",
+  // A few short words: kept whole, on two lines in a narrow table.
+  words: "@max-2xl/table:whitespace-normal",
 };
 
 // Text of unknown length in a cell, cut after two lines. The clamp cannot go on
@@ -244,9 +248,9 @@ export function DataTable<T extends RowData>({
                         <Button
                           variant="ghost"
                           size="sm"
-                          // Cancels its own padding: the label starts where
-                          // the cells' text does.
-                          className="-ml-2.5"
+                          // Cancels its own padding and border: the label
+                          // starts where the cells' text does.
+                          className="-ml-2.75"
                           onClick={() => toggleSort(header.column.id)}
                         >
                           <table.FlexRender header={header} />

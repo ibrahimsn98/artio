@@ -16,7 +16,7 @@ function StateCell({ item }: { item: UpdateStatus }) {
         {item.state}
       </Badge>
       {item.error ? (
-        <p className="max-w-xs whitespace-normal break-words text-xs text-muted-foreground">
+        <p className="max-w-xs whitespace-normal wrap-anywhere text-xs text-muted-foreground">
           {item.error}
         </p>
       ) : null}
@@ -29,16 +29,21 @@ export function updateColumns(
 ): DataTableColumn<UpdateStatus>[] {
   return [
     // By id: a disabled tool has no GET /tools row, its cached items do.
-    { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
+    {
+      id: "tool",
+      header: "Tool",
+      accessorFn: (u) => TOOL_NAMES[u.tool],
+      meta: { className: columnClass.words },
+    },
     {
       accessorKey: "kind",
       header: "Kind",
-      meta: { className: columnClass.wideOnly },
+      meta: { className: columnClass.widestOnly },
     },
     {
       accessorKey: "ref",
       header: "Ref",
-      meta: { className: columnClass.name },
+      meta: { className: columnClass.wrap },
     },
     {
       accessorKey: "current",

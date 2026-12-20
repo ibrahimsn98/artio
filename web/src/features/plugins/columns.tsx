@@ -24,7 +24,7 @@ export function pluginColumns({
     {
       accessorKey: "name",
       header: "Name",
-      meta: { className: columnClass.name },
+      meta: { className: columnClass.wrap },
     },
     {
       accessorKey: "marketplace",
