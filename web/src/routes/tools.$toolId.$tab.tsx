@@ -44,7 +44,7 @@ function UpdateActions({ tool }: { tool: Tool }) {
           void navigate({ to: "/updates", search: uncheckedOf(tool.id) })
         }
       />
-      <UpdateAllButton only={tool.id} />
+      <UpdateAllButton only={tool.id} variant="outline" />
     </div>
   );
 }
