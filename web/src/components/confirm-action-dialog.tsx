@@ -47,6 +47,7 @@ export function ConfirmActionDialog({
   confirmLabel,
   mutation,
   onSuccess,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -61,11 +62,13 @@ export function ConfirmActionDialog({
   mutation: UseMutationResult<OpResult, ApiError | Error, void>;
   // Defaults to closing the dialog; flows that chain dialogs override it.
   onSuccess?: () => void;
+  // For a later step of a flow, whose own opener is gone: the first step's.
+  returnFocus?: (event: Event) => void;
 }) {
   // The mutation's pending flag updates asynchronously; this ref makes a
   // second click in the same tick a no-op.
   const inFlight = useRef(false);
-  const returnFocus = useReturnFocus();
+  const returnToOpener = useReturnFocus();
   const pending = mutation.isPending;
 
   const close = () => {
@@ -98,7 +101,7 @@ export function ConfirmActionDialog({
         close();
       }}
     >
-      <AlertDialogContent onCloseAutoFocus={returnFocus}>
+      <AlertDialogContent onCloseAutoFocus={returnFocus ?? returnToOpener}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

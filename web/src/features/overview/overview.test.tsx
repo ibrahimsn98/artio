@@ -193,7 +193,7 @@ it("offers to set the folder of a tool that was not found", async () => {
     within(card)
       .getByRole("link", { name: "Set its folder" })
       .getAttribute("href"),
-  ).toBe("/settings");
+  ).toBe("/settings?tool=codex");
 });
 
 it("keeps the tools in view when the updates cannot be loaded", async () => {

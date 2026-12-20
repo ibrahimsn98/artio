@@ -1,16 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { mcpServerQuery } from "@/api/queries";
+import { Detail, DetailList, DetailSheet } from "@/components/detail-sheet";
 import { ErrorState } from "@/components/error-state";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 
 function Pairs({
   title,
@@ -22,20 +15,15 @@ function Pairs({
   const entries = Object.entries(values ?? {});
   if (entries.length === 0) return null;
   return (
-    <section className="space-y-1">
-      <h3 className="text-sm font-medium">{title}</h3>
-      <Table aria-label={title}>
-        <TableBody>
-          {entries.map(([key, value]) => (
-            <TableRow key={key}>
-              <TableCell className="font-medium">{key}</TableCell>
-              <TableCell className="whitespace-normal break-all font-mono text-xs">
-                {value}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <section className="space-y-2">
+      <h3 className="font-semibold">{title}</h3>
+      <DetailList>
+        {entries.map(([key, value]) => (
+          <Detail key={key} label={key}>
+            <span className="font-mono text-xs">{value}</span>
+          </Detail>
+        ))}
+      </DetailList>
     </section>
   );
 }
@@ -67,44 +55,32 @@ export function RevealSheet({
   const server = query.data;
   const extra = server?.extra;
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <DetailSheet
+      title={name}
+      description="Secrets are shown unmasked."
+      onClose={onClose}
     >
-      <SheetContent className="overflow-auto p-4 sm:max-w-xl">
-        <SheetHeader className="p-0">
-          <SheetTitle>{name}</SheetTitle>
-          <SheetDescription>Secrets are shown unmasked.</SheetDescription>
-        </SheetHeader>
-        {query.isPending ? (
-          <Skeleton className="h-32 w-full" />
-        ) : query.isError ? (
-          <ErrorState
-            error={query.error}
-            onRetry={() => void query.refetch()}
-          />
-        ) : (
-          <div className="space-y-4">
-            <Pairs title="Environment" values={server?.env} />
-            <Pairs title="Headers" values={server?.headers} />
-            {extra && Object.keys(extra).length > 0 ? (
-              <section className="space-y-1">
-                <h3 className="text-sm font-medium">Extra</h3>
-                <pre className="overflow-auto rounded bg-muted p-2 text-xs">
-                  {JSON.stringify(extra, null, 2)}
-                </pre>
-              </section>
-            ) : null}
-            {!server?.env && !server?.headers && !extra ? (
-              <p className="text-sm text-muted-foreground">
-                This server has no secrets.
-              </p>
-            ) : null}
-          </div>
-        )}
-      </SheetContent>
-    </Sheet>
+      {query.isPending ? (
+        <Skeleton className="h-32 w-full" />
+      ) : query.isError ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : (
+        <>
+          <Pairs title="Environment" values={server?.env} />
+          <Pairs title="Headers" values={server?.headers} />
+          {extra && Object.keys(extra).length > 0 ? (
+            <section className="space-y-2">
+              <h3 className="font-semibold">Extra</h3>
+              <pre className="overflow-auto rounded-lg bg-muted p-3 text-xs">
+                {JSON.stringify(extra, null, 2)}
+              </pre>
+            </section>
+          ) : null}
+          {!server?.env && !server?.headers && !extra ? (
+            <p className="text-muted-foreground">This server has no secrets.</p>
+          ) : null}
+        </>
+      )}
+    </DetailSheet>
   );
 }

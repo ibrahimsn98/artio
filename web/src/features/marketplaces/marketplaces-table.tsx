@@ -123,11 +123,9 @@ export function MarketplacesTable({
           </EmptyState>
         }
       />
-      <AddMarketplaceDialog
-        tool={tool}
-        open={adding}
-        onOpenChange={setAdding}
-      />
+      {adding ? (
+        <AddMarketplaceDialog tool={tool} onClose={() => setAdding(false)} />
+      ) : null}
       {active ? (
         <MarketplaceActionDialog
           tool={tool}

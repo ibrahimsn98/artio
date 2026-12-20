@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import { KvEditor } from "./kv-editor";
 import {
   fromMcpServer,
@@ -57,12 +58,14 @@ function SaveConfirm({
   editing,
   onBack,
   onDone,
+  returnFocus,
 }: {
   tool: Tool;
   body: McpServer;
   editing: boolean;
   onBack: () => void;
   onDone: () => void;
+  returnFocus: (event: Event) => void;
 }) {
   return (
     <OpConfirm
@@ -94,6 +97,7 @@ function SaveConfirm({
       confirmLabel={editing ? "Save" : "Add"}
       onClose={onBack}
       onSuccess={onDone}
+      returnFocus={returnFocus}
     />
   );
 }
@@ -110,6 +114,7 @@ export function McpFormDialog({
   onClose: () => void;
 }) {
   const editing = server !== undefined;
+  const returnFocus = useReturnFocus();
   const [body, setBody] = useState<McpServer | null>(null);
   const form = useForm<McpFormInput, unknown, McpFormValues>({
     resolver: zodResolver(mcpFormSchema),
@@ -126,7 +131,10 @@ export function McpFormDialog({
           if (!open) onClose();
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-auto">
+        <DialogContent
+          onCloseAutoFocus={returnFocus}
+          className="max-h-[90vh] overflow-auto"
+        >
           <form
             noValidate
             onSubmit={form.handleSubmit((v) => setBody(toMcpServer(v, server)))}
@@ -285,6 +293,7 @@ export function McpFormDialog({
           editing={editing}
           onBack={() => setBody(null)}
           onDone={onClose}
+          returnFocus={returnFocus}
         />
       ) : null}
     </>

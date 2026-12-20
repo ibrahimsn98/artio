@@ -78,7 +78,7 @@ function SkillActionDialog({
 
 export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   const query = useQuery(resourceQuery(tool.id, "skills"));
-  const [viewing, setViewing] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<Skill | null>(null);
   const [active, setActive] = useState<{ s: Skill; op: Op } | null>(null);
 
   if (query.isError)
@@ -88,13 +88,14 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
 
   const skills = query.data ?? [];
 
+  const canView = supports(tool, "skills", "view");
   const actionsFor = (s: Skill): RowAction[] => {
     const actions: RowAction[] = [];
-    if (supports(tool, "skills", "view")) {
+    if (canView) {
       actions.push({
         label: "View",
         icon: EyeIcon,
-        onSelect: () => setViewing(s.name),
+        onSelect: () => setViewing(s),
       });
     }
     if (s.origin === "shared" && supports(tool, "skills", "update")) {
@@ -128,7 +129,10 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   return (
     <>
       <DataTable
-        columns={skillColumns(actionsFor)}
+        columns={skillColumns({
+          onOpen: canView ? setViewing : undefined,
+          actionsFor,
+        })}
         data={skills}
         isLoading={query.isPending}
         search={search}
@@ -145,7 +149,7 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
         <Suspense fallback={null}>
           <SkillSheet
             toolId={tool.id}
-            name={viewing}
+            skill={viewing}
             onClose={() => setViewing(null)}
           />
         </Suspense>

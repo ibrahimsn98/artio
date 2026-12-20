@@ -56,6 +56,12 @@ export function supports(tool: Tool, tab: Tab, action: Action): boolean {
   return find(tool, tab, action)?.supported ?? false;
 }
 
+// Whether the tool can add a marketplace at a branch, tag or commit: only then
+// does its command have a place for one.
+export function takesRef(tool: Tool): boolean {
+  return find(tool, "marketplaces", "add")?.command?.includes("<ref>") ?? false;
+}
+
 // Fills a capability's display template from one argument, like Go's
 // fillPlaceholders: <id>, <name> and <source> take the argument, and
 // <marketplace> takes what follows its last "@" (the whole argument if none).

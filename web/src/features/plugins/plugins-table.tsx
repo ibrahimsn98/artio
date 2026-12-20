@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { supports } from "@/lib/capabilities";
 import { CatalogDialog } from "./catalog-dialog";
 import { type Plugin, pluginColumns } from "./columns";
+import { PluginSheet } from "./plugin-sheet";
 
 type Tool = components["schemas"]["Tool"];
 type Op = "enable" | "disable" | "update" | "remove";
@@ -116,6 +117,7 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   });
   const [installing, setInstalling] = useState(false);
   const [active, setActive] = useState<{ p: Plugin; op: Op } | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
 
   if (query.isError)
     return (
@@ -128,11 +130,8 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
       .filter((i) => i.tool === tool.id && i.kind === "plugin")
       .map((i) => [i.ref, i]),
   );
-  const descriptions = new Map(
-    (catalog.data ?? []).map((e) => [
-      `${e.name}@${e.marketplace}`,
-      e.description,
-    ]),
+  const entries = new Map(
+    (catalog.data ?? []).map((e) => [`${e.name}@${e.marketplace}`, e]),
   );
   // The badge is for a known update only.
   const availableFor = (p: Plugin) => {
@@ -155,6 +154,15 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
       ? () => setActive({ p, op: "update" })
       : undefined;
 
+  const removeAction = (p: Plugin) =>
+    !p.readOnly && supports(tool, "plugins", "remove")
+      ? () => setActive({ p, op: "remove" })
+      : undefined;
+  const toggleAction = (p: Plugin) =>
+    canToggle && p.enabled !== undefined && !p.readOnly && !p.remote
+      ? () => setActive({ p, op: p.enabled ? "disable" : "enable" })
+      : undefined;
+
   const actionsFor = (p: Plugin): RowAction[] => {
     const actions: RowAction[] = [];
     const update = updateAction(p);
@@ -165,16 +173,20 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
         onSelect: update,
       });
     }
-    if (!p.readOnly && supports(tool, "plugins", "remove")) {
+    const remove = removeAction(p);
+    if (remove) {
       actions.push({
         label: "Uninstall",
         icon: Trash2Icon,
         destructive: true,
-        onSelect: () => setActive({ p, op: "remove" }),
+        onSelect: remove,
       });
     }
     return actions;
   };
+
+  // From the list, so the sheet follows it, and closes once the plugin is gone.
+  const viewed = plugins.find((p) => p.id === viewing);
 
   const facets: Facet[] = [
     {
@@ -210,7 +222,8 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
     <>
       <DataTable
         columns={pluginColumns({
-          descriptionFor: (p) => descriptions.get(p.id),
+          onOpen: (p) => setViewing(p.id),
+          descriptionFor: (p) => entries.get(p.id)?.description,
           canToggle,
           onToggle: (p, enable) =>
             setActive({ p, op: enable ? "enable" : "disable" }),
@@ -233,11 +246,21 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
           </EmptyState>
         }
       />
-      <CatalogDialog
-        tool={tool}
-        open={installing}
-        onOpenChange={setInstalling}
-      />
+      {viewed ? (
+        <PluginSheet
+          tool={tool}
+          plugin={viewed}
+          entry={entries.get(viewed.id)}
+          update={availableFor(viewed)}
+          onUpdate={updateAction(viewed)}
+          onToggle={toggleAction(viewed)}
+          onRemove={removeAction(viewed)}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
+      {installing ? (
+        <CatalogDialog tool={tool} onClose={() => setInstalling(false)} />
+      ) : null}
       {active ? (
         <PluginActionDialog
           tool={tool}

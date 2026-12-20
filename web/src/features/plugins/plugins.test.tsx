@@ -550,3 +550,236 @@ it("gives the focus back to a row's menu when its confirm is cancelled", async (
     ),
   );
 });
+
+it("the install flow gives the focus back to its button, through both steps", async () => {
+  usePlugins([]);
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json(catalog),
+    ),
+    http.post("/api/v1/tools/claude-code/plugins", () => HttpResponse.json(ok)),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  const install = await screen.findByRole("button", { name: "Install" });
+  await user.click(install);
+  await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(install));
+
+  await user.click(install);
+  const choose = async () =>
+    user.click(await screen.findByRole("button", { name: /^c\b.*Gamma tool/ }));
+  await choose();
+  await screen.findByRole("alertdialog");
+  // Back to the list, which keeps the focus inside.
+  await user.keyboard("{Escape}");
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  await choose();
+  await user.click(await screen.findByRole("button", { name: "Install c" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(install));
+});
+
+const detail = (sheet: HTMLElement, label: string) =>
+  within(sheet).getByText(label, { selector: "dt" }).nextElementSibling
+    ?.textContent;
+
+async function openPlugin(tool: string, name: string) {
+  const user = userEvent.setup();
+  renderTab(PluginsTable, tool);
+  await user.click(await screen.findByRole("button", { name }));
+  return { user, sheet: await screen.findByRole("dialog", { name }) };
+}
+
+it("shows what a plugin is, where it comes from and what it brings", async () => {
+  usePlugins(
+    [
+      plugin({
+        version: "1.0.0",
+        commitSha: "0123456789abcdef0123456789abcdef01234567",
+        source: "https://github.com/acme/foo.git",
+        installedAt: "2026-11-01T10:00:00Z",
+        updatedAt: "2026-12-01T10:00:00Z",
+      }),
+    ],
+    [status({})],
+  );
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json([
+        {
+          name: "foo",
+          marketplace: "m",
+          description: "Does foo things",
+          version: "1.1.0",
+          category: "productivity",
+          installed: true,
+        },
+      ]),
+    ),
+    http.get("/api/v1/tools/claude-code/skills", () =>
+      HttpResponse.json([
+        { name: "foo-skill", description: "Says foo", pluginId: "foo@m" },
+        { name: "other", description: "Not this one", pluginId: "bar@m" },
+      ]),
+    ),
+  );
+  const { sheet } = await openPlugin("claude-code", "foo");
+  expect(await within(sheet).findByText("Does foo things")).toBeTruthy();
+  expect(detail(sheet, "Category")).toBe("productivity");
+  expect(detail(sheet, "Marketplace")).toBe("m");
+  expect(detail(sheet, "Version")).toBe("1.0.0");
+  expect(detail(sheet, "Commit")).toBe("0123456789ab");
+  expect(detail(sheet, "Source")).toBe("https://github.com/acme/foo.git");
+  expect(within(sheet).getByText("Installed", { selector: "dt" })).toBeTruthy();
+  expect(
+    sheet.querySelector('time[datetime="2026-12-01T10:00:00Z"]'),
+  ).toBeTruthy();
+  expect(badges("1.0.0 → 1.1.0").some((b) => sheet.contains(b))).toBe(true);
+  expect(await within(sheet).findByText("foo-skill")).toBeTruthy();
+  expect(within(sheet).getByText("Says foo")).toBeTruthy();
+  expect(within(sheet).queryByText("other")).toBeNull();
+});
+
+it("leaves out what is not known about a plugin", async () => {
+  usePlugins([
+    plugin({ marketplace: "", commitSha: "", source: "", version: "" }),
+  ]);
+  const { sheet } = await openPlugin("pi", "foo");
+  expect(within(sheet).getByText("A plugin in Pi.")).toBeTruthy();
+  for (const label of [
+    "Category",
+    "Marketplace",
+    "Version",
+    "Commit",
+    "Source",
+    "Installed",
+    "Updated",
+  ]) {
+    expect(
+      within(sheet).queryByText(label, { selector: "dt" }),
+      label,
+    ).toBeNull();
+  }
+  expect(within(sheet).queryByRole("heading", { name: "Skills" })).toBeNull();
+});
+
+it("acts on a plugin from its sheet, and closes it once the plugin is gone", async () => {
+  let gone = false;
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins", () =>
+      HttpResponse.json(gone ? [] : [plugin({ enabled: true })]),
+    ),
+    http.delete("/api/v1/tools/claude-code/plugins/:id", () => {
+      gone = true;
+      return HttpResponse.json(ok);
+    }),
+  );
+  const { user, sheet } = await openPlugin("claude-code", "foo");
+  const action = (name: string) => within(sheet).getByRole("button", { name });
+  expect(action("Update")).toBeTruthy();
+
+  await user.click(action("Disable"));
+  let confirm = await screen.findByRole("alertdialog");
+  expect(within(confirm).getByText(/claude plugin disable/)).toBeTruthy();
+  await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(action("Disable")));
+
+  await user.click(action("Uninstall"));
+  confirm = await screen.findByRole("alertdialog");
+  await user.click(within(confirm).getByRole("button", { name: "Uninstall" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("offers nothing in the sheet of a plugin that cannot be changed", async () => {
+  usePlugins([plugin({ readOnly: true, enabled: true })]);
+  const { sheet } = await openPlugin("claude-code", "foo");
+  expect(
+    within(sheet)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Close"]);
+  // Nor an empty bar where the actions would be.
+  expect(sheet.querySelector("[data-slot=sheet-footer]")).toBeNull();
+});
+
+async function openInstall(entries: unknown[]) {
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins", () => HttpResponse.json([])),
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json(entries),
+    ),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  await user.click(await screen.findByRole("button", { name: "Install" }));
+  return { user, dialog: await screen.findByRole("dialog") };
+}
+
+const entry = (over: Record<string, unknown>) => ({
+  name: "a",
+  marketplace: "m",
+  description: "Alpha tool",
+  version: "1.2.3",
+  category: "testing",
+  installed: false,
+  ...over,
+});
+
+it("narrows the catalog by category, and says how many are left", async () => {
+  const { user, dialog } = await openInstall([
+    entry({}),
+    entry({ name: "b", description: "Beta tool", category: "design" }),
+    entry({ name: "c", description: "Gamma tool", category: "design" }),
+    entry({ name: "d", category: "unused", installed: true }),
+  ]);
+  expect(await within(dialog).findByText("3 plugins")).toBeTruthy();
+  expect(within(dialog).getAllByText("1.2.3")).toHaveLength(3);
+
+  await user.click(within(dialog).getByRole("combobox", { name: "Category" }));
+  expect(
+    (await screen.findAllByRole("option")).map((o) => o.textContent),
+  ).toEqual(["All categories", "design", "testing"]);
+  await user.click(screen.getByRole("option", { name: "design" }));
+  expect(await within(dialog).findByText("2 of 3 plugins")).toBeTruthy();
+  expect(within(dialog).queryByText("Alpha tool")).toBeNull();
+
+  await user.type(
+    within(dialog).getByRole("searchbox", { name: "Search catalog" }),
+    "nothing like this",
+  );
+  expect(await within(dialog).findByText("No plugins match.")).toBeTruthy();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Clear filters" }),
+  );
+  expect(await within(dialog).findByText("3 plugins")).toBeTruthy();
+});
+
+it("has no category filter when it could not narrow anything", async () => {
+  const { dialog } = await openInstall([
+    entry({}),
+    entry({ name: "b", category: "" }),
+  ]);
+  expect(await within(dialog).findByText("2 plugins")).toBeTruthy();
+  expect(within(dialog).queryByRole("combobox")).toBeNull();
+});
+
+it.each([
+  {
+    name: "there is none",
+    entries: [],
+    text: "No plugins to install. Add a marketplace that has some.",
+  },
+  {
+    name: "all are installed",
+    entries: [entry({ installed: true })],
+    text: "Every plugin from your marketplaces is installed.",
+  },
+])("says why the catalog is empty when $name", async ({ entries, text }) => {
+  const { dialog } = await openInstall(entries);
+  expect(await within(dialog).findByText(text)).toBeTruthy();
+});

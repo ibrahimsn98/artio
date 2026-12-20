@@ -13,6 +13,7 @@ type Action = components["schemas"]["Action"];
 //
 // onClose runs when the user dismisses it; onSuccess runs after a successful
 // run and defaults to onClose (chained flows override it to close both steps).
+// Those flows also pass their own returnFocus.
 //
 // deletes names the exact path the action deletes (a skill's directory or
 // link). It is shown, as "This will delete:", in place of the capability's
@@ -31,6 +32,7 @@ export function OpConfirm({
   confirmLabel,
   onClose,
   onSuccess,
+  returnFocus,
 }: {
   tool: Tool;
   tab: Tab;
@@ -45,6 +47,7 @@ export function OpConfirm({
   confirmLabel: string;
   onClose: () => void;
   onSuccess?: () => void;
+  returnFocus?: (event: Event) => void;
 }) {
   const mutation = useOpMutation<void>({
     toolId: tool.id,
@@ -59,6 +62,7 @@ export function OpConfirm({
         if (!open) onClose();
       }}
       onSuccess={onSuccess ?? onClose}
+      returnFocus={returnFocus}
       title={title}
       description={description}
       destructive={destructive}

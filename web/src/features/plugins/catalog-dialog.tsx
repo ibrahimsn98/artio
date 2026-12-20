@@ -8,6 +8,7 @@ import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
+import { Revision } from "@/components/revision";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,8 +20,17 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supports } from "@/lib/capabilities";
+import { count } from "@/lib/plural";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Tool = components["schemas"]["Tool"];
 type CatalogEntry = components["schemas"]["CatalogEntry"];
@@ -34,12 +44,14 @@ function InstallConfirm({
   title,
   onBack,
   onDone,
+  returnFocus,
 }: {
   tool: Tool;
   id: string;
   title: string;
   onBack: () => void;
   onDone: () => void;
+  returnFocus: (event: Event) => void;
 }) {
   return (
     <OpConfirm
@@ -60,6 +72,7 @@ function InstallConfirm({
       confirmLabel={title}
       onClose={onBack}
       onSuccess={onDone}
+      returnFocus={returnFocus}
     />
   );
 }
@@ -129,6 +142,40 @@ function PackageForm({
 
 type Choice = { id: string; title: string };
 
+// The select cannot hold an empty value, so this one stands for "no filter".
+const ALL = "*";
+
+function Entry({
+  entry,
+  onClick,
+}: {
+  entry: CatalogEntry;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="w-full space-y-1 px-4 py-3 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      onClick={onClick}
+    >
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-medium wrap-anywhere">{entry.name}</span>{" "}
+        {entry.version ? (
+          <span className="text-xs text-muted-foreground">
+            <Revision value={entry.version} />
+          </span>
+        ) : null}{" "}
+        <span className="ml-auto text-xs text-muted-foreground">
+          {entry.marketplace}
+        </span>
+      </span>{" "}
+      <span className="line-clamp-2 wrap-anywhere text-muted-foreground">
+        {entry.description}
+      </span>
+    </button>
+  );
+}
+
 function CatalogPicker({
   tool,
   onChoose,
@@ -138,87 +185,127 @@ function CatalogPicker({
 }) {
   const catalog = useQuery(resourceQuery(tool.id, "catalog"));
   const [q, setQ] = useState("");
+  const [category, setCategory] = useState(ALL);
+  if (catalog.isPending) return <Skeleton className="h-80 w-full" />;
+  if (catalog.isError) {
+    return (
+      <ErrorState
+        error={catalog.error}
+        onRetry={() => void catalog.refetch()}
+      />
+    );
+  }
+
+  const available = catalog.data.filter((e) => !e.installed);
+  if (available.length === 0) {
+    return (
+      <p className="py-8 text-center text-muted-foreground">
+        {catalog.data.length === 0
+          ? "No plugins to install. Add a marketplace that has some."
+          : "Every plugin from your marketplaces is installed."}
+      </p>
+    );
+  }
+
+  const categories = [
+    ...new Set(available.map((e) => e.category).filter(Boolean)),
+  ].sort();
   const needle = q.trim().toLowerCase();
-  const entries = (catalog.data ?? []).filter(
+  const entries = available.filter(
     (e) =>
-      !e.installed &&
-      (needle === "" ||
-        [e.name, e.marketplace, e.description, e.category].some((s) =>
-          s.toLowerCase().includes(needle),
-        )),
+      (category === ALL || e.category === category) &&
+      [e.name, e.marketplace, e.description, e.category].some((s) =>
+        s.toLowerCase().includes(needle),
+      ),
   );
   return (
     <>
-      <Input
-        type="search"
-        aria-label="Search catalog"
-        placeholder="Search catalog"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <div className="max-h-80 space-y-1 overflow-auto">
-        {catalog.isPending ? (
-          <Skeleton className="h-16 w-full" />
-        ) : catalog.isError ? (
-          <ErrorState
-            error={catalog.error}
-            onRetry={() => void catalog.refetch()}
-          />
-        ) : entries.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">
-            No plugins to install.
-          </p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          type="search"
+          aria-label="Search catalog"
+          placeholder="Search catalog"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {categories.length > 1 ? (
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger aria-label="Category" className="w-full sm:w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All categories</SelectItem>
+              {categories.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+      </div>
+      <div className="h-96 max-h-[50svh] divide-y overflow-y-auto rounded-lg border">
+        {entries.length === 0 ? (
+          <div className="space-y-2 p-8 text-center text-muted-foreground">
+            <p>No plugins match.</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setQ("");
+                setCategory(ALL);
+              }}
+            >
+              Clear filters
+            </Button>
+          </div>
         ) : (
           entries.map((e) => (
-            <button
-              type="button"
+            <Entry
               key={idOf(e)}
-              className="w-full rounded-md border p-2 text-left text-sm hover:bg-muted"
+              entry={e}
               onClick={() =>
                 onChoose({ id: idOf(e), title: `Install ${e.name}` })
               }
-            >
-              <span className="font-medium">{e.name}</span>{" "}
-              <span className="text-muted-foreground">{e.marketplace}</span>
-              <span className="block text-muted-foreground">
-                {e.description}
-              </span>
-            </button>
+            />
           ))
         )}
       </div>
+      <p role="status" className="text-muted-foreground">
+        {entries.length === available.length
+          ? count(available.length, "plugin")
+          : `${entries.length} of ${count(available.length, "plugin")}`}
+      </p>
     </>
   );
 }
 
 // Install dialog: a catalog picker when the tool has marketplaces, otherwise
 // a free-text package field. Either way it chains to a confirm of `add`.
+// Mount it only while it is in use.
 export function CatalogDialog({
   tool,
-  open,
-  onOpenChange,
+  onClose,
 }: {
   tool: Tool;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
 }) {
   const [choice, setChoice] = useState<Choice | null>(null);
+  const returnFocus = useReturnFocus();
   const byCatalog = supports(tool, "marketplaces", "list");
-
-  const close = () => {
-    setChoice(null);
-    onOpenChange(false);
-  };
 
   return (
     <>
       <Dialog
-        open={open && !choice}
-        onOpenChange={(o) => {
-          if (!o) close();
+        open={!choice}
+        onOpenChange={(open) => {
+          if (!open) onClose();
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={returnFocus}
+          className={byCatalog ? "gap-4 sm:max-w-2xl" : undefined}
+        >
           <DialogHeader>
             <DialogTitle>Install plugin</DialogTitle>
             <DialogDescription>
@@ -232,18 +319,19 @@ export function CatalogDialog({
           ) : (
             <PackageForm
               onChoose={(id) => setChoice({ id, title: `Install ${id}` })}
-              onCancel={close}
+              onCancel={onClose}
             />
           )}
         </DialogContent>
       </Dialog>
-      {open && choice ? (
+      {choice ? (
         <InstallConfirm
           tool={tool}
           id={choice.id}
           title={choice.title}
           onBack={() => setChoice(null)}
-          onDone={close}
+          onDone={onClose}
+          returnFocus={returnFocus}
         />
       ) : null}
     </>
