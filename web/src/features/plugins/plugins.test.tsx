@@ -425,3 +425,18 @@ it("the update badge shortens hashes and keeps the full value in the title", asy
   // Semver stays in the normal font.
   expect(screen.getByText("1.0.0").className).not.toContain("font-mono");
 });
+
+it("leaves out the scope, which is always the user's", async () => {
+  usePlugins([plugin({})]);
+  renderTab(PluginsTable, "claude-code");
+  await screen.findByText("foo");
+  const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+  expect(headers).toEqual([
+    "Name",
+    "Marketplace",
+    "Version",
+    "Enabled",
+    "Update",
+    "Actions",
+  ]);
+});

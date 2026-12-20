@@ -1,5 +1,5 @@
 import type { components } from "@/api/schema";
-import type { DataTableColumn } from "@/components/data-table";
+import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
@@ -30,16 +30,26 @@ export function updateColumns(
   return [
     // By id: a disabled tool has no GET /tools row, its cached items do.
     { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
-    { accessorKey: "kind", header: "Kind" },
-    { accessorKey: "ref", header: "Ref" },
+    {
+      accessorKey: "kind",
+      header: "Kind",
+      meta: { className: columnClass.wideOnly },
+    },
+    {
+      accessorKey: "ref",
+      header: "Ref",
+      meta: { className: columnClass.name },
+    },
     {
       accessorKey: "current",
       header: "Current",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => <Revision value={row.original.current} />,
     },
     {
       accessorKey: "latest",
       header: "Latest",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => <Revision value={row.original.latest} />,
     },
     {
