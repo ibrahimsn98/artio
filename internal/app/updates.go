@@ -24,15 +24,24 @@ type UpdateService struct {
 
 // Report returns the cached update report and whether it is stale.
 func (s *UpdateService) Report(ctx context.Context) (domain.UpdateReport, bool, error) {
-	set, err := s.settings.Load(ctx)
-	if err != nil {
-		return domain.UpdateReport{}, false, fmt.Errorf("load settings: %w", err)
-	}
 	report, err := s.cache.Load(ctx)
 	if err != nil {
 		return domain.UpdateReport{}, false, fmt.Errorf("load update report: %w", err)
 	}
-	return report, report.Stale(s.clock.Now(), time.Duration(set.UpdateStaleAfter)), nil
+	stale, err := s.Stale(ctx, report)
+	if err != nil {
+		return domain.UpdateReport{}, false, err
+	}
+	return report, stale, nil
+}
+
+// Stale reports whether report is older than the settings allow.
+func (s *UpdateService) Stale(ctx context.Context, report domain.UpdateReport) (bool, error) {
+	set, err := s.settings.Load(ctx)
+	if err != nil {
+		return false, fmt.Errorf("load settings: %w", err)
+	}
+	return report.Stale(s.clock.Now(), time.Duration(set.UpdateStaleAfter)), nil
 }
 
 // CheckIfStale runs Check only when the cached report is stale. The bool
@@ -54,6 +63,8 @@ func (s *UpdateService) CheckIfStale(ctx context.Context) (domain.UpdateReport, 
 
 // Check queries the update source of each requested tool (all detected tools
 // when ids is empty), merges the results into the cached report and saves it.
+// Only a check of all tools makes the whole report current: after a check of
+// some, the others are as old as before and the report may still be stale.
 // A tool whose check fails gets a single error item; Check itself still
 // succeeds.
 func (s *UpdateService) Check(ctx context.Context, ids ...domain.ToolID) (domain.UpdateReport, error) {
@@ -84,7 +95,9 @@ func (s *UpdateService) Check(ctx context.Context, ids ...domain.ToolID) (domain
 	for i, a := range targets {
 		report = report.Replace(a.ID(), results[i])
 	}
-	report.CheckedAt = now
+	if len(ids) == 0 {
+		report.CheckedAt = now
+	}
 	if err := s.cache.Save(ctx, report); err != nil {
 		return domain.UpdateReport{}, fmt.Errorf("save update report: %w", err)
 	}

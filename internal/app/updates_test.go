@@ -98,8 +98,33 @@ func TestUpdateService_CheckSubsetKeepsOthers(t *testing.T) {
 	if len(rep.Items) != 2 || !refs["new"] || !refs["keep"] || refs["old"] {
 		t.Fatalf("items = %+v", rep.Items)
 	}
-	if !rep.CheckedAt.Equal(updNow) {
-		t.Fatalf("CheckedAt = %v", rep.CheckedAt)
+	// Codex was not checked, so the report is as old as before.
+	if !rep.CheckedAt.Equal(old) || !cache.Report.CheckedAt.Equal(old) {
+		t.Fatalf("CheckedAt = %v, saved %v", rep.CheckedAt, cache.Report.CheckedAt)
+	}
+	if got := rep.For(domain.ClaudeCode).CheckedAt; !got.Equal(updNow) {
+		t.Fatalf("claude-code checked at %v", got)
+	}
+}
+
+// Checking one tool must not put off the automatic check of the others.
+func TestUpdateService_CheckSubsetStaysStale(t *testing.T) {
+	st := &apptest.FakeSettingsStore{Settings: domain.DefaultSettings()}
+	cc := updAdapter(domain.ClaudeCode, true, item(domain.ClaudeCode, "a"))
+	cx := updAdapter(domain.Codex, true, item(domain.Codex, "b"))
+	a := updSvc(&apptest.FakeUpdateCache{}, st, cc, cx)
+	rep, err := a.Updates.Check(ctx, domain.ClaudeCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale, err := a.Updates.Stale(ctx, rep); err != nil || !stale {
+		t.Fatalf("report: stale=%v err=%v", stale, err)
+	}
+	if stale, err := a.Updates.Stale(ctx, rep.For(domain.ClaudeCode)); err != nil || stale {
+		t.Fatalf("claude-code: stale=%v err=%v", stale, err)
+	}
+	if _, checked, err := a.Updates.CheckIfStale(ctx); err != nil || !checked || len(cx.UpdatesPort.CallLog()) != 1 {
+		t.Fatalf("checked=%v err=%v codex=%v", checked, err, cx.UpdatesPort.CallLog())
 	}
 }
 
@@ -135,6 +160,9 @@ func TestUpdateService_Report(t *testing.T) {
 	}
 	st.Err = map[string]error{"Load": errors.New("nope")}
 	if _, _, err := a.Updates.Report(ctx); err == nil {
+		t.Fatal("want settings error")
+	}
+	if _, err := a.Updates.Stale(ctx, cache.Report); err == nil {
 		t.Fatal("want settings error")
 	}
 }

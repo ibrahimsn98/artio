@@ -30,8 +30,10 @@ type UpdateStatus struct {
 	Error     string
 }
 
-// UpdateReport is a set of update statuses with the time they were checked.
+// UpdateReport is a set of update statuses.
 type UpdateReport struct {
+	// CheckedAt is when every tool was last checked. A check of only some
+	// tools leaves it alone; their items carry its time.
 	CheckedAt time.Time
 	Items     []UpdateStatus
 }
@@ -42,6 +44,22 @@ func (r UpdateReport) Stale(now time.Time, window time.Duration) bool {
 		return true
 	}
 	return now.Sub(r.CheckedAt) > window
+}
+
+// For returns tool's part of the report. Its CheckedAt is when tool was last
+// checked, with every other tool or on its own.
+func (r UpdateReport) For(tool ToolID) UpdateReport {
+	out := UpdateReport{CheckedAt: r.CheckedAt}
+	for _, it := range r.Items {
+		if it.Tool != tool {
+			continue
+		}
+		out.Items = append(out.Items, it)
+		if it.CheckedAt.After(out.CheckedAt) {
+			out.CheckedAt = it.CheckedAt
+		}
+	}
+	return out
 }
 
 // Without returns a copy without tool's kind item for ref; other items, and
