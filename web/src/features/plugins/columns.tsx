@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import { columnClass, type DataTableColumn } from "@/components/data-table";
+import { NameButton } from "@/components/name-button";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { StatusBadge } from "@/components/status-badge";
@@ -10,7 +11,19 @@ export type Plugin = components["schemas"]["Plugin"];
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
 
 // Column ids are letters only: they travel in the URL's sort param.
+// The update that a check found for a plugin, as "1.0.0 → 1.1.0".
+export function VersionBadge({ update }: { update: UpdateStatus }) {
+  return (
+    <StatusBadge state="available">
+      <Revision value={update.current} />
+      {" → "}
+      <Revision value={update.latest} />
+    </StatusBadge>
+  );
+}
+
 export function pluginColumns({
+  onOpen,
   descriptionFor,
   canToggle,
   onToggle,
@@ -18,6 +31,7 @@ export function pluginColumns({
   onUpdate,
   actionsFor,
 }: {
+  onOpen: (p: Plugin) => void;
   descriptionFor: (p: Plugin) => string | undefined;
   canToggle: boolean;
   onToggle: (p: Plugin, enable: boolean) => void;
@@ -38,7 +52,10 @@ export function pluginColumns({
         const description = descriptionFor(row.original);
         return (
           <>
-            <span className="font-medium">{row.original.name}</span>
+            <NameButton
+              name={row.original.name}
+              onClick={() => onOpen(row.original)}
+            />
             {description ? (
               <span className="line-clamp-1 max-w-md text-muted-foreground">
                 {description}
@@ -90,13 +107,7 @@ export function pluginColumns({
       cell: ({ row }) => {
         const u = updateFor(row.original);
         if (!u) return null;
-        const badge = (
-          <StatusBadge state="available">
-            <Revision value={u.current} />
-            {" → "}
-            <Revision value={u.latest} />
-          </StatusBadge>
-        );
+        const badge = <VersionBadge update={u} />;
         const update = onUpdate(row.original);
         if (!update) return badge;
         return (

@@ -578,3 +578,124 @@ it("the install flow gives the focus back to its button, through both steps", as
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(install));
 });
+
+const detail = (sheet: HTMLElement, label: string) =>
+  within(sheet).getByText(label, { selector: "dt" }).nextElementSibling
+    ?.textContent;
+
+async function openPlugin(tool: string, name: string) {
+  const user = userEvent.setup();
+  renderTab(PluginsTable, tool);
+  await user.click(await screen.findByRole("button", { name }));
+  return { user, sheet: await screen.findByRole("dialog", { name }) };
+}
+
+it("shows what a plugin is, where it comes from and what it brings", async () => {
+  usePlugins(
+    [
+      plugin({
+        version: "1.0.0",
+        commitSha: "0123456789abcdef0123456789abcdef01234567",
+        source: "https://github.com/acme/foo.git",
+        installedAt: "2026-11-01T10:00:00Z",
+        updatedAt: "2026-12-01T10:00:00Z",
+      }),
+    ],
+    [status({})],
+  );
+  server.use(
+    http.get("/api/v1/tools/claude-code/plugins/catalog", () =>
+      HttpResponse.json([
+        {
+          name: "foo",
+          marketplace: "m",
+          description: "Does foo things",
+          version: "1.1.0",
+          category: "productivity",
+          installed: true,
+        },
+      ]),
+    ),
+    http.get("/api/v1/tools/claude-code/skills", () =>
+      HttpResponse.json([
+        { name: "foo-skill", description: "Says foo", pluginId: "foo@m" },
+        { name: "other", description: "Not this one", pluginId: "bar@m" },
+      ]),
+    ),
+  );
+  const { sheet } = await openPlugin("claude-code", "foo");
+  expect(await within(sheet).findByText("Does foo things")).toBeTruthy();
+  expect(detail(sheet, "Category")).toBe("productivity");
+  expect(detail(sheet, "Marketplace")).toBe("m");
+  expect(detail(sheet, "Version")).toBe("1.0.0");
+  expect(detail(sheet, "Commit")).toBe("0123456789ab");
+  expect(detail(sheet, "Source")).toBe("https://github.com/acme/foo.git");
+  expect(within(sheet).getByText("Installed", { selector: "dt" })).toBeTruthy();
+  expect(
+    sheet.querySelector('time[datetime="2026-12-01T10:00:00Z"]'),
+  ).toBeTruthy();
+  expect(badges("1.0.0 → 1.1.0").some((b) => sheet.contains(b))).toBe(true);
+  expect(await within(sheet).findByText("foo-skill")).toBeTruthy();
+  expect(within(sheet).getByText("Says foo")).toBeTruthy();
+  expect(within(sheet).queryByText("other")).toBeNull();
+});
+
+it("leaves out what is not known about a plugin", async () => {
+  usePlugins([
+    plugin({ marketplace: "", commitSha: "", source: "", version: "" }),
+  ]);
+  const { sheet } = await openPlugin("pi", "foo");
+  expect(within(sheet).getByText("A plugin in Pi.")).toBeTruthy();
+  for (const label of [
+    "Category",
+    "Marketplace",
+    "Version",
+    "Commit",
+    "Source",
+    "Installed",
+    "Updated",
+  ]) {
+    expect(
+      within(sheet).queryByText(label, { selector: "dt" }),
+      label,
+    ).toBeNull();
+  }
+  expect(within(sheet).queryByRole("heading", { name: "Skills" })).toBeNull();
+});
+
+it("acts on a plugin from its sheet, and closes it once the plugin is gone", async () => {
+  let gone = false;
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins", () =>
+      HttpResponse.json(gone ? [] : [plugin({ enabled: true })]),
+    ),
+    http.delete("/api/v1/tools/claude-code/plugins/:id", () => {
+      gone = true;
+      return HttpResponse.json(ok);
+    }),
+  );
+  const { user, sheet } = await openPlugin("claude-code", "foo");
+  const action = (name: string) => within(sheet).getByRole("button", { name });
+  expect(action("Update")).toBeTruthy();
+
+  await user.click(action("Disable"));
+  let confirm = await screen.findByRole("alertdialog");
+  expect(within(confirm).getByText(/claude plugin disable/)).toBeTruthy();
+  await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(action("Disable")));
+
+  await user.click(action("Uninstall"));
+  confirm = await screen.findByRole("alertdialog");
+  await user.click(within(confirm).getByRole("button", { name: "Uninstall" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("offers nothing in the sheet of a plugin that cannot be changed", async () => {
+  usePlugins([plugin({ readOnly: true, enabled: true })]);
+  const { sheet } = await openPlugin("claude-code", "foo");
+  expect(
+    within(sheet)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["Close"]);
+});

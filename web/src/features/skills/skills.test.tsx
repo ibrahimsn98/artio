@@ -43,6 +43,11 @@ function useDetail(body: string, frontmatter: Record<string, unknown> = {}) {
   );
 }
 
+// The value next to a label in the sheet's list of details.
+const detail = (sheet: HTMLElement, label: string) =>
+  within(sheet).getByText(label, { selector: "dt" }).nextElementSibling
+    ?.textContent;
+
 async function openSheet(user: ReturnType<typeof userEvent.setup>) {
   renderTab(SkillsTable, "claude-code");
   await openActions(user, "alpha");
@@ -67,9 +72,9 @@ it("skill sheet renders markdown body", async () => {
   expect(within(sheet).getByText("bold").tagName).toBe("STRONG");
   // remark-gfm: tables.
   expect(within(sheet).getByRole("columnheader", { name: "a" })).toBeTruthy();
-  // Frontmatter as a table.
-  expect(within(sheet).getByRole("cell", { name: "license" })).toBeTruthy();
-  expect(within(sheet).getByRole("cell", { name: "MIT" })).toBeTruthy();
+  // The rest of the frontmatter; the name is the title already.
+  expect(detail(sheet, "license")).toBe("MIT");
+  expect(within(sheet).queryByRole("term", { name: "name" })).toBeNull();
 });
 
 it("skill body renders raw html as text or nothing, never elements", async () => {
@@ -254,4 +259,52 @@ it("opens a skill from its name, and gives the focus back", async () => {
   expect(await within(sheet).findByText("Body text")).toBeTruthy();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(name));
+});
+
+it("says where a shared skill comes from and where it lives", async () => {
+  const shared = skill({
+    origin: "shared",
+    symlink: true,
+    target: "$HOME/.agents/skills/alpha",
+    source: {
+      repo: "acme/skills",
+      url: "https://github.com/acme/skills.git",
+      commit: "0123456789abcdef0123456789abcdef01234567",
+    },
+  });
+  useSkills([shared]);
+  server.use(
+    http.get("/api/v1/tools/claude-code/skills/alpha", () =>
+      HttpResponse.json({
+        ...shared,
+        frontmatter: { name: "alpha", description: "Alpha skill" },
+        body: "Body",
+      }),
+    ),
+  );
+  const sheet = await openSheet(userEvent.setup());
+  await within(sheet).findByText("Body");
+  // The description is at the top, and only there.
+  expect(within(sheet).getAllByText("Alpha skill")).toHaveLength(1);
+  expect(within(sheet).getByText("Shared")).toBeTruthy();
+  expect(detail(sheet, "Folder")).toBe("$HOME/.claude/skills/alpha");
+  expect(detail(sheet, "Links to")).toBe("$HOME/.agents/skills/alpha");
+  expect(detail(sheet, "Source")).toBe("acme/skills at 0123456789ab");
+});
+
+it("says which plugin a skill comes from", async () => {
+  useSkills([skill({ origin: "plugin", pluginId: "kit@m", readOnly: true })]);
+  useDetail("Body");
+  const sheet = await openSheet(userEvent.setup());
+  expect(detail(sheet, "Plugin")).toBe("kit@m");
+  expect(within(sheet).queryByText("Links to")).toBeNull();
+});
+
+// The page may load no outside images, so they would only show as broken.
+it("shows the words for an image in a skill", async () => {
+  useSkills([skill({})]);
+  useDetail("See ![the diagram](https://example.com/x.png) first.");
+  const sheet = await openSheet(userEvent.setup());
+  expect(await within(sheet).findByText(/the diagram/)).toBeTruthy();
+  expect(sheet.querySelector("img")).toBeNull();
 });
