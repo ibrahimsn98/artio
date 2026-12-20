@@ -475,8 +475,10 @@ it("lists plugins also when the catalog cannot be read", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("asks no catalog of a tool without marketplaces", async () => {
-  usePlugins([plugin({ marketplace: "" })]);
+// Pi and OpenCode have no catalog. Codex has one, but runs its own command for
+// it, once per marketplace: too much for opening a page.
+it.each(["codex", "opencode", "pi"])("asks %s for no catalog", async (id) => {
+  usePlugins([plugin({})]);
   let asked = false;
   server.use(
     http.get("/api/v1/tools/:tool/plugins/catalog", () => {
@@ -484,7 +486,7 @@ it("asks no catalog of a tool without marketplaces", async () => {
       return HttpResponse.json([]);
     }),
   );
-  renderTab(PluginsTable, "pi");
+  renderTab(PluginsTable, id);
   await screen.findByText("foo");
   await new Promise((r) => setTimeout(r, 50));
   expect(asked).toBe(false);

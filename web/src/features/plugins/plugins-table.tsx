@@ -34,6 +34,17 @@ const COPY: Record<Op, { title: string; confirm: string; verb: string }> = {
   },
 };
 
+// Whether a tool's catalog says what its plugins do and is quick to read.
+// Pi and OpenCode have no catalog. Codex runs its own command for it, once per
+// marketplace, and leaves the descriptions out.
+const CATALOG_DESCRIBES: Record<Tool["id"], boolean> = {
+  "claude-code": true,
+  codex: false,
+  omp: true,
+  opencode: false,
+  pi: false,
+};
+
 function PluginActionDialog({
   tool,
   plugin,
@@ -98,11 +109,10 @@ function PluginActionDialog({
 export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   const query = useQuery(resourceQuery(tool.id, "plugins"));
   const updates = useQuery(updatesQuery());
-  // Only a marketplace describes its plugins. The table does without when the
-  // catalog cannot be read.
+  // The table does without descriptions when the catalog cannot be read.
   const catalog = useQuery({
     ...resourceQuery(tool.id, "catalog"),
-    enabled: supports(tool, "marketplaces", "list"),
+    enabled: CATALOG_DESCRIBES[tool.id],
   });
   const [installing, setInstalling] = useState(false);
   const [active, setActive] = useState<{ p: Plugin; op: Op } | null>(null);
