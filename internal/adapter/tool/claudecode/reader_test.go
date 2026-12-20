@@ -235,6 +235,7 @@ func TestClaude_Skills_OriginsAndOverrides(t *testing.T) {
 			Name: "ps", Description: "Skill shipped by plugin p1.",
 			Path:   filepath.Join(home, ".claude", "plugins", "cache", "m1", "p1", "1.0.0", "skills", "ps"),
 			Origin: domain.OriginPlugin, PluginID: "p1@m1", ReadOnly: true, Enabled: ptr(true), Scope: domain.ScopeUser,
+			Usage: &domain.Usage{Count: 12, LastUsed: mustTime(t, "2025-12-16T12:00:00.123Z")},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

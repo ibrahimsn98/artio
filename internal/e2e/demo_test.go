@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,10 @@ import (
 // nowToken stands for the time the demo home is made, so that its update
 // report counts as fresh and artio does not check again when the UI opens.
 const nowToken = "@NOW@"
+
+// agoToken stands for a time in Unix milliseconds, that long before the demo
+// home is made. Quoted, so the sample file stays valid JSON.
+var agoToken = regexp.MustCompile(`"@AGO:(\w+)@"`)
 
 // TestDemoHome is a contributor helper, not a test. With ARTIO_DEMO_HOME=<dir>
 // it assembles the demo home and fakebin under <dir>, so the web UI can be
@@ -60,11 +66,14 @@ func TestDemo_IsRealistic(t *testing.T) {
 	}
 
 	skills := list("skill", "list", "--tool", "claude-code")
-	longest, origins := 0, map[any]bool{}
+	longest, used, origins := 0, 0, map[any]bool{}
 	for _, s := range skills {
 		d, _ := s["description"].(string)
 		longest = max(longest, len(d))
 		origins[s["origin"]] = true
+		if s["usage"] != nil {
+			used++
+		}
 	}
 	if len(skills) < 30 || longest < 900 {
 		t.Errorf("%d Claude Code skills, longest description %d; want at least 30 and 900", len(skills), longest)
@@ -73,6 +82,14 @@ func TestDemo_IsRealistic(t *testing.T) {
 		if !origins[origin] {
 			t.Errorf("no Claude Code skill of origin %q", origin)
 		}
+	}
+	// Every entry of the sample record belongs to a skill, and some have none.
+	config, err := os.ReadFile(filepath.Join(e.home, ".claude.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := bytes.Count(config, []byte("lastUsedAt")); used != want || used == 0 || used == len(skills) {
+		t.Errorf("%d of %d Claude Code skills have a usage, want %d", used, len(skills), want)
 	}
 
 	// An unreadable report counts as none, so the demo would lose it silently.
@@ -119,7 +136,8 @@ func newDemoEnv(t *testing.T, root string) *env {
 
 func copyDemoFiles(t *testing.T, dst string) {
 	t.Helper()
-	tokens := strings.NewReplacer(homeToken, dst, nowToken, time.Now().UTC().Format(time.RFC3339))
+	now := time.Now().UTC()
+	tokens := strings.NewReplacer(homeToken, dst, nowToken, now.Format(time.RFC3339))
 	src := filepath.Join("testdata", "demo", "home")
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -133,7 +151,14 @@ func copyDemoFiles(t *testing.T, dst string) {
 		if err != nil {
 			return err
 		}
-		return writeDemoFile(filepath.Join(dst, rel), []byte(tokens.Replace(string(b))))
+		b = agoToken.ReplaceAllFunc([]byte(tokens.Replace(string(b))), func(m []byte) []byte {
+			ago, err := time.ParseDuration(string(agoToken.FindSubmatch(m)[1]))
+			if err != nil {
+				t.Fatalf("%s: %v", rel, err)
+			}
+			return strconv.AppendInt(nil, now.Add(-ago).UnixMilli(), 10)
+		})
+		return writeDemoFile(filepath.Join(dst, rel), b)
 	})
 	if err != nil {
 		t.Fatalf("copy the demo home: %v", err)

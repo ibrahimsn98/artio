@@ -26,5 +26,8 @@
     "plain": {
       "command": "plain-server"
     }
+  },
+  "skillUsage": {
+    "p1:ps": {"usageCount": 12, "lastUsedAt": 1765886400123}
   }
 }
