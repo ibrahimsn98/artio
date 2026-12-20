@@ -1,9 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  CircleArrowUpIcon,
+  PlusIcon,
+  PuzzleIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { resourceQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { DataTable, type Facet } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
@@ -91,6 +98,12 @@ function PluginActionDialog({
 export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
   const query = useQuery(resourceQuery(tool.id, "plugins"));
   const updates = useQuery(updatesQuery());
+  // Only a marketplace describes its plugins. The table does without when the
+  // catalog cannot be read.
+  const catalog = useQuery({
+    ...resourceQuery(tool.id, "catalog"),
+    enabled: supports(tool, "marketplaces", "list"),
+  });
   const [installing, setInstalling] = useState(false);
   const [active, setActive] = useState<{ p: Plugin; op: Op } | null>(null);
 
@@ -104,6 +117,12 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
     (updates.data?.items ?? [])
       .filter((i) => i.tool === tool.id && i.kind === "plugin")
       .map((i) => [i.ref, i]),
+  );
+  const descriptions = new Map(
+    (catalog.data ?? []).map((e) => [
+      `${e.name}@${e.marketplace}`,
+      e.description,
+    ]),
   );
   // The badge is for a known update only.
   const availableFor = (p: Plugin) => {
@@ -129,12 +148,14 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
     ) {
       actions.push({
         label: "Update",
+        icon: CircleArrowUpIcon,
         onSelect: () => setActive({ p, op: "update" }),
       });
     }
     if (!p.readOnly && supports(tool, "plugins", "remove")) {
       actions.push({
         label: "Uninstall",
+        icon: Trash2Icon,
         destructive: true,
         onSelect: () => setActive({ p, op: "remove" }),
       });
@@ -165,10 +186,18 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
     },
   ];
 
+  const install = supports(tool, "plugins", "add") ? (
+    <Button onClick={() => setInstalling(true)}>
+      <PlusIcon aria-hidden="true" />
+      Install
+    </Button>
+  ) : null;
+
   return (
     <>
       <DataTable
         columns={pluginColumns({
+          descriptionFor: (p) => descriptions.get(p.id),
           canToggle,
           onToggle: (p, enable) =>
             setActive({ p, op: enable ? "enable" : "disable" }),
@@ -179,12 +208,15 @@ export function PluginsTable({ tool, search, onSearchChange }: TabViewProps) {
         isLoading={query.isPending}
         search={search}
         onSearchChange={onSearchChange}
-        globalFilterPlaceholder="Filter plugins"
+        noun="plugin"
         facets={facets}
-        toolbar={
-          supports(tool, "plugins", "add") ? (
-            <Button onClick={() => setInstalling(true)}>Install</Button>
-          ) : null
+        // Not before the list is here: an empty one offers it in the middle, and
+        // a button must not move away under the pointer.
+        toolbar={query.data?.length ? install : null}
+        emptyMessage={
+          <EmptyState icon={PuzzleIcon} title="No plugins yet" action={install}>
+            {`Plugins add commands, skills and servers to ${tool.name}.`}
+          </EmptyState>
         }
       />
       <CatalogDialog

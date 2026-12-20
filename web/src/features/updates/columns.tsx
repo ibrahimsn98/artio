@@ -2,7 +2,7 @@ import type { components } from "@/api/schema";
 import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge, UPDATE_STATES } from "@/components/status-badge";
 import { TOOL_NAMES } from "@/lib/tool-names";
 
 export type UpdateStatus = components["schemas"]["UpdateStatus"];
@@ -12,9 +12,7 @@ export type UpdateStatus = components["schemas"]["UpdateStatus"];
 function StateCell({ item }: { item: UpdateStatus }) {
   return (
     <div className="space-y-1">
-      <Badge variant={item.state === "available" ? "default" : "outline"}>
-        {item.state}
-      </Badge>
+      <StatusBadge state={item.state} />
       {item.error ? (
         <p className="max-w-xs whitespace-normal wrap-anywhere text-xs text-muted-foreground">
           {item.error}
@@ -43,7 +41,7 @@ export function updateColumns(
     {
       accessorKey: "ref",
       header: "Ref",
-      meta: { className: columnClass.wrap },
+      meta: { className: `${columnClass.wrap} font-medium` },
     },
     {
       accessorKey: "current",
@@ -60,7 +58,9 @@ export function updateColumns(
     {
       id: "state",
       header: "State",
-      accessorFn: (u) => u.state,
+      // As shown, so the filter finds what people read. Sorted, what failed or
+      // is unknown comes first.
+      accessorFn: (u) => UPDATE_STATES[u.state].label,
       cell: ({ row }) => <StateCell item={row.original} />,
     },
     actionsColumn((u) => u.ref, actionsFor),

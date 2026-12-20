@@ -64,11 +64,11 @@ function View({ search, onSearchChange }: TabViewProps) {
   return (
     <DataTable
       columns={[{ accessorKey: "name", header: "Name" }]}
-      data={[]}
+      data={[{ name: "row" }]}
       isLoading={false}
       search={search}
       onSearchChange={onSearchChange}
-      globalFilterPlaceholder="Filter"
+      noun="thing"
     />
   );
 }
@@ -200,7 +200,7 @@ it("typing in the filter keeps every character in input and URL", async () => {
   tabViews.plugins = View;
   const user = userEvent.setup();
   const { router } = renderWithRouter("/tools/claude-code/plugins");
-  const input = await screen.findByLabelText("Filter");
+  const input = await screen.findByLabelText("Filter things");
   await user.type(input, "abc");
   expect((input as HTMLInputElement).value).toBe("abc");
   await waitFor(() =>

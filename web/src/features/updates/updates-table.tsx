@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { CircleArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
@@ -128,7 +129,13 @@ export function UpdatesTable({
     // Offered unless up to date: unknown and error items may still update.
     if (!tool || !tab || item.state === "up-to-date") return [];
     if (!supports(tool, tab, "update")) return [];
-    return [{ label: "Update", onSelect: () => setActive({ tool, item }) }];
+    return [
+      {
+        label: "Update",
+        icon: CircleArrowUpIcon,
+        onSelect: () => setActive({ tool, item }),
+      },
+    ];
   };
 
   const { all: _all, ...table } = search;
@@ -153,7 +160,7 @@ export function UpdatesTable({
         isLoading={updates.isPending || tools.isPending}
         search={table}
         onSearchChange={change}
-        globalFilterPlaceholder="Filter updates"
+        noun={all ? "item" : "update"}
         facets={facets}
         emptyMessage={
           <EmptyUpdates report={updates.data} onDetails={showAll} />

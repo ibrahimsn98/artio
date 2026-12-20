@@ -1,5 +1,5 @@
 import type { RowData } from "@tanstack/react-table";
-import { MoreHorizontalIcon } from "lucide-react";
+import { type LucideIcon, MoreHorizontalIcon } from "lucide-react";
 import type { DataTableColumn } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,7 @@ import {
 
 export type RowAction = {
   label: string;
+  icon: LucideIcon;
   onSelect: () => void;
   destructive?: boolean;
 };
@@ -38,6 +39,7 @@ export function RowActions({
             variant={a.destructive ? "destructive" : "default"}
             onSelect={a.onSelect}
           >
+            <a.icon aria-hidden="true" />
             {a.label}
           </DropdownMenuItem>
         ))}

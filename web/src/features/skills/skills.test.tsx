@@ -191,7 +191,7 @@ it("update only for shared skills", async () => {
   expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
 });
 
-it("origin badge has a variant per origin", async () => {
+it("names every origin, in one neutral color", async () => {
   useSkills(
     ["user", "plugin", "shared", "system"].map((origin) =>
       skill({ name: `s-${origin}`, origin }),
@@ -199,13 +199,11 @@ it("origin badge has a variant per origin", async () => {
   );
   renderTab(SkillsTable, "claude-code");
   await screen.findByText("s-user");
-  const variants = ["user", "plugin", "shared", "system"].map((o) => {
-    const badge = screen
-      .getAllByText(o)
-      .find((el) => el.getAttribute("data-slot") === "badge");
-    return badge?.getAttribute("data-variant");
-  });
-  expect(new Set(variants).size).toBe(4);
+  const badges = ["User", "Plugin", "Shared", "System"].map(
+    (label) => screen.getByText(label).dataset,
+  );
+  expect(badges.map((b) => b.slot)).toEqual(Array(4).fill("badge"));
+  expect(new Set(badges.map((b) => b.variant)).size).toBe(1);
 });
 
 it("leaves out the scope, which is always the user's", async () => {
@@ -214,4 +212,33 @@ it("leaves out the scope, which is always the user's", async () => {
   await screen.findByText("alpha");
   const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
   expect(headers).toEqual(["Name", "Description", "Origin", "Actions"]);
+});
+
+it("filters skills by where they come from", async () => {
+  useSkills([
+    skill({}),
+    skill({ name: "beta", origin: "plugin" }),
+    skill({ name: "gamma", origin: "plugin" }),
+  ]);
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("alpha");
+  await user.click(
+    screen.getByRole("button", { name: "Origin", expanded: false }),
+  );
+  await user.click(
+    await screen.findByRole("menuitemradio", { name: "Plugin" }),
+  );
+  expect(screen.queryByText("alpha")).toBeNull();
+  expect(screen.getByText("beta")).toBeTruthy();
+  // Only the origins that occur are offered.
+  await user.click(screen.getByRole("button", { name: "Origin: Plugin" }));
+  const options = await screen.findAllByRole("menuitemradio");
+  expect(options.map((o) => o.textContent)).toEqual(["All", "User", "Plugin"]);
+});
+
+it("says what skills are when there are none", async () => {
+  useSkills([]);
+  renderTab(SkillsTable, "claude-code");
+  expect(await screen.findByText("No skills yet")).toBeTruthy();
 });

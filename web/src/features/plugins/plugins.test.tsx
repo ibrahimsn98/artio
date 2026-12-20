@@ -336,10 +336,10 @@ it("choosing a catalog entry confirms install of name@marketplace", async () => 
 
 it("pi's install dialog asks for a package, not a catalog", async () => {
   usePlugins([]);
-  // No catalog handler: a catalog request would fail the test.
   const user = userEvent.setup();
   renderTab(PluginsTable, "pi");
-  await user.click(await screen.findByRole("button", { name: "Install" }));
+  await screen.findByText("No plugins yet");
+  await user.click(screen.getByRole("button", { name: "Install" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Package")).toBeTruthy();
   expect(within(dialog).queryByRole("searchbox")).toBeNull();
@@ -356,7 +356,8 @@ it("pi package install confirms with the filled command and posts the id", async
   );
   const user = userEvent.setup();
   renderTab(PluginsTable, "pi");
-  await user.click(await screen.findByRole("button", { name: "Install" }));
+  await screen.findByText("No plugins yet");
+  await user.click(screen.getByRole("button", { name: "Install" }));
   const dialog = await screen.findByRole("dialog");
   const field = within(dialog).getByLabelText("Package");
   await user.click(within(dialog).getByRole("button", { name: "Continue" }));
@@ -439,4 +440,61 @@ it("leaves out the scope, which is always the user's", async () => {
     "Update",
     "Actions",
   ]);
+});
+
+it("describes each plugin from the catalog, and finds it by that", async () => {
+  usePlugins([plugin({}), plugin({ id: "bar@m", name: "bar" })]);
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins/catalog", () =>
+      HttpResponse.json([
+        { name: "foo", marketplace: "m", description: "Reviews code." },
+        // Another marketplace's plugin of the same name.
+        { name: "bar", marketplace: "other", description: "Not this one." },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  expect(await screen.findByText("Reviews code.")).toBeTruthy();
+  expect(screen.queryByText("Not this one.")).toBeNull();
+  await user.type(screen.getByLabelText("Filter plugins"), "reviews");
+  expect(screen.getByText("foo")).toBeTruthy();
+  expect(screen.queryByText("bar")).toBeNull();
+});
+
+it("lists plugins also when the catalog cannot be read", async () => {
+  usePlugins([plugin({})]);
+  server.use(
+    http.get(
+      "/api/v1/tools/:tool/plugins/catalog",
+      () => new HttpResponse(null, { status: 500 }),
+    ),
+  );
+  renderTab(PluginsTable, "claude-code");
+  expect(await screen.findByText("foo")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("asks no catalog of a tool without marketplaces", async () => {
+  usePlugins([plugin({ marketplace: "" })]);
+  let asked = false;
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins/catalog", () => {
+      asked = true;
+      return HttpResponse.json([]);
+    }),
+  );
+  renderTab(PluginsTable, "pi");
+  await screen.findByText("foo");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(asked).toBe(false);
+});
+
+it("offers to install when there are no plugins", async () => {
+  usePlugins([]);
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  expect(await screen.findByText("No plugins yet")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Install" }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
 });

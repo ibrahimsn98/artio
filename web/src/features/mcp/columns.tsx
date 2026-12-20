@@ -28,7 +28,7 @@ export function mcpColumns({
     {
       accessorKey: "name",
       header: "Name",
-      meta: { className: columnClass.name },
+      meta: { className: `${columnClass.name} font-medium` },
     },
     {
       accessorKey: "transport",
@@ -44,7 +44,7 @@ export function mcpColumns({
       meta: { className: `${columnClass.wrap} ${columnClass.wideOnly}` },
       accessorFn: targetOf,
       cell: ({ row }) => (
-        <span className="font-mono text-xs">
+        <span className="font-mono text-xs text-muted-foreground">
           <LongText>{targetOf(row.original)}</LongText>
         </span>
       ),
