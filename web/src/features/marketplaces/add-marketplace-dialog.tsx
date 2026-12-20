@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import type { z } from "zod";
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
 import { OpConfirm } from "@/components/op-confirm";
@@ -28,91 +28,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { takesRef } from "@/lib/capabilities";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import {
+  marketplaceSourceSchema,
+  SOURCE_TYPES,
+  SOURCES,
+} from "./source-schema";
 
 type Tool = components["schemas"]["Tool"];
-
-// "unknown" is a read-only value reported for foreign sources; it is never
-// something a user can add.
-export const SOURCE_TYPES = ["github", "git", "url", "local"] as const;
-
-// Mirrors MarketplaceSource.Validate in internal/domain/marketplace.go; the
-// server stays the authority, this only saves a round trip.
-const GITHUB_SEGMENT = /^[A-Za-z0-9_.-]+$/;
-
-function githubSegment(s: string): boolean {
-  return (
-    s !== "" &&
-    s !== "." &&
-    s !== ".." &&
-    !s.startsWith("-") &&
-    GITHUB_SEGMENT.test(s)
-  );
-}
-
-// A prefix alone (e.g. "https://") is not a value.
-function hasAnyPrefix(s: string, ...prefixes: string[]): boolean {
-  return prefixes.some((p) => s.length > p.length && s.startsWith(p));
-}
-
-// git@host:path
-function scpLike(s: string): boolean {
-  if (!s.startsWith("git@")) return false;
-  const rest = s.slice("git@".length);
-  const i = rest.indexOf(":");
-  if (i < 0) return false;
-  const host = rest.slice(0, i);
-  const path = rest.slice(i + 1);
-  return host !== "" && path !== "" && !host.includes("/");
-}
-
-function sourceError(
-  type: (typeof SOURCE_TYPES)[number],
-  value: string,
-): string | undefined {
-  if (value.startsWith("-")) return "must not start with '-'";
-  switch (type) {
-    case "github": {
-      const i = value.indexOf("/");
-      const owner = i < 0 ? "" : value.slice(0, i);
-      const repo = i < 0 ? "" : value.slice(i + 1);
-      return i >= 0 && githubSegment(owner) && githubSegment(repo)
-        ? undefined
-        : "want owner/repo";
-    }
-    case "git":
-      return hasAnyPrefix(value, "https://", "http://", "ssh://") ||
-        scpLike(value)
-        ? undefined
-        : "want https://, http://, ssh:// or git@host:path";
-    case "url":
-      return hasAnyPrefix(value, "https://", "http://")
-        ? undefined
-        : "want http(s) URL";
-    case "local":
-      return value.startsWith("/") ? undefined : "want absolute path";
-  }
-}
-
-export const marketplaceSourceSchema = z
-  .object({
-    type: z.enum(SOURCE_TYPES),
-    value: z.string().min(1, "Required"),
-    ref: z.string().optional(),
-  })
-  .superRefine((src, ctx) => {
-    if (src.value !== "") {
-      const message = sourceError(src.type, src.value);
-      if (message) ctx.addIssue({ code: "custom", path: ["value"], message });
-    }
-    if (src.ref?.startsWith("-")) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["ref"],
-        message: "must not start with '-'",
-      });
-    }
-  });
 
 type SourceForm = z.input<typeof marketplaceSourceSchema>;
 type Source = components["schemas"]["MarketplaceSource"];
@@ -169,6 +93,7 @@ export function AddMarketplaceDialog({
     resolver: zodResolver(marketplaceSourceSchema),
     defaultValues: { type: "github", value: "", ref: "" },
   });
+  const type = useWatch({ control: form.control, name: "type" });
 
   return (
     <>
@@ -203,14 +128,22 @@ export function AddMarketplaceDialog({
                 render={({ field }) => (
                   <Field>
                     <FieldLabel htmlFor="mkt-type">Type</FieldLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
+                    <Select
+                      value={field.value}
+                      onValueChange={(v) => {
+                        field.onChange(v);
+                        form.clearErrors(["value", "ref"]);
+                        // A folder has no branch, and loses the field.
+                        if (v === "local") form.setValue("ref", "");
+                      }}
+                    >
                       <SelectTrigger id="mkt-type" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {SOURCE_TYPES.map((t) => (
                           <SelectItem key={t} value={t}>
-                            {t}
+                            {SOURCES[t].label}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -227,6 +160,7 @@ export function AddMarketplaceDialog({
                     <Input
                       {...field}
                       id="mkt-value"
+                      placeholder={SOURCES[type].example}
                       aria-invalid={fieldState.invalid}
                       autoComplete="off"
                     />
@@ -236,25 +170,29 @@ export function AddMarketplaceDialog({
                   </Field>
                 )}
               />
-              <Controller
-                name="ref"
-                control={form.control}
-                render={({ field, fieldState }) => (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="mkt-ref">Ref (optional)</FieldLabel>
-                    <Input
-                      {...field}
-                      value={field.value ?? ""}
-                      id="mkt-ref"
-                      aria-invalid={fieldState.invalid}
-                      autoComplete="off"
-                    />
-                    {fieldState.invalid ? (
-                      <FieldError errors={[fieldState.error]} />
-                    ) : null}
-                  </Field>
-                )}
-              />
+              {takesRef(tool) && type !== "local" ? (
+                <Controller
+                  name="ref"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="mkt-ref">
+                        Branch, tag or commit (optional)
+                      </FieldLabel>
+                      <Input
+                        {...field}
+                        value={field.value ?? ""}
+                        id="mkt-ref"
+                        aria-invalid={fieldState.invalid}
+                        autoComplete="off"
+                      />
+                      {fieldState.invalid ? (
+                        <FieldError errors={[fieldState.error]} />
+                      ) : null}
+                    </Field>
+                  )}
+                />
+              ) : null}
             </FieldGroup>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

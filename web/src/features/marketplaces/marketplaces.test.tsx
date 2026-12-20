@@ -4,8 +4,8 @@ import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
 import { renderTab } from "@/test/render";
 import { server } from "@/test/server";
-import { marketplaceSourceSchema } from "./add-marketplace-dialog";
 import { MarketplacesTable } from "./marketplaces-table";
+import { marketplaceSourceSchema } from "./source-schema";
 
 const marketplace = {
   name: "m",
@@ -43,7 +43,9 @@ it("add marketplace validates github owner/repo", async () => {
   const value = within(dialog).getByLabelText("Source");
   await user.type(value, "not-a-repo");
   await user.click(within(dialog).getByRole("button", { name: "Continue" }));
-  expect(await within(dialog).findByText("want owner/repo")).toBeTruthy();
+  expect(
+    await within(dialog).findByText("Enter the repository as owner/repo."),
+  ).toBeTruthy();
   expect(bodies).toEqual([]);
 
   await user.clear(value);
@@ -65,16 +67,117 @@ it("add marketplace validates github owner/repo", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it("type select offers github, git, url and local only", async () => {
-  useList();
+async function openAdd(tool: string) {
   const user = userEvent.setup();
-  renderTab(MarketplacesTable, "claude-code");
+  renderTab(MarketplacesTable, tool);
   await user.click(
     await screen.findByRole("button", { name: "Add marketplace" }),
   );
-  await user.click(await screen.findByRole("combobox", { name: "Type" }));
-  const names = screen.getAllByRole("option").map((o) => o.textContent);
-  expect(names).toEqual(["github", "git", "url", "local"]);
+  // The dialog on screen: it closes while the confirm is open.
+  const dialog = within(document.body);
+  await screen.findByRole("dialog");
+  const choose = async (type: string) => {
+    await user.click(dialog.getByRole("combobox", { name: "Type" }));
+    await user.click(await screen.findByRole("option", { name: type }));
+  };
+  const next = () =>
+    user.click(dialog.getByRole("button", { name: "Continue" }));
+  return { user, dialog, choose, next };
+}
+
+it("says what each type of source looks like, and what is wrong in plain words", async () => {
+  useList();
+  const { user, dialog, choose, next } = await openAdd("claude-code");
+  const source = () => dialog.getByLabelText("Source") as HTMLInputElement;
+
+  await user.click(dialog.getByRole("combobox", { name: "Type" }));
+  expect(
+    (await screen.findAllByRole("option")).map((o) => o.textContent),
+  ).toEqual([
+    "GitHub repository",
+    "Git address",
+    "Web address",
+    "Folder on this computer",
+  ]);
+  await user.keyboard("{Escape}");
+
+  for (const [type, example, bad, error] of [
+    [
+      "GitHub repository",
+      "owner/repo",
+      "owner",
+      "Enter the repository as owner/repo.",
+    ],
+    [
+      "Git address",
+      "https://example.com/team/plugins.git",
+      "example.com/x.git",
+      "Enter an address that starts with https://, http://, ssh:// or git@host:",
+    ],
+    [
+      "Web address",
+      "https://example.com/marketplace.json",
+      "example.com/m.json",
+      "Enter an address that starts with https:// or http://",
+    ],
+    [
+      "Folder on this computer",
+      "/path/to/marketplace",
+      "~/market",
+      "Enter the full path of the folder, starting with /",
+    ],
+  ] as const) {
+    await choose(type);
+    // An error about the type before does not stay.
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(source().placeholder).toBe(example);
+    for (const value of ["", bad, "-x"]) {
+      await user.clear(source());
+      if (value) await user.type(source(), value);
+      await next();
+      expect((await dialog.findByRole("alert")).textContent).toBe(error);
+    }
+  }
+});
+
+it("asks for a branch only where the tool can use one", async () => {
+  useList();
+  const { dialog } = await openAdd("claude-code");
+  expect(dialog.queryByLabelText(/Branch/)).toBeNull();
+});
+
+it("adds a marketplace at a branch, but never a folder at one", async () => {
+  useList();
+  const { user, dialog, choose, next } = await openAdd("codex");
+  const branch = () =>
+    dialog.getByLabelText("Branch, tag or commit (optional)");
+  await user.type(dialog.getByLabelText("Source"), "acme/market");
+  await user.type(branch(), "-v2");
+  await next();
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    "This cannot start with a dash.",
+  );
+  await user.clear(branch());
+  await user.type(branch(), "v2");
+  await next();
+  expect(
+    await screen.findByText(
+      "codex plugin marketplace add --ref=v2 -- acme/market",
+    ),
+  ).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  // Back in the form, what was typed is still there.
+  await screen.findByRole("dialog");
+  expect((branch() as HTMLInputElement).value).toBe("v2");
+  await choose("Folder on this computer");
+  expect(dialog.queryByLabelText(/Branch/)).toBeNull();
+  await user.clear(dialog.getByLabelText("Source"));
+  await user.type(dialog.getByLabelText("Source"), "/code/market");
+  await next();
+  expect(
+    await screen.findByText("codex plugin marketplace add -- /code/market"),
+  ).toBeTruthy();
 });
 
 const cases: [string, string, string | undefined, boolean][] = [
