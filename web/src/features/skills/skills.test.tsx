@@ -242,3 +242,16 @@ it("says what skills are when there are none", async () => {
   renderTab(SkillsTable, "claude-code");
   expect(await screen.findByText("No skills yet")).toBeTruthy();
 });
+
+it("opens a skill from its name, and gives the focus back", async () => {
+  useSkills([skill({})]);
+  useDetail("Body text");
+  const user = userEvent.setup();
+  renderTab(SkillsTable, "claude-code");
+  const name = await screen.findByRole("button", { name: "alpha" });
+  await user.click(name);
+  const sheet = await screen.findByRole("dialog", { name: "alpha" });
+  expect(await within(sheet).findByText("Body text")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(name));
+});

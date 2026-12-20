@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import { OriginBadge } from "./columns";
 
 function show(value: unknown): string {
@@ -56,6 +57,7 @@ export function SkillSheet({
   name: string;
   onClose: () => void;
 }) {
+  const returnFocus = useReturnFocus();
   const query = useQuery(skillQuery(toolId, name));
   const skill = query.data;
   const entries = Object.entries(skill?.frontmatter ?? {});
@@ -66,7 +68,10 @@ export function SkillSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent className="overflow-auto p-4 sm:max-w-xl">
+      <SheetContent
+        onCloseAutoFocus={returnFocus}
+        className="overflow-auto p-4 sm:max-w-xl"
+      >
         <SheetHeader className="p-0">
           <SheetTitle>{name}</SheetTitle>
           <SheetDescription>

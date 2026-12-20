@@ -88,9 +88,10 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
 
   const skills = query.data ?? [];
 
+  const canView = supports(tool, "skills", "view");
   const actionsFor = (s: Skill): RowAction[] => {
     const actions: RowAction[] = [];
-    if (supports(tool, "skills", "view")) {
+    if (canView) {
       actions.push({
         label: "View",
         icon: EyeIcon,
@@ -128,7 +129,10 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   return (
     <>
       <DataTable
-        columns={skillColumns(actionsFor)}
+        columns={skillColumns({
+          onOpen: canView ? (s) => setViewing(s.name) : undefined,
+          actionsFor,
+        })}
         data={skills}
         isLoading={query.isPending}
         search={search}

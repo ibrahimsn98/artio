@@ -4,6 +4,7 @@ import {
   type DataTableColumn,
   LongText,
 } from "@/components/data-table";
+import { NameButton } from "@/components/name-button";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 
@@ -23,14 +24,28 @@ export function OriginBadge({ origin }: { origin: Origin }) {
   return <Badge variant="secondary">{ORIGIN_LABELS[origin]}</Badge>;
 }
 
-export function skillColumns(
-  actionsFor: (s: Skill) => RowAction[],
-): DataTableColumn<Skill>[] {
+export function skillColumns({
+  onOpen,
+  actionsFor,
+}: {
+  // Undefined when the tool cannot show a skill.
+  onOpen?: (s: Skill) => void;
+  actionsFor: (s: Skill) => RowAction[];
+}): DataTableColumn<Skill>[] {
   return [
     {
       accessorKey: "name",
       header: "Name",
       meta: { className: `${columnClass.name} font-medium` },
+      cell: ({ row }) =>
+        onOpen ? (
+          <NameButton
+            name={row.original.name}
+            onClick={() => onOpen(row.original)}
+          />
+        ) : (
+          row.original.name
+        ),
     },
     {
       accessorKey: "description",
