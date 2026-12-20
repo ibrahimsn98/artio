@@ -102,11 +102,47 @@ func staleNote(report domain.UpdateReport, stale bool) string {
 	return ""
 }
 
+// unanswered reports whether a check of an item ended without knowing if
+// there is an update.
+func unanswered(it domain.UpdateStatus) bool {
+	return it.State == domain.StateUnknown || it.State == domain.StateError
+}
+
+// updateSummary is the line under the table, in the web UI's words: what the
+// check of items came to, shown of them being listed. It is "" when the table
+// says it all. Unanswered items never count as up to date.
+func updateSummary(items []domain.UpdateStatus, shown int, all bool) string {
+	missed := 0
+	for _, it := range items {
+		if unanswered(it) {
+			missed++
+		}
+	}
+	switch {
+	case len(items) == 0:
+		return "Nothing to check."
+	case shown > 0 && (all || missed == 0):
+		return ""
+	case missed == 0:
+		return "Everything is up to date."
+	}
+	noun := "items"
+	if len(items) == 1 {
+		noun = "item"
+	}
+	line := fmt.Sprintf("Couldn't check %d of %d %s; add --all to see why.", missed, len(items), noun)
+	if shown == 0 && missed < len(items) {
+		line = "No updates found. " + line
+	}
+	return line
+}
+
 // renderUpdates prints report for "update check" and "update list". JSON is
 // the whole report with its stale flag, as GET /updates returns it: the
 // --tool filter applies to the table only. The table starts with note,
 // when there is one, then lists the items with an update available (with
-// --all, also those whose state is unknown or whose check failed).
+// --all, also those whose state is unknown or whose check failed), and ends
+// with what the list alone does not say.
 func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale bool, note string) error {
 	id, set, err := toolFlag(cmd)
 	if err != nil {
@@ -119,7 +155,7 @@ func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale
 	}
 	var shown []domain.UpdateStatus
 	for _, it := range listed.Items {
-		if it.State == domain.StateAvailable || all && (it.State == domain.StateUnknown || it.State == domain.StateError) {
+		if it.State == domain.StateAvailable || all && unanswered(it) {
 			shown = append(shown, it)
 		}
 	}
@@ -130,13 +166,11 @@ func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale
 				return // nothing was checked, so nothing is up to date either
 			}
 		}
-		if len(shown) == 0 {
-			_, _ = fmt.Fprintln(w, "Everything is up to date.")
-			return
-		}
-		if all {
+		switch {
+		case len(shown) == 0:
+		case all:
 			header(w, "tool", "kind", "ref", "current", "latest", "state", "error")
-		} else {
+		default:
 			header(w, "tool", "kind", "ref", "current", "latest")
 		}
 		for _, it := range shown {
@@ -145,6 +179,9 @@ func renderUpdates(d Deps, cmd *cobra.Command, report domain.UpdateReport, stale
 				cells = append(cells, string(it.State), oneLine(it.Error))
 			}
 			row(w, cells...)
+		}
+		if line := updateSummary(listed.Items, len(shown), all); line != "" {
+			_, _ = fmt.Fprintln(w, line)
 		}
 	})
 }
