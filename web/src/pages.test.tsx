@@ -434,3 +434,22 @@ it("check updates shows the message for ApiError and non-ApiError failures", asy
   expect(text.length).toBeGreaterThan(0);
   expect(text).not.toContain("boom");
 });
+
+it("keeps working when the internet connection drops", async () => {
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins", () =>
+      HttpResponse.json([{ id: "kit@m", name: "kit", marketplace: "m" }]),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<App initialPath="/settings" />);
+  const nav = await screen.findByRole("navigation");
+  const codex = await within(nav).findByRole("link", { name: "Codex" });
+  window.dispatchEvent(new Event("offline"));
+  try {
+    await user.click(codex);
+    expect(await screen.findByText("kit")).toBeTruthy();
+  } finally {
+    window.dispatchEvent(new Event("online"));
+  }
+});
