@@ -143,6 +143,8 @@ it("undetected tool shows not-found copy", async () => {
   rec.stop();
   expect(screen.queryByText("fetching view")).toBeNull();
   expect(rec.urls.filter((u) => u.startsWith("/api/v1/tools/"))).toEqual([]);
+  const check = screen.getByRole("button", { name: "Check updates" });
+  expect((check as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("tab switch updates the URL", async () => {
@@ -341,9 +343,67 @@ it("check updates is disabled while pending and sets the updates cache", async (
   );
   expect(body).toEqual({ tools: ["pi"] });
   expect(queryClient.getQueryData(["updates"])).toEqual(report);
+  expect(await screen.findByText("1 update available for Pi.")).toBeTruthy();
+});
+
+it("a tool's check says what it could not check and links to the reasons", async () => {
+  const at = "2026-12-16T10:00:00Z";
+  const unknown = (tool: string, ref: string) => ({
+    tool,
+    kind: "plugin",
+    ref,
+    current: "1",
+    latest: "",
+    state: "unknown",
+    error: `no version for ${ref}`,
+    checkedAt: at,
+  });
+  const report = {
+    stale: false,
+    checkedAt: at,
+    items: [
+      unknown("pi", "mine"),
+      { ...unknown("pi", "fine"), state: "up-to-date", error: undefined },
+      // Checked later: its time is not Pi's.
+      { ...unknown("codex", "other"), checkedAt: "2026-12-16T11:00:00Z" },
+    ],
+  };
+  let checked = false;
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(checked ? report : { stale: false, items: [] }),
+    ),
+    http.post("/api/v1/updates/check", () => {
+      checked = true;
+      return HttpResponse.json(report);
+    }),
+  );
+  const user = userEvent.setup();
+  const { router } = renderWithRouter("/tools/pi/plugins");
+  const button = await screen.findByRole("button", { name: "Check updates" });
+  expect(screen.queryByText(/Last checked/)).toBeNull();
+  await user.click(button);
+
+  const text = "No updates found for Pi. Couldn't check 1 of 2 items.";
+  const toast = (await screen.findByText(text)).closest(
+    "[data-sonner-toast]",
+  ) as HTMLElement;
+  expect(toast.getAttribute("data-type")).toBe("warning");
   expect(
-    await screen.findByText("Checked Pi: 1 update(s) available."),
+    screen.getByText(`Last checked ${new Date(at).toLocaleString()}`),
   ).toBeTruthy();
+
+  await user.click(within(toast).getByRole("button", { name: "Show details" }));
+  expect(await screen.findByText("no version for mine")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/updates");
+  expect(screen.queryByText("no version for other")).toBeNull();
+  // Problems come before what is up to date.
+  const refs = screen
+    .getAllByRole("row")
+    .map((r) => r.textContent ?? "")
+    .filter((t) => /mine|fine/.test(t));
+  expect(refs).toHaveLength(2);
+  expect(refs[0]).toContain("mine");
 });
 
 it("check updates shows the message for ApiError and non-ApiError failures", async () => {

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { HttpResponse, http, type JsonBodyType } from "msw";
 import type { ReactNode } from "react";
 import { StrictMode, useState } from "react";
 import { beforeEach, expect, it } from "vitest";
@@ -242,6 +242,56 @@ it("check now posts without a body and shows the last checked time", async () =>
   await user.click(screen.getByRole("button", { name: "Check now" }));
   expect(await screen.findByText("fresh@m")).toBeTruthy();
   expect(bodies).toEqual([""]);
+  const toast = (await screen.findByText("1 update available.")).closest(
+    "[data-sonner-toast]",
+  );
+  expect(toast?.getAttribute("data-type")).toBe("success");
+});
+
+const serve = (body: JsonBodyType) =>
+  server.use(http.get("/api/v1/updates", () => HttpResponse.json(body)));
+
+it("says everything is up to date instead of showing no results", async () => {
+  serve(report(false, [item({ state: "up-to-date" })]));
+  renderWithClient(<Host />);
+  expect(await screen.findByText("Everything is up to date.")).toBeTruthy();
+  expect(screen.queryByText("No results.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+});
+
+it("says nothing was checked yet before the first check", async () => {
+  serve({ stale: false, items: [] });
+  renderWithClient(<Host />);
+  expect(await screen.findByText("Not checked yet.")).toBeTruthy();
+});
+
+it("says what could not be checked and shows the reasons on request", async () => {
+  serve(
+    report(false, [
+      item({ ref: "broken", state: "error", error: "git ls-remote failed" }),
+    ]),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  expect(await screen.findByText("Couldn't check 1 of 1 item.")).toBeTruthy();
+  expect(screen.queryByText("git ls-remote failed")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show details" }));
+  expect(await screen.findByText("git ls-remote failed")).toBeTruthy();
+});
+
+it("filters by tool", async () => {
+  serve(
+    report(false, [item({ ref: "mine" }), item({ tool: "codex", ref: "cx" })]),
+  );
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  expect(await screen.findByText("mine")).toBeTruthy();
+  await user.click(
+    screen.getByRole("button", { name: "Tool", expanded: false }),
+  );
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
+  expect(screen.getByText("cx")).toBeTruthy();
+  expect(screen.queryByText("mine")).toBeNull();
 });
 
 it("shows a long revision shortened, with the full value in the title", async () => {
