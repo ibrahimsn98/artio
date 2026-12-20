@@ -450,9 +450,12 @@ type Transport string
 
 // UpdateReport defines model for UpdateReport.
 type UpdateReport struct {
+	// CheckedAt When every tool was last checked. A check of some tools moves only their items' checkedAt.
 	CheckedAt *time.Time     `json:"checkedAt,omitempty"`
 	Items     []UpdateStatus `json:"items"`
-	Stale     bool           `json:"stale"`
+
+	// Stale Whether checkedAt is missing or older than the updateStaleAfter setting.
+	Stale bool `json:"stale"`
 }
 
 // UpdateState defines model for UpdateState.

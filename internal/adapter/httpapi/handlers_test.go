@@ -169,8 +169,14 @@ func TestAPI_CheckUpdatesValidatesTools(t *testing.T) {
 
 	var rep apidto.UpdateReport
 	decodeJSON(t, f.do(http.MethodPost, "/api/v1/updates/check", `{"tools":["pi"]}`), &rep)
-	if rep.Stale || len(rep.Items) != 1 || rep.Items[0].Ref != "p1@m1" {
-		t.Fatalf("report = %+v", rep)
+	if !rep.Stale || rep.CheckedAt != nil || len(rep.Items) != 1 || rep.Items[0].Ref != "p1@m1" || rep.Items[0].CheckedAt == nil {
+		t.Fatalf("one tool checked, the others never: %+v", rep)
+	}
+
+	rep = apidto.UpdateReport{}
+	decodeJSON(t, f.do(http.MethodPost, "/api/v1/updates/check", ""), &rep)
+	if rep.Stale || rep.CheckedAt == nil {
+		t.Fatalf("every tool checked: %+v", rep)
 	}
 }
 
