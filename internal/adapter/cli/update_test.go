@@ -93,8 +93,17 @@ func TestUpdateCheck_JSONReport(t *testing.T) {
 	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil {
 		t.Fatalf("%v\n%s", err, h.out)
 	}
-	if len(got.Items) != 3 || got.Stale {
-		t.Fatalf("report = %+v", got)
+	if len(got.Items) != 3 || !got.Stale {
+		t.Fatalf("only one tool was checked, so the report is stale: %+v", got)
+	}
+	h, _, _ = updateHarness(t)
+	h.setClock(checkedAt)
+	if err := h.run("-o", "json", "update", "check"); err != nil {
+		t.Fatal(err)
+	}
+	got = apidto.UpdateReport{}
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil || got.Stale {
+		t.Fatalf("every tool was checked: %v %+v", err, got)
 	}
 }
 
@@ -214,6 +223,60 @@ func TestUpdateList(t *testing.T) {
 				t.Fatalf("list ran a check: %v %v", claude.CallLog(), opencode.CallLog())
 			}
 		})
+	}
+}
+
+// A check of one tool counts for that tool's list, and for no other's.
+func TestUpdateList_AfterCheckingOneTool(t *testing.T) {
+	const never, partial = "No update check has run yet", "Not every tool has been checked yet"
+	for _, tt := range []struct {
+		name      string
+		args      []string
+		want, not []string
+	}{
+		{"that tool", []string{"--tool", "claude-code"}, []string{"foo@bar"}, []string{never, partial, "Last checked"}},
+		{"another tool", []string{"--tool", "opencode"}, []string{never}, []string{"foo@bar", "up to date"}},
+		{"every tool", nil, []string{partial, "artio update check", "foo@bar"}, []string{never}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, _ := updateHarness(t)
+			h.setClock(checkedAt)
+			if err := h.run("update", "check", "--tool", "claude-code"); err != nil {
+				t.Fatal(err)
+			}
+			h.out.Reset()
+			if err := h.run(append([]string{"update", "list"}, tt.args...)...); err != nil {
+				t.Fatal(err)
+			}
+			out := h.out.String()
+			for _, w := range tt.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("missing %q in %q", w, out)
+				}
+			}
+			for _, n := range tt.not {
+				if strings.Contains(out, n) {
+					t.Errorf("unexpected %q in %q", n, out)
+				}
+			}
+		})
+	}
+}
+
+// One tool checked on its own a while ago: the list says how old that is,
+// and still what it found.
+func TestUpdateList_OneToolStale(t *testing.T) {
+	h, _, _ := updateHarness(t)
+	h.setClock(checkedAt.Add(7 * time.Hour)) // the default window is 6h
+	h.cache.Report = domain.UpdateReport{Items: []domain.UpdateStatus{
+		{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: "same@bar", State: domain.StateUpToDate, CheckedAt: checkedAt},
+	}}
+	if err := h.run("update", "list", "--tool", "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	out := h.out.String()
+	if !strings.Contains(out, "Last checked 2026-12-17 09:30 UTC") || !strings.Contains(out, "Everything is up to date.") {
+		t.Fatalf("out = %q", out)
 	}
 }
 
