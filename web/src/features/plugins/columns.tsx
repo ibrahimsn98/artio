@@ -2,7 +2,7 @@ import type { components } from "@/api/schema";
 import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Switch } from "@/components/ui/switch";
 
 export type Plugin = components["schemas"]["Plugin"];
@@ -10,11 +10,13 @@ export type UpdateStatus = components["schemas"]["UpdateStatus"];
 
 // Column ids are letters only: they travel in the URL's sort param.
 export function pluginColumns({
+  descriptionFor,
   canToggle,
   onToggle,
   updateFor,
   actionsFor,
 }: {
+  descriptionFor: (p: Plugin) => string | undefined;
   canToggle: boolean;
   onToggle: (p: Plugin, enable: boolean) => void;
   updateFor: (p: Plugin) => UpdateStatus | undefined;
@@ -22,14 +24,30 @@ export function pluginColumns({
 }): DataTableColumn<Plugin>[] {
   return [
     {
-      accessorKey: "name",
+      id: "name",
       header: "Name",
       meta: { className: columnClass.wrap },
+      // With the description, so the filter finds what people read. The name
+      // comes first and has no spaces, so it alone decides the order.
+      accessorFn: (p) => `${p.name} ${descriptionFor(p) ?? ""}`,
+      cell: ({ row }) => {
+        const description = descriptionFor(row.original);
+        return (
+          <>
+            <span className="font-medium">{row.original.name}</span>
+            {description ? (
+              <span className="line-clamp-1 max-w-md text-muted-foreground">
+                {description}
+              </span>
+            ) : null}
+          </>
+        );
+      },
     },
     {
       accessorKey: "marketplace",
       header: "Marketplace",
-      meta: { className: columnClass.wideOnly },
+      meta: { className: columnClass.widestOnly },
     },
     {
       accessorKey: "version",
@@ -52,6 +70,7 @@ export function pluginColumns({
         // refetches after the confirmed command succeeded.
         return (
           <Switch
+            className="align-middle"
             checked={p.enabled}
             aria-label={`${p.enabled ? "Disable" : "Enable"} ${p.name}`}
             onCheckedChange={(next) => onToggle(p, next)}
@@ -67,11 +86,11 @@ export function pluginColumns({
       cell: ({ row }) => {
         const u = updateFor(row.original);
         return u ? (
-          <Badge variant="secondary">
+          <StatusBadge state="available">
             <Revision value={u.current} />
             {" → "}
             <Revision value={u.latest} />
-          </Badge>
+          </StatusBadge>
         ) : null;
       },
     },

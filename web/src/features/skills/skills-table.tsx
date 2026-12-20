@@ -1,15 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  CircleArrowUpIcon,
+  EyeIcon,
+  SparklesIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { DataTable } from "@/components/data-table";
+import { DataTable, type Facet } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { supports } from "@/lib/capabilities";
-import { type Skill, skillColumns } from "./columns";
+import { ORIGIN_LABELS, ORIGINS, type Skill, skillColumns } from "./columns";
 import { SHARED_SKILL_WARNING } from "./copy";
 
 // The sheet pulls in react-markdown and remark-gfm, so load it on first open.
@@ -74,22 +81,33 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
   const [viewing, setViewing] = useState<string | null>(null);
   const [active, setActive] = useState<{ s: Skill; op: Op } | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
+
+  const skills = query.data ?? [];
 
   const actionsFor = (s: Skill): RowAction[] => {
     const actions: RowAction[] = [];
     if (supports(tool, "skills", "view")) {
-      actions.push({ label: "View", onSelect: () => setViewing(s.name) });
+      actions.push({
+        label: "View",
+        icon: EyeIcon,
+        onSelect: () => setViewing(s.name),
+      });
     }
     if (s.origin === "shared" && supports(tool, "skills", "update")) {
       actions.push({
         label: "Update",
+        icon: CircleArrowUpIcon,
         onSelect: () => setActive({ s, op: "update" }),
       });
     }
     if (!s.readOnly && supports(tool, "skills", "remove")) {
       actions.push({
         label: "Delete",
+        icon: Trash2Icon,
         destructive: true,
         onSelect: () => setActive({ s, op: "remove" }),
       });
@@ -97,15 +115,31 @@ export function SkillsTable({ tool, search, onSearchChange }: TabViewProps) {
     return actions;
   };
 
+  const facets: Facet[] = [
+    {
+      columnId: "origin",
+      title: "Origin",
+      options: ORIGINS.filter((o) => skills.some((s) => s.origin === o)).map(
+        (o) => ({ label: ORIGIN_LABELS[o], value: o }),
+      ),
+    },
+  ];
+
   return (
     <>
       <DataTable
         columns={skillColumns(actionsFor)}
-        data={query.data ?? []}
+        data={skills}
         isLoading={query.isPending}
         search={search}
         onSearchChange={onSearchChange}
-        globalFilterPlaceholder="Filter skills"
+        noun="skill"
+        facets={facets}
+        emptyMessage={
+          <EmptyState icon={SparklesIcon} title="No skills yet">
+            {`Skills are instructions that ${tool.name} reads when a task needs them. They show up here once they are installed.`}
+          </EmptyState>
+        }
       />
       {viewing ? (
         <Suspense fallback={null}>

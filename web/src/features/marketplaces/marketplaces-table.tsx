@@ -1,9 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  CircleArrowUpIcon,
+  PlusIcon,
+  StoreIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { resourceQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { DataTable } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import type { RowAction } from "@/components/row-actions";
@@ -66,25 +73,37 @@ export function MarketplacesTable({
   const [adding, setAdding] = useState(false);
   const [active, setActive] = useState<{ m: Marketplace; op: Op } | null>(null);
 
-  if (query.isError) return <ErrorState error={query.error} />;
+  if (query.isError)
+    return (
+      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    );
 
   const actionsFor = (m: Marketplace): RowAction[] => {
     const actions: RowAction[] = [];
     if (supports(tool, "marketplaces", "update")) {
       actions.push({
         label: "Update",
+        icon: CircleArrowUpIcon,
         onSelect: () => setActive({ m, op: "update" }),
       });
     }
     if (supports(tool, "marketplaces", "remove")) {
       actions.push({
         label: "Remove",
+        icon: Trash2Icon,
         destructive: true,
         onSelect: () => setActive({ m, op: "remove" }),
       });
     }
     return actions;
   };
+
+  const add = supports(tool, "marketplaces", "add") ? (
+    <Button onClick={() => setAdding(true)}>
+      <PlusIcon aria-hidden="true" />
+      Add marketplace
+    </Button>
+  ) : null;
 
   return (
     <>
@@ -94,11 +113,14 @@ export function MarketplacesTable({
         isLoading={query.isPending}
         search={search}
         onSearchChange={onSearchChange}
-        globalFilterPlaceholder="Filter marketplaces"
-        toolbar={
-          supports(tool, "marketplaces", "add") ? (
-            <Button onClick={() => setAdding(true)}>Add marketplace</Button>
-          ) : null
+        noun="marketplace"
+        // Not before the list is here: an empty one offers it in the middle, and
+        // a button must not move away under the pointer.
+        toolbar={query.data?.length ? add : null}
+        emptyMessage={
+          <EmptyState icon={StoreIcon} title="No marketplaces yet" action={add}>
+            {`A marketplace is a list of plugins that ${tool.name} can install.`}
+          </EmptyState>
         }
       />
       <AddMarketplaceDialog

@@ -8,6 +8,7 @@ import { api, unwrap } from "@/api/client";
 import { settingsQuery, toolsQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { ErrorState, errorMessage } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -272,11 +273,20 @@ function SettingsForm({
 export function SettingsPage() {
   const settings = useQuery(settingsQuery());
   const tools = useQuery(toolsQuery());
-  if (settings.isError) return <ErrorState error={settings.error} />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (settings.isError)
+    return (
+      <ErrorState
+        error={settings.error}
+        onRetry={() => void settings.refetch()}
+      />
+    );
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Settings</h2>
+      <PageHeader title="Settings" />
       {settings.data && tools.data ? (
         <SettingsForm settings={settings.data} tools={tools.data} />
       ) : (

@@ -236,7 +236,7 @@ it("check now posts without a body and shows the last checked time", async () =>
   );
   const user = userEvent.setup();
   renderWithClient(<Host />);
-  expect(await screen.findByText(/Last checked/)).toBeTruthy();
+  expect(await screen.findByText(/^Checked/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Check now" }));
   expect(await screen.findByText("fresh@m")).toBeTruthy();
   expect(bodies).toEqual([""]);
@@ -309,4 +309,27 @@ it("shows a long revision shortened, with the full value in the title", async ()
   expect(cur.getAttribute("title")).toBe(sha);
   expect(screen.getByText("fedcba987654").getAttribute("title")).toBe(next);
   expect(screen.queryByText(sha)).toBeNull();
+});
+
+it("says under the name which tool and kind an update is for", async () => {
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(
+        report(false, [item({ tool: "omp", kind: "skill", ref: "pdf" })]),
+      ),
+    ),
+  );
+  renderWithClient(<Host />);
+  const name = await screen.findByText("pdf");
+  expect(within(name).getByText("OMP · skill")).toBeTruthy();
+});
+
+it("filters by the state as it is shown", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host initial={{ all: true }} />);
+  await screen.findByText("broken");
+  await user.type(screen.getByLabelText("Filter items"), "check failed");
+  expect(screen.getByText("broken")).toBeTruthy();
+  expect(screen.queryByText("weird")).toBeNull();
 });

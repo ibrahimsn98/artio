@@ -48,7 +48,7 @@ function Harness({
         onChange?.(s);
         setSearch(s);
       }}
-      globalFilterPlaceholder="Filter..."
+      noun="thing"
       facets={facets}
     />
   );
@@ -58,7 +58,7 @@ it("data table filters by q and sorts by column", async () => {
   const onChange = vi.fn();
   render(<Harness initial={{ sort: "name:asc" }} onChange={onChange} />);
   expect(screen.getAllByRole("row")).toHaveLength(4); // header + 3
-  await userEvent.type(screen.getByPlaceholderText("Filter..."), "bet");
+  await userEvent.type(screen.getByPlaceholderText("Filter things"), "bet");
   expect(onChange).toHaveBeenLastCalledWith({ sort: "name:asc", q: "bet" });
   expect(screen.getAllByRole("row")).toHaveLength(2);
   await userEvent.click(screen.getByRole("button", { name: /Name/ }));
@@ -87,7 +87,7 @@ it("shows skeleton rows while loading", () => {
       isLoading
       search={{}}
       onSearchChange={() => {}}
-      globalFilterPlaceholder="Filter..."
+      noun="thing"
     />,
   );
   expect(
@@ -107,7 +107,7 @@ it("shows the empty message only when there is no data, not when a filter hides 
       isLoading={false}
       search={search}
       onSearchChange={() => {}}
-      globalFilterPlaceholder="Filter..."
+      noun="thing"
       emptyMessage="All good."
     />
   );
@@ -130,7 +130,7 @@ it("puts a column's class on its header, cells and placeholders", () => {
       isLoading={isLoading}
       search={{}}
       onSearchChange={() => {}}
-      globalFilterPlaceholder="Filter..."
+      noun="thing"
     />
   );
   const classed = () =>
@@ -155,4 +155,65 @@ it("ignores a sort by a column that does not exist", () => {
   expect(names).toEqual(["alpha", "beta", "gamma"]);
   expect(onError).not.toHaveBeenCalled();
   onError.mockRestore();
+});
+
+it("counts the rows, and how many a filter leaves", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  expect(screen.getByRole("status").textContent).toBe("3 things");
+  await user.type(screen.getByLabelText("Filter things"), "alp");
+  expect(screen.getByRole("status").textContent).toBe("1 of 3 things");
+});
+
+it("does not count what is still loading", () => {
+  render(
+    <DataTable
+      columns={columns}
+      data={[]}
+      isLoading
+      search={{}}
+      onSearchChange={() => {}}
+      noun="thing"
+    />,
+  );
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+it("clears every filter at once and keeps the sorting", async () => {
+  const user = userEvent.setup();
+  render(
+    <Harness initial={{ q: "zzz", sort: "name:desc", f: { kind: "b" } }} />,
+  );
+  expect(screen.getByText("No results.")).toBeTruthy();
+  const [clear] = screen.getAllByRole("button", { name: "Clear filters" });
+  await user.click(clear as HTMLElement);
+  // The button is gone: the keyboard goes on from the filter.
+  expect(document.activeElement).toBe(screen.getByLabelText("Filter things"));
+  const names = screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.firstElementChild?.textContent);
+  expect(names).toEqual(["gamma", "beta", "alpha"]);
+  expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+});
+
+it("has no filter when there is nothing to filter", () => {
+  const table = (isLoading: boolean) => (
+    <DataTable
+      columns={columns}
+      data={[]}
+      isLoading={isLoading}
+      search={{}}
+      onSearchChange={() => {}}
+      noun="thing"
+      facets={facets}
+      toolbar={<button type="button">Add</button>}
+    />
+  );
+  const { rerender } = render(table(true));
+  expect(screen.getByLabelText("Filter things")).toBeTruthy();
+  rerender(table(false));
+  expect(screen.queryByLabelText("Filter things")).toBeNull();
+  expect(screen.queryByRole("button", { expanded: false })).toBeNull();
+  expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
 });

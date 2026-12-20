@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { CircleArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
@@ -10,6 +11,7 @@ import {
 } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
+import { PageHeader } from "@/components/page-header";
 import type { RowAction } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -95,8 +97,17 @@ export function UpdatesTable({
     item: UpdateStatus;
   } | null>(null);
 
-  if (updates.isError) return <ErrorState error={updates.error} />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (updates.isError)
+    return (
+      <ErrorState
+        error={updates.error}
+        onRetry={() => void updates.refetch()}
+      />
+    );
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
 
   const all = search.all === true;
   const toolOf = (id: string) => tools.data?.find((t) => t.id === id);
@@ -118,7 +129,13 @@ export function UpdatesTable({
     // Offered unless up to date: unknown and error items may still update.
     if (!tool || !tab || item.state === "up-to-date") return [];
     if (!supports(tool, tab, "update")) return [];
-    return [{ label: "Update", onSelect: () => setActive({ tool, item }) }];
+    return [
+      {
+        label: "Update",
+        icon: CircleArrowUpIcon,
+        onSelect: () => setActive({ tool, item }),
+      },
+    ];
   };
 
   const { all: _all, ...table } = search;
@@ -128,20 +145,22 @@ export function UpdatesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-lg font-semibold">Updates</h2>
-        <CheckUpdatesButton
-          label="Check now"
-          checkedAt={updates.data?.checkedAt}
-        />
-      </div>
+      <PageHeader
+        title="Updates"
+        actions={
+          <CheckUpdatesButton
+            label="Check now"
+            checkedAt={updates.data?.checkedAt}
+          />
+        }
+      />
       <DataTable
         columns={updateColumns(actionsFor)}
         data={items}
         isLoading={updates.isPending || tools.isPending}
         search={table}
         onSearchChange={change}
-        globalFilterPlaceholder="Filter updates"
+        noun={all ? "item" : "update"}
         facets={facets}
         emptyMessage={
           <EmptyUpdates report={updates.data} onDetails={showAll} />

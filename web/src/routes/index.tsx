@@ -3,9 +3,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { resourceQuery, toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
+import { ToolTile } from "@/components/tool-tile";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { UndetectedState } from "@/components/unsupported-state";
 import { kindLabel, landingTab, supports, type Tab } from "@/lib/capabilities";
 
 type Tool = components["schemas"]["Tool"];
@@ -38,7 +39,12 @@ function ToolCard({ tool, available }: { tool: Tool; available: number }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle className="flex items-center gap-3">
+          <ToolTile
+            id={tool.id}
+            size="lg"
+            className={tool.detected ? "" : "opacity-45"}
+          />
           <Link
             to="/tools/$toolId/$tab"
             params={{ toolId: tool.id, tab: landingTab(tool) }}
@@ -60,7 +66,14 @@ function ToolCard({ tool, available }: { tool: Tool; available: number }) {
             </div>
           </dl>
         ) : (
-          <UndetectedState tool={tool} />
+          <div className="space-y-2 text-sm">
+            <p className="text-muted-foreground" title={tool.configDir}>
+              {`${tool.name} not found at ${tool.displayDir}.`}
+            </p>
+            <Link to="/settings" className="text-link hover:underline">
+              Change its folder
+            </Link>
+          </div>
         )}
       </CardContent>
     </Card>
@@ -71,13 +84,16 @@ function Overview() {
   const tools = useQuery(toolsQuery());
   const updates = useQuery(updatesQuery());
   if (tools.isPending) return <Skeleton className="h-32 w-full" />;
-  if (tools.isError) return <ErrorState error={tools.error} />;
+  if (tools.isError)
+    return (
+      <ErrorState error={tools.error} onRetry={() => void tools.refetch()} />
+    );
   const availableFor = (id: string) =>
     updates.data?.items.filter((i) => i.tool === id && i.state === "available")
       .length ?? 0;
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Overview</h2>
+      <PageHeader title="Overview" />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {tools.data.map((tool) => (
           <ToolCard

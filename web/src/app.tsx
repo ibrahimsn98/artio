@@ -34,7 +34,10 @@ export function App({ initialPath }: { initialPath?: string }) {
     () =>
       new QueryClient({
         defaultOptions: {
+          // artio runs on this machine: being offline is no reason to wait.
+          mutations: { networkMode: "always" },
           queries: {
+            networkMode: "always",
             // 4xx errors are final; a 401 must reach the session gate at once.
             retry: (n, e) =>
               !(e instanceof ApiError && e.status < 500) && n < 2,

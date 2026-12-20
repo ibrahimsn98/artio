@@ -64,11 +64,11 @@ function View({ search, onSearchChange }: TabViewProps) {
   return (
     <DataTable
       columns={[{ accessorKey: "name", header: "Name" }]}
-      data={[]}
+      data={[{ name: "row" }]}
       isLoading={false}
       search={search}
       onSearchChange={onSearchChange}
-      globalFilterPlaceholder="Filter"
+      noun="thing"
     />
   );
 }
@@ -83,6 +83,8 @@ it("renders unsupported state without fetching", async () => {
   expect(
     await screen.findByText("Pi doesn't support marketplaces."),
   ).toBeTruthy();
+  const instead = screen.getByRole("link", { name: "Go to plugins" });
+  expect(instead.getAttribute("href")).toBe("/tools/pi/plugins");
   await settle();
   rec.stop();
   expect(screen.queryByText("fetching view")).toBeNull();
@@ -132,6 +134,8 @@ it("undetected tool shows not-found copy", async () => {
   const notFound = await screen.findByText("Codex not found at ~/.codex.");
   // The full path stays one hover away.
   expect(notFound.getAttribute("title")).toBe("/Users/x/.codex");
+  const fix = screen.getByRole("link", { name: "Change its folder" });
+  expect(fix.getAttribute("href")).toBe("/settings");
   await user.click(screen.getByRole("tab", { name: "Skills" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Skills" }).dataset.state).toBe(
@@ -196,7 +200,7 @@ it("typing in the filter keeps every character in input and URL", async () => {
   tabViews.plugins = View;
   const user = userEvent.setup();
   const { router } = renderWithRouter("/tools/claude-code/plugins");
-  const input = await screen.findByLabelText("Filter");
+  const input = await screen.findByLabelText("Filter things");
   await user.type(input, "abc");
   expect((input as HTMLInputElement).value).toBe("abc");
   await waitFor(() =>
@@ -381,7 +385,7 @@ it("a tool's check says what it could not check and links to the reasons", async
   const user = userEvent.setup();
   const { router } = renderWithRouter("/tools/pi/plugins");
   const button = await screen.findByRole("button", { name: "Check updates" });
-  expect(screen.queryByText(/Last checked/)).toBeNull();
+  expect(screen.queryByText(/^Checked/)).toBeNull();
   await user.click(button);
 
   const text = "No updates found for Pi. Couldn't check 1 of 2 items.";
@@ -389,9 +393,7 @@ it("a tool's check says what it could not check and links to the reasons", async
     "[data-sonner-toast]",
   ) as HTMLElement;
   expect(toast.getAttribute("data-type")).toBe("warning");
-  expect(
-    screen.getByText(`Last checked ${new Date(at).toLocaleString()}`),
-  ).toBeTruthy();
+  expect(screen.getByTitle(new Date(at).toLocaleString())).toBeTruthy();
 
   await user.click(within(toast).getByRole("button", { name: "Show details" }));
   expect(await screen.findByText("no version for mine")).toBeTruthy();
@@ -429,4 +431,49 @@ it("check updates shows the message for ApiError and non-ApiError failures", asy
   const text = errorToasts()[0]?.textContent ?? "";
   expect(text.length).toBeGreaterThan(0);
   expect(text).not.toContain("boom");
+});
+
+it("keeps working when the internet connection drops", async () => {
+  server.use(
+    http.get("/api/v1/tools/:tool/plugins", () =>
+      HttpResponse.json([{ id: "kit@m", name: "kit", marketplace: "m" }]),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<App initialPath="/settings" />);
+  const nav = await screen.findByRole("navigation");
+  const codex = await within(nav).findByRole("link", { name: "Codex" });
+  window.dispatchEvent(new Event("offline"));
+  try {
+    await user.click(codex);
+    expect(await screen.findByText("kit")).toBeTruthy();
+  } finally {
+    window.dispatchEvent(new Event("online"));
+  }
+});
+
+it("tabs show how much is in them, and only what the tool has", async () => {
+  server.use(
+    http.get("/api/v1/tools/pi/plugins", () =>
+      HttpResponse.json([{ name: "a" }, { name: "b" }]),
+    ),
+    http.get("/api/v1/tools/pi/skills", () =>
+      HttpResponse.json([{ name: "s" }]),
+    ),
+  );
+  render(<App initialPath="/tools/pi/plugins" />);
+  const plugins = await screen.findByRole("tab", { name: "Plugins" });
+  await waitFor(() => expect(plugins.textContent).toBe("Plugins2"));
+  expect(screen.getByRole("tab", { name: "Skills" }).textContent).toBe(
+    "Skills1",
+  );
+  expect(screen.queryByRole("tab", { name: "Marketplaces" })).toBeNull();
+  // Its content can be reached by keyboard, so it is no stop of its own.
+  expect(screen.getByRole("tabpanel").tabIndex).toBe(-1);
+});
+
+it("a tab the tool lacks stays in view when its address is opened", async () => {
+  render(<App initialPath="/tools/pi/marketplaces" />);
+  const tab = await screen.findByRole("tab", { name: "Marketplaces" });
+  expect(tab.dataset.state).toBe("active");
 });

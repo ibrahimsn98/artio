@@ -17,8 +17,15 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronDownIcon,
+  ChevronsUpDownIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode, useRef } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +45,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { count } from "@/lib/plural";
+import { cn } from "@/lib/utils";
 
 export const tableSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
@@ -90,8 +99,6 @@ export const columnClass = {
   wrap: "whitespace-normal wrap-anywhere",
   // A name next to a longer wrapping column, which would squeeze it.
   name: "whitespace-normal wrap-anywhere @2xl/table:min-w-40",
-  // A few short words: kept whole, on two lines in a narrow table.
-  words: "@max-2xl/table:whitespace-normal",
 };
 
 // Text of unknown length in a cell, cut after two lines. The clamp cannot go on
@@ -107,8 +114,8 @@ export type Facet = {
 };
 
 const ALL = "__all__";
+const CELL_PADDING = "px-2.5 @2xl/table:px-3.5";
 const SKELETON_ROWS = 5;
-const NO_RESULTS = "No results.";
 
 function parseSort(sort: string | undefined): SortingState {
   if (!sort) return [];
@@ -122,17 +129,18 @@ export function DataTable<T extends RowData>({
   isLoading,
   search,
   onSearchChange,
-  globalFilterPlaceholder,
+  noun,
   toolbar,
   facets,
-  emptyMessage = NO_RESULTS,
+  emptyMessage,
 }: {
   columns: DataTableColumn<T>[];
   data: T[];
   isLoading: boolean;
   search: TableSearch;
   onSearchChange: (s: TableSearch) => void;
-  globalFilterPlaceholder: string;
+  // What one row is, such as "plugin". Names the filter and the row count.
+  noun: string;
   toolbar?: ReactNode;
   facets?: Facet[];
   // Shown when there is no data at all; a filter that hides every row still
@@ -184,49 +192,92 @@ export function DataTable<T extends RowData>({
     update({ f });
   };
 
+  const empty = !isLoading && data.length === 0;
+  const filtered = !empty && (Boolean(search.q) || columnFilters.length > 0);
+  const filterInput = useRef<HTMLInputElement>(null);
+  const clearFilters = (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => {
+        update({ q: undefined, f: undefined });
+        // This button goes away: keep the keyboard's place.
+        filterInput.current?.focus();
+      }}
+    >
+      <XIcon aria-hidden="true" />
+      Clear filters
+    </Button>
+  );
+
   const headerGroups = table.getHeaderGroups();
   const rows = table.getRowModel().rows;
   const leafColumns = table.getAllLeafColumns();
 
   return (
     <div className="@container/table min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          className="max-w-xs"
-          placeholder={globalFilterPlaceholder}
-          aria-label={globalFilterPlaceholder}
-          value={search.q ?? ""}
-          onChange={(e) => update({ q: e.target.value })}
-        />
-        {facets?.map((facet) => {
-          const active = activeFacets[facet.columnId];
-          const label = facet.options.find((o) => o.value === active)?.label;
-          return (
-            <DropdownMenu key={facet.columnId}>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
-                  {label ? `${facet.title}: ${label}` : facet.title}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuRadioGroup
-                  value={active ?? ALL}
-                  onValueChange={(v) => setFacet(facet.columnId, v)}
-                >
-                  <DropdownMenuRadioItem value={ALL}>All</DropdownMenuRadioItem>
-                  {facet.options.map((o) => (
-                    <DropdownMenuRadioItem key={o.value} value={o.value}>
-                      {o.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          );
-        })}
-        {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
-      </div>
-      <div className="overflow-x-auto rounded-md border">
+      {empty && !toolbar ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          {empty ? null : (
+            <>
+              <div className="relative w-full max-w-xs">
+                <SearchIcon
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  ref={filterInput}
+                  className="pl-8.5"
+                  placeholder={`Filter ${noun}s`}
+                  aria-label={`Filter ${noun}s`}
+                  value={search.q ?? ""}
+                  onChange={(e) => update({ q: e.target.value })}
+                />
+              </div>
+              {facets?.map((facet) => {
+                const active = activeFacets[facet.columnId];
+                const label = facet.options.find(
+                  (o) => o.value === active,
+                )?.label;
+                return (
+                  <DropdownMenu key={facet.columnId}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className={cn(
+                          label &&
+                            "border-transparent bg-primary-soft text-link hover:bg-primary-soft hover:text-link dark:bg-primary-soft dark:hover:bg-primary-soft",
+                        )}
+                      >
+                        {label ? `${facet.title}: ${label}` : facet.title}
+                        <ChevronDownIcon aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuRadioGroup
+                        value={active ?? ALL}
+                        onValueChange={(v) => setFacet(facet.columnId, v)}
+                      >
+                        <DropdownMenuRadioItem value={ALL}>
+                          All
+                        </DropdownMenuRadioItem>
+                        {facet.options.map((o) => (
+                          <DropdownMenuRadioItem key={o.value} value={o.value}>
+                            {o.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                );
+              })}
+            </>
+          )}
+          {filtered ? clearFilters : null}
+          {toolbar ? <div className="ml-auto flex gap-2">{toolbar}</div> : null}
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border bg-card">
         <Table>
           <TableHeader>
             {headerGroups.map((group) => (
@@ -242,7 +293,11 @@ export function DataTable<T extends RowData>({
                   return (
                     <TableHead
                       key={header.id}
-                      className={header.column.columnDef.meta?.className}
+                      className={cn(
+                        CELL_PADDING,
+                        "text-muted-foreground",
+                        header.column.columnDef.meta?.className,
+                      )}
                     >
                       {header.isPlaceholder ? null : sortable ? (
                         <Button
@@ -254,7 +309,10 @@ export function DataTable<T extends RowData>({
                           onClick={() => toggleSort(header.column.id)}
                         >
                           <table.FlexRender header={header} />
-                          <SortIcon />
+                          <SortIcon
+                            aria-hidden="true"
+                            className={dir ? "text-link" : "opacity-50"}
+                          />
                         </Button>
                       ) : (
                         <table.FlexRender header={header} />
@@ -273,7 +331,10 @@ export function DataTable<T extends RowData>({
                   {leafColumns.map((column) => (
                     <TableCell
                       key={column.id}
-                      className={column.columnDef.meta?.className}
+                      className={cn(
+                        CELL_PADDING,
+                        column.columnDef.meta?.className,
+                      )}
                     >
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
@@ -286,7 +347,12 @@ export function DataTable<T extends RowData>({
                   colSpan={leafColumns.length}
                   className="h-24 text-center text-muted-foreground"
                 >
-                  {data.length === 0 ? emptyMessage : NO_RESULTS}
+                  {(empty && emptyMessage) || (
+                    <div className="space-y-2">
+                      <p>No results.</p>
+                      {filtered ? clearFilters : null}
+                    </div>
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -295,7 +361,10 @@ export function DataTable<T extends RowData>({
                   {row.getAllCells().map((cell) => (
                     <TableCell
                       key={cell.id}
-                      className={cell.column.columnDef.meta?.className}
+                      className={cn(
+                        CELL_PADDING,
+                        cell.column.columnDef.meta?.className,
+                      )}
                     >
                       <table.FlexRender cell={cell} />
                     </TableCell>
@@ -306,6 +375,13 @@ export function DataTable<T extends RowData>({
           </TableBody>
         </Table>
       </div>
+      <p role="status" className="text-sm text-muted-foreground">
+        {isLoading || empty
+          ? ""
+          : rows.length === data.length
+            ? count(data.length, noun)
+            : `${rows.length} of ${count(data.length, noun)}`}
+      </p>
     </div>
   );
 }

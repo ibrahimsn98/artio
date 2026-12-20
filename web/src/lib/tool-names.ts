@@ -15,3 +15,13 @@ export const TOOL_NAMES: Record<ToolId, string> = {
 };
 
 export const TOOL_IDS = Object.keys(TOOL_NAMES) as ToolId[];
+
+// Each tool's mark in the UI: our own letters and color, not the tool's logo.
+// The letters are white, so every color has to be dark enough for them.
+export const TOOL_TILES: Record<ToolId, { letters: string; color: string }> = {
+  "claude-code": { letters: "CC", color: "oklch(0.5 0.17 305)" },
+  codex: { letters: "Cx", color: "oklch(0.49 0.12 240)" },
+  omp: { letters: "OM", color: "oklch(0.47 0.085 195)" },
+  opencode: { letters: "OC", color: "oklch(0.42 0.025 260)" },
+  pi: { letters: "Pi", color: "oklch(0.52 0.19 350)" },
+};

@@ -31,7 +31,7 @@ function RootLayout() {
                 <ModeToggle />
               </div>
             </header>
-            <div className="min-w-0 flex-1 p-6">
+            <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 p-4 md:p-6">
               <Outlet />
             </div>
           </SidebarInset>

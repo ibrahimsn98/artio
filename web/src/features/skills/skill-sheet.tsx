@@ -83,7 +83,10 @@ export function SkillSheet({
         {query.isPending ? (
           <Skeleton className="h-32 w-full" />
         ) : query.isError ? (
-          <ErrorState error={query.error} />
+          <ErrorState
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : (
           <>
             {entries.length > 0 ? (

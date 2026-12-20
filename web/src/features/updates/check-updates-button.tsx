@@ -1,6 +1,8 @@
+import { RefreshCwIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useCheckUpdates } from "@/api/check-updates";
 import type { components } from "@/api/schema";
+import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
 import { summarize } from "./summary";
 
@@ -46,7 +48,7 @@ export function CheckUpdatesButton({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {checkedAt ? (
         <span className="text-sm text-muted-foreground">
-          {`Last checked ${new Date(checkedAt).toLocaleString()}`}
+          Checked <RelativeTime value={checkedAt} />
         </span>
       ) : null}
       <Button
@@ -54,6 +56,10 @@ export function CheckUpdatesButton({
         disabled={check.isPending || tool?.detected === false}
         onClick={() => check.mutate()}
       >
+        <RefreshCwIcon
+          aria-hidden="true"
+          className={check.isPending ? "motion-safe:animate-spin" : ""}
+        />
         {check.isPending ? "Checking..." : label}
       </Button>
     </div>

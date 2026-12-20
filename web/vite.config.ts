@@ -48,6 +48,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts", "./src/test/dom.ts"],
     globals: false,
-    css: false,
+    // Imported CSS is an empty file in tests, except for the theme's own.
+    css: { include: /index\.css\?raw$/ },
   },
 });

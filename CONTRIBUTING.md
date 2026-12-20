@@ -67,6 +67,10 @@ PATH=/abs/path/demo/fakebin bin/artio --home /abs/path/demo/home serve --no-open
 
 `PATH` holds only a fake `codex`, so no real tool binary runs.
 
+Don't check for updates there: the marketplaces are made up and `git` is not on
+that `PATH`, so most checks fail and replace the sample updates. A new demo home
+brings them back.
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):

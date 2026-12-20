@@ -1,5 +1,6 @@
 import type { components } from "@/api/schema";
 import { columnClass, type DataTableColumn } from "@/components/data-table";
+import { RelativeTime } from "@/components/relative-time";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 
@@ -12,7 +13,7 @@ export function marketplaceColumns(
     {
       accessorKey: "name",
       header: "Name",
-      meta: { className: columnClass.name },
+      meta: { className: `${columnClass.name} font-medium` },
     },
     {
       id: "source",
@@ -36,16 +37,18 @@ export function marketplaceColumns(
       meta: { className: columnClass.wideOnly },
       accessorFn: (m) => m.lastUpdated ?? "",
       cell: ({ row }) =>
-        row.original.lastUpdated
-          ? new Date(row.original.lastUpdated).toLocaleString()
-          : "—",
+        row.original.lastUpdated ? (
+          <RelativeTime value={row.original.lastUpdated} />
+        ) : (
+          "—"
+        ),
     },
     {
       id: "auto",
       header: "Auto-update",
       meta: { className: columnClass.wideOnly },
       enableSorting: false,
-      accessorFn: (m) => (m.autoUpdate ? "yes" : "no"),
+      accessorFn: (m) => (m.autoUpdate ? "On" : "Off"),
     },
     actionsColumn((r) => r.name, actionsFor),
   ];

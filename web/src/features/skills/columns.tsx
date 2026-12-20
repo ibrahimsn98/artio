@@ -10,18 +10,17 @@ import { Badge } from "@/components/ui/badge";
 export type Skill = components["schemas"]["Skill"];
 type Origin = Skill["origin"];
 
-const ORIGIN_VARIANT: Record<
-  Origin,
-  "default" | "secondary" | "outline" | "ghost"
-> = {
-  user: "default",
-  plugin: "secondary",
-  shared: "outline",
-  system: "ghost",
+export const ORIGIN_LABELS: Record<Origin, string> = {
+  user: "User",
+  plugin: "Plugin",
+  shared: "Shared",
+  system: "System",
 };
+export const ORIGINS = Object.keys(ORIGIN_LABELS) as Origin[];
 
+// Neutral on purpose: color is for what needs attention.
 export function OriginBadge({ origin }: { origin: Origin }) {
-  return <Badge variant={ORIGIN_VARIANT[origin]}>{origin}</Badge>;
+  return <Badge variant="secondary">{ORIGIN_LABELS[origin]}</Badge>;
 }
 
 export function skillColumns(
@@ -31,13 +30,17 @@ export function skillColumns(
     {
       accessorKey: "name",
       header: "Name",
-      meta: { className: columnClass.name },
+      meta: { className: `${columnClass.name} font-medium` },
     },
     {
       accessorKey: "description",
       header: "Description",
       meta: { className: `${columnClass.wrap} ${columnClass.wideOnly}` },
-      cell: ({ row }) => <LongText>{row.original.description}</LongText>,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">
+          <LongText>{row.original.description}</LongText>
+        </span>
+      ),
     },
     {
       accessorKey: "origin",

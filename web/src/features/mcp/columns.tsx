@@ -28,7 +28,7 @@ export function mcpColumns({
     {
       accessorKey: "name",
       header: "Name",
-      meta: { className: columnClass.name },
+      meta: { className: `${columnClass.name} font-medium` },
     },
     {
       accessorKey: "transport",
@@ -44,7 +44,7 @@ export function mcpColumns({
       meta: { className: `${columnClass.wrap} ${columnClass.wideOnly}` },
       accessorFn: targetOf,
       cell: ({ row }) => (
-        <span className="font-mono text-xs">
+        <span className="font-mono text-xs text-muted-foreground">
           <LongText>{targetOf(row.original)}</LongText>
         </span>
       ),
@@ -62,6 +62,7 @@ export function mcpColumns({
         // after the confirmed operation succeeded.
         return (
           <Switch
+            className="align-middle"
             checked={s.enabled}
             aria-label={`${s.enabled ? "Disable" : "Enable"} ${s.name}`}
             onCheckedChange={(next) => onToggle(s, next)}
