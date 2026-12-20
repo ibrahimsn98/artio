@@ -507,3 +507,35 @@ it("a running Update all stays in view when the page behind it changes", async (
   expect(router.state.location.pathname).toBe("/settings");
   expect(await screen.findByText("Updating 1 of 2: a")).toBeTruthy();
 });
+
+it("a tool's page updates everything of that tool at once", async () => {
+  const update = (tool: string, ref: string) => ({
+    tool,
+    kind: "plugin",
+    ref,
+    current: "1",
+    latest: "2",
+    state: "available",
+  });
+  server.use(
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json({
+        stale: false,
+        items: [update("omp", "a@m"), update("omp", "b@m"), update("pi", "c")],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { router } = renderWithRouter("/tools/omp/skills");
+  await user.click(await screen.findByRole("button", { name: "Update all" }));
+  const dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // Pi has one update only.
+  await router.navigate({
+    to: "/tools/$toolId/$tab",
+    params: { toolId: "pi", tab: "plugins" },
+  });
+  expect(await screen.findByRole("heading", { name: "Pi" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Update all" })).toBeNull();
+});
