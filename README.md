@@ -14,7 +14,13 @@ macOS and Linux only.
 
 ## Install
 
-Download a release binary for macOS or Linux (amd64 or arm64) from the
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install ibrahimsn98/tap/artio
+```
+
+Or download a release binary for macOS or Linux (amd64 or arm64) from the
 [releases page](https://github.com/ibrahimsn98/artio/releases), unpack it and
 put `artio` on your `PATH`. Each release has a `checksums.txt`.
 
@@ -32,8 +38,8 @@ go install github.com/ibrahimsn98/artio/cmd/artio@latest
 ```
 
 `go install` gives you the full CLI, but not the web UI: `artio serve` then
-shows a placeholder page. Use a release binary, or `make build` from a clone,
-for the UI.
+shows a placeholder page. For the UI, use
+Homebrew, a release binary, or `make build` from a clone.
 
 ## Quick start
 
