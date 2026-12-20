@@ -3,6 +3,11 @@
 One place to manage the marketplaces, plugins, skills and MCP servers of your
 local coding agents: Claude Code, Codex, OMP, OpenCode and Pi.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plugins-dark.png">
+  <img alt="The artio web UI on the Claude Code plugins tab: each plugin with a description, its version, an on/off switch and a badge when it has an update" src="docs/screenshots/plugins-light.png">
+</picture>
+
 artio is a single binary. Use it from the command line, or run `artio serve`
 for a local web UI embedded in the same binary. It reads each tool's own
 configuration, so what you see is what the agent sees. To make a change it uses
@@ -61,21 +66,13 @@ folder (`./my-plugins`).
 `artio --help` lists the other commands (marketplaces, skills, MCP servers,
 update checks, config). Add `-o json` for machine-readable output.
 
-## Screenshots
+## More screenshots
 
-The overview: what every detected agent has installed, and how many updates
-are waiting.
+The overview: what each agent has installed, and how many updates are waiting.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
   <img alt="The artio overview, with one card per coding agent" src="docs/screenshots/overview-light.png">
-</picture>
-
-A tool's plugins, with filters, enable switches and row actions.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plugins-dark.png">
-  <img alt="The Claude Code plugins tab" src="docs/screenshots/plugins-light.png">
 </picture>
 
 Editing an MCP server. Secrets stay masked, and a value you leave untouched is
@@ -83,10 +80,11 @@ kept.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mcp-form-dark.png">
-  <img alt="The MCP server edit form, with a masked environment value" src="docs/screenshots/mcp-form-light.png">
+  <img alt="The MCP server edit form, with its environment values masked" src="docs/screenshots/mcp-form-light.png">
 </picture>
 
-Updates across every tool, with the exact command shown before anything runs.
+Updates across every tool. Before it updates anything, artio shows the exact
+command and asks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/updates-dark.png">
