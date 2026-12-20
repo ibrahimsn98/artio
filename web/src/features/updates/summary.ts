@@ -1,6 +1,5 @@
+import { count } from "@/lib/plural";
 import type { UpdateStatus } from "./columns";
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 // What a check found, in words. toolName limits the wording to one tool;
 // without it the items are every tool's. Not complete means the check got no

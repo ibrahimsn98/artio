@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import css from "./index.css?raw";
+import { TOOL_IDS, TOOL_TILES } from "./lib/tool-names";
 
 type Rgb = [number, number, number]; // linear light, 0 to 1
 
@@ -64,6 +65,13 @@ describe.each([":root", ".dark"])("colors of %s", (selector) => {
       contrast(color(text as string), color(background as string)),
     ).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+it.each(TOOL_IDS)("the tile letters of %s are readable", (id) => {
+  const white: Rgb = [1, 1, 1];
+  expect(
+    contrast(white, parseOklch(TOOL_TILES[id].color)),
+  ).toBeGreaterThanOrEqual(4.5);
 });
 
 // Scrollbars and other native controls follow this, not the .dark class.
