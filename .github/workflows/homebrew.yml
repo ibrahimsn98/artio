@@ -17,8 +17,8 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
       - name: Generate the formula
@@ -27,7 +27,7 @@ jobs:
         run: |
           gh release download "$TAG" --pattern checksums.txt
           go run ./packaging/homebrew "$TAG" < checksums.txt > "$RUNNER_TEMP/artio.rb"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ibrahimsn98/homebrew-tap
           # A deploy key that can write to the tap and nothing else.
