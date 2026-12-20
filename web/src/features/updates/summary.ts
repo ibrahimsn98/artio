@@ -30,8 +30,8 @@ export function summarize(
   return { text: `${toolName ?? "Everything"} is up to date.`, complete: true };
 }
 
-// The newest check time among items. The report's own time is no use for one
-// tool: a check of any tool moves it.
+// The newest check time among items. A tool can be checked on its own after the
+// report's own time, which only a check of every tool moves.
 export function lastCheck(items: UpdateStatus[]): string | undefined {
   return items
     .flatMap((i) => i.checkedAt ?? [])
