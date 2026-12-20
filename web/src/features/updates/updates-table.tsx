@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleArrowUpIcon } from "lucide-react";
 import { useState } from "react";
-import { api, unwrap } from "@/api/client";
 import { toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import {
@@ -12,56 +10,22 @@ import {
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
 import { PageHeader } from "@/components/page-header";
-import type { RowAction } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SHARED_SKILL_WARNING } from "@/features/skills/copy";
-import { supports, type Tab } from "@/lib/capabilities";
+import type { Tab } from "@/lib/capabilities";
 import { TOOL_NAMES } from "@/lib/tool-names";
 import { CheckUpdatesButton } from "./check-updates-button";
 import { type UpdateStatus, updateColumns } from "./columns";
 import { summarize } from "./summary";
 import { UpdateAllButton } from "./update-all";
+import { requestUpdate, updateTab } from "./update-request";
 
 type Tool = components["schemas"]["Tool"];
 type UpdateReport = components["schemas"]["UpdateReport"];
 
 export type UpdatesSearch = TableSearch & { all?: boolean };
-
-// The tab an update kind lives under; MCP servers have no update action.
-const tabOf: Partial<Record<UpdateStatus["kind"], Tab>> = {
-  plugin: "plugins",
-  skill: "skills",
-  marketplace: "marketplaces",
-};
-
-function request(tool: Tool, item: UpdateStatus) {
-  const tid = tool.id;
-  switch (item.kind) {
-    case "plugin":
-      return async () =>
-        unwrap(
-          await api.POST("/tools/{tool}/plugins/{id}/update", {
-            params: { path: { tool: tid, id: item.ref } },
-          }),
-        );
-    case "skill":
-      return async () =>
-        unwrap(
-          await api.POST("/tools/{tool}/skills/{name}/update", {
-            params: { path: { tool: tid, name: item.ref } },
-          }),
-        );
-    default:
-      return async () =>
-        unwrap(
-          await api.POST("/tools/{tool}/marketplaces/{name}/update", {
-            params: { path: { tool: tid, name: item.ref } },
-          }),
-        );
-  }
-}
 
 function EmptyUpdates({
   report,
@@ -95,6 +59,7 @@ export function UpdatesTable({
   const tools = useQuery(toolsQuery());
   const [active, setActive] = useState<{
     tool: Tool;
+    tab: Tab;
     item: UpdateStatus;
   } | null>(null);
 
@@ -124,19 +89,13 @@ export function UpdatesTable({
     },
   ];
 
-  const actionsFor = (item: UpdateStatus): RowAction[] => {
+  // Offered unless up to date: unknown and failed items may still update.
+  const onUpdate = (item: UpdateStatus) => {
     const tool = toolOf(item.tool);
-    const tab = tabOf[item.kind];
-    // Offered unless up to date: unknown and error items may still update.
-    if (!tool || !tab || item.state === "up-to-date") return [];
-    if (!supports(tool, tab, "update")) return [];
-    return [
-      {
-        label: "Update",
-        icon: CircleArrowUpIcon,
-        onSelect: () => setActive({ tool, item }),
-      },
-    ];
+    const tab = updateTab(tool, item);
+    return tool && tab && item.state !== "up-to-date"
+      ? () => setActive({ tool, tab, item })
+      : undefined;
   };
 
   const { all: _all, ...table } = search;
@@ -159,7 +118,7 @@ export function UpdatesTable({
         }
       />
       <DataTable
-        columns={updateColumns(actionsFor)}
+        columns={updateColumns({ withState: all, onUpdate })}
         data={items}
         isLoading={updates.isPending || tools.isPending}
         search={table}
@@ -183,10 +142,10 @@ export function UpdatesTable({
       {active ? (
         <OpConfirm
           tool={active.tool}
-          tab={tabOf[active.item.kind] ?? "plugins"}
+          tab={active.tab}
           action="update"
           arg={active.item.ref}
-          request={request(active.tool, active.item)}
+          request={() => requestUpdate(active.item)}
           title={`Update ${active.item.kind}`}
           description={
             // The report checks shared-installer skills only.
