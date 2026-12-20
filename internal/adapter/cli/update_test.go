@@ -107,15 +107,72 @@ func TestUpdateCheck_JSONReport(t *testing.T) {
 	}
 }
 
-func TestUpdateCheck_NothingAvailable(t *testing.T) {
-	h := newHarnessFor(t, &apptest.FakeAdapter{Tool: detectedTool(domain.ClaudeCode), UpdatesPort: &apptest.FakeUpdates{}})
+func TestUpdateCheck_Summary(t *testing.T) {
+	st := func(ref string, state domain.UpdateState) domain.UpdateStatus {
+		return domain.UpdateStatus{Tool: domain.ClaudeCode, Kind: domain.KindPlugin, Ref: ref, State: state}
+	}
+	current, newer := st("current@m", domain.StateUpToDate), st("newer@m", domain.StateAvailable)
+	unknown, failed := st("unknown@m", domain.StateUnknown), st("failed@m", domain.StateError)
+	const why = "; add --all to see why.\n"
+	for _, tt := range []struct {
+		name  string
+		items []domain.UpdateStatus
+		args  []string
+		// last is the last line; table is whether a table comes before it.
+		last  string
+		table bool
+	}{
+		{"nothing installed", nil, nil, "Nothing to check.\n", false},
+		{"all current", []domain.UpdateStatus{current}, nil, "Everything is up to date.\n", false},
+		{"nothing could be checked", []domain.UpdateStatus{unknown, failed}, nil, "Couldn't check 2 of 2 items" + why, false},
+		{"the only item could not be checked", []domain.UpdateStatus{failed}, nil, "Couldn't check 1 of 1 item" + why, false},
+		{"some could not be checked", []domain.UpdateStatus{unknown, current, current}, nil, "No updates found. Couldn't check 1 of 3 items" + why, false},
+		{"updates, some not checked", []domain.UpdateStatus{newer, failed, current}, nil, "Couldn't check 1 of 3 items" + why, true},
+		{"--all lists what was not checked", []domain.UpdateStatus{current, unknown}, []string{"--all"}, "", true},
+		{"--all, all current", []domain.UpdateStatus{current}, []string{"--all"}, "Everything is up to date.\n", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarnessFor(t, &apptest.FakeAdapter{Tool: detectedTool(domain.ClaudeCode), UpdatesPort: &apptest.FakeUpdates{Statuses: tt.items}})
+			if err := h.run(append([]string{"update", "check"}, tt.args...)...); err != nil {
+				t.Fatal(err)
+			}
+			out := h.out.String()
+			if tt.table != strings.HasPrefix(out, "TOOL") || !strings.HasSuffix(out, tt.last) {
+				t.Fatalf("out = %q", out)
+			}
+			if tt.table && strings.Contains(out, "No updates found") {
+				t.Fatalf("out = %q", out)
+			}
+			if !tt.table && out != tt.last {
+				t.Fatalf("out = %q, want only %q", out, tt.last)
+			}
+			if tt.last == "" && (strings.Contains(out, "Couldn't") || !strings.Contains(out, "unknown@m")) {
+				t.Fatalf("out = %q", out)
+			}
+		})
+	}
+}
+
+// With --tool, only that tool's items count.
+func TestUpdateCheck_SummaryOfOneTool(t *testing.T) {
+	h, _, _ := updateHarness(t)
 	if err := h.run("update", "check"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h.out.String(), "up to date") {
-		t.Fatalf("out = %q", h.out)
+	if !strings.HasSuffix(h.out.String(), "Couldn't check 2 of 5 items; add --all to see why.\n") {
+		t.Fatalf("every tool: %q", h.out)
 	}
-	h = newHarnessFor(t, &apptest.FakeAdapter{Tool: detectedTool(domain.ClaudeCode), UpdatesPort: &apptest.FakeUpdates{}})
+	h.out.Reset()
+	if err := h.run("update", "check", "--tool", "opencode"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(h.out.String(), "Couldn't check 1 of 2 items; add --all to see why.\n") {
+		t.Fatalf("one tool: %q", h.out)
+	}
+}
+
+func TestUpdateCheck_EmptyJSON(t *testing.T) {
+	h := newHarnessFor(t, &apptest.FakeAdapter{Tool: detectedTool(domain.ClaudeCode), UpdatesPort: &apptest.FakeUpdates{}})
 	if err := h.run("-o", "json", "update", "check"); err != nil {
 		t.Fatal(err)
 	}
