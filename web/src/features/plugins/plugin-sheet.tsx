@@ -26,7 +26,7 @@ function Skills({ tool, plugin }: { tool: Tool; plugin: Plugin }) {
         {own.map((s) => (
           <li key={s.name}>
             <p className="font-medium wrap-anywhere">{s.name}</p>
-            <p className="text-muted-foreground">
+            <p className="wrap-anywhere text-muted-foreground">
               <LongText>{s.description}</LongText>
             </p>
           </li>

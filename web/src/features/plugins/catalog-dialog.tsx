@@ -169,7 +169,7 @@ function Entry({
           {entry.marketplace}
         </span>
       </span>{" "}
-      <span className="line-clamp-2 text-muted-foreground">
+      <span className="line-clamp-2 wrap-anywhere text-muted-foreground">
         {entry.description}
       </span>
     </button>
