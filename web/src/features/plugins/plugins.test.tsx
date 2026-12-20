@@ -533,3 +533,20 @@ it("updates a plugin straight from its version badge", async () => {
   expect(badges("1.0.0 → 1.1.0")).toHaveLength(3);
   expect(screen.queryByRole("button", { name: /^Update (ro|far)/ })).toBeNull();
 });
+
+it("gives the focus back to a row's menu when its confirm is cancelled", async () => {
+  usePlugins([plugin({})]);
+  const user = userEvent.setup();
+  renderTab(PluginsTable, "claude-code");
+  await openActions(user, "foo");
+  await user.click(await screen.findByRole("menuitem", { name: "Uninstall" }));
+  const dialog = await screen.findByRole("alertdialog");
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for foo" }),
+    ),
+  );
+});

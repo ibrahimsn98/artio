@@ -342,3 +342,19 @@ it("shows the state only among all items: without them it is always the same", a
   await user.click(screen.getByRole("switch", { name: "Show all items" }));
   expect(headers()).toContain("State");
 });
+
+it("the confirm takes the keyboard focus and gives it back", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host />);
+  const update = await screen.findByRole("button", {
+    name: "Update p@m for Claude Code",
+  });
+  await user.click(update);
+  const dialog = await screen.findByRole("alertdialog");
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(update));
+});
