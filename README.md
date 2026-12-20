@@ -68,11 +68,11 @@ update checks, config). Add `-o json` for machine-readable output.
 
 ## More screenshots
 
-The overview: what each agent has installed, and how many updates are waiting.
+The overview: what needs your attention, and what each agent has installed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="The artio overview, with one card per coding agent" src="docs/screenshots/overview-light.png">
+  <img alt="The artio overview: the available updates with an Update all button, and one card per coding agent" src="docs/screenshots/overview-light.png">
 </picture>
 
 Editing an MCP server. Secrets stay masked, and a value you leave untouched is
@@ -83,8 +83,8 @@ kept.
   <img alt="The MCP server edit form, with its environment values masked" src="docs/screenshots/mcp-form-light.png">
 </picture>
 
-Updates across every tool. Before it updates anything, artio shows the exact
-command and asks.
+Updates across every tool, one by one or all at once. Before it updates
+anything, artio shows the exact commands and asks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/updates-dark.png">
