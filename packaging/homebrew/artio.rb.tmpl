@@ -1,0 +1,46 @@
+# Generated when a release of artio is published. Edits here are overwritten:
+# change packaging/homebrew in https://github.com/ibrahimsn98/artio instead.
+class Artio < Formula
+  desc "Manage plugins, skills and MCP servers of your local coding agents"
+  homepage "https://github.com/ibrahimsn98/artio"
+  license "GPL-3.0-only"
+
+  on_macos do
+    on_arm do
+      {{- with .File "darwin_arm64" }}
+      url "{{ .URL }}"
+      sha256 "{{ .SHA256 }}"
+      {{- end }}
+    end
+    on_intel do
+      {{- with .File "darwin_amd64" }}
+      url "{{ .URL }}"
+      sha256 "{{ .SHA256 }}"
+      {{- end }}
+    end
+  end
+
+  on_linux do
+    on_arm do
+      {{- with .File "linux_arm64" }}
+      url "{{ .URL }}"
+      sha256 "{{ .SHA256 }}"
+      {{- end }}
+    end
+    on_intel do
+      {{- with .File "linux_amd64" }}
+      url "{{ .URL }}"
+      sha256 "{{ .SHA256 }}"
+      {{- end }}
+    end
+  end
+
+  def install
+    bin.install "artio"
+    generate_completions_from_executable(bin/"artio", "completion")
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/artio version")
+  end
+end
