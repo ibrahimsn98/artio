@@ -3,6 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { resourceQuery, toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
+import { ToolTile } from "@/components/tool-tile";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { kindLabel, landingTab, supports, type Tab } from "@/lib/capabilities";
@@ -37,7 +39,12 @@ function ToolCard({ tool, available }: { tool: Tool; available: number }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle className="flex items-center gap-3">
+          <ToolTile
+            id={tool.id}
+            size="lg"
+            className={tool.detected ? "" : "opacity-45"}
+          />
           <Link
             to="/tools/$toolId/$tab"
             params={{ toolId: tool.id, tab: landingTab(tool) }}
@@ -86,7 +93,7 @@ function Overview() {
       .length ?? 0;
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Overview</h2>
+      <PageHeader title="Overview" />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {tools.data.map((tool) => (
           <ToolCard

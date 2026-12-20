@@ -236,7 +236,7 @@ it("check now posts without a body and shows the last checked time", async () =>
   );
   const user = userEvent.setup();
   renderWithClient(<Host />);
-  expect(await screen.findByText(/Last checked/)).toBeTruthy();
+  expect(await screen.findByText(/^Checked/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Check now" }));
   expect(await screen.findByText("fresh@m")).toBeTruthy();
   expect(bodies).toEqual([""]);

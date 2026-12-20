@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { toolsQuery, updatesQuery } from "@/api/queries";
+import { resourceQuery, toolsQuery, updatesQuery } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { type TableSearch, tableSearchSchema } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
+import { PageHeader } from "@/components/page-header";
 import { tabViews } from "@/components/tab-views";
+import { ToolTile } from "@/components/tool-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -13,7 +15,7 @@ import {
 } from "@/components/unsupported-state";
 import { CheckUpdatesButton } from "@/features/updates/check-updates-button";
 import { lastCheck } from "@/features/updates/summary";
-import { isTab, supports, TABS, tabTitle } from "@/lib/capabilities";
+import { isTab, supports, TABS, type Tab, tabTitle } from "@/lib/capabilities";
 import { TOOL_NAMES } from "@/lib/tool-names";
 
 type Tool = components["schemas"]["Tool"];
@@ -50,6 +52,21 @@ function CheckUpdates({ tool }: { tool: Tool }) {
   );
 }
 
+// How many items a tab holds. Hidden from screen readers: the tab keeps its
+// plain name, and the open table states its count below the rows.
+function TabCount({ tool, tab }: { tool: Tool; tab: Tab }) {
+  const list = useQuery(resourceQuery(tool.id, tab));
+  if (!list.data) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground tabular-nums"
+    >
+      {list.data.length}
+    </span>
+  );
+}
+
 function ToolPage() {
   const { toolId, tab } = Route.useParams();
   const search = Route.useSearch();
@@ -81,20 +98,25 @@ function ToolPage() {
   const onSearchChange = (next: TableSearch) =>
     void navigate({ search: next, replace: true });
   const View = tabViews[activeTab];
+  // A tab the tool lacks is left out, unless its address was opened: then it
+  // explains itself.
+  const tabs = TABS.filter((t) => t === activeTab || supports(tool, t, "list"));
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div>
-          <h2 className="text-lg font-semibold">{tool.name}</h2>
-          <p className="text-sm text-muted-foreground" title={tool.configDir}>
+      <PageHeader
+        icon={<ToolTile id={tool.id} size="lg" />}
+        title={tool.name}
+        subtitle={
+          <p title={tool.configDir}>
             {tool.displayDir}
             {tool.version ? ` · ${tool.version}` : ""}
           </p>
-        </div>
-        <CheckUpdates tool={tool} />
-      </div>
+        }
+        actions={<CheckUpdates tool={tool} />}
+      />
       <Tabs
+        className="gap-4"
         value={activeTab}
         onValueChange={(v) =>
           void navigate({
@@ -104,10 +126,20 @@ function ToolPage() {
           })
         }
       >
-        <TabsList>
-          {TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
+        <TabsList
+          variant="line"
+          className="w-full justify-start gap-6 overflow-x-auto overflow-y-hidden border-b p-0 [scrollbar-width:none]"
+        >
+          {tabs.map((t) => (
+            <TabsTrigger
+              key={t}
+              value={t}
+              className="h-full flex-none px-0 after:bottom-0! after:bg-primary"
+            >
               {tabTitle(t)}
+              {tool.detected && supports(tool, t, "list") ? (
+                <TabCount tool={tool} tab={t} />
+              ) : null}
             </TabsTrigger>
           ))}
         </TabsList>

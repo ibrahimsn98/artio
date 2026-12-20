@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
@@ -28,9 +28,10 @@ it("sidebar lists tools and dims undetected", async () => {
       HttpResponse.json({
         stale: false,
         items: [
-          { state: "available" },
-          { state: "available" },
-          { state: "up-to-date" },
+          { tool: "claude-code", state: "available" },
+          { tool: "claude-code", state: "available" },
+          { tool: "pi", state: "available" },
+          { tool: "codex", state: "up-to-date" },
         ],
       }),
     ),
@@ -44,7 +45,17 @@ it("sidebar lists tools and dims undetected", async () => {
   expect(within(nav).getByRole("link", { name: /Overview/ })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: /Settings/ })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: /Updates/ })).toBeTruthy();
-  expect(await within(nav).findByText("2")).toBeTruthy();
+  const badgeOf = (link: HTMLElement) =>
+    link.closest("li")?.querySelector("[data-slot=sidebar-menu-badge]")
+      ?.textContent;
+  await waitFor(() => expect(badgeOf(claude)).toBe("2 updates"));
+  expect(badgeOf(pi)).toBe("1 update");
+  expect(badgeOf(within(nav).getByRole("link", { name: "Codex" }))).toBe(
+    undefined,
+  );
+  expect(badgeOf(within(nav).getByRole("link", { name: "Updates" }))).toBe(
+    "3 updates",
+  );
 
   const dimmed = within(nav).getByRole("link", { name: "Codex" });
   expect(dimmed.className).toContain("text-muted-foreground");

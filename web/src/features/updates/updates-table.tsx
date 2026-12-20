@@ -10,6 +10,7 @@ import {
 } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
 import { OpConfirm } from "@/components/op-confirm";
+import { PageHeader } from "@/components/page-header";
 import type { RowAction } from "@/components/row-actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -137,13 +138,15 @@ export function UpdatesTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-lg font-semibold">Updates</h2>
-        <CheckUpdatesButton
-          label="Check now"
-          checkedAt={updates.data?.checkedAt}
-        />
-      </div>
+      <PageHeader
+        title="Updates"
+        actions={
+          <CheckUpdatesButton
+            label="Check now"
+            checkedAt={updates.data?.checkedAt}
+          />
+        }
+      />
       <DataTable
         columns={updateColumns(actionsFor)}
         data={items}

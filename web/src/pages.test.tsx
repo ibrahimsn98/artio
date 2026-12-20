@@ -385,7 +385,7 @@ it("a tool's check says what it could not check and links to the reasons", async
   const user = userEvent.setup();
   const { router } = renderWithRouter("/tools/pi/plugins");
   const button = await screen.findByRole("button", { name: "Check updates" });
-  expect(screen.queryByText(/Last checked/)).toBeNull();
+  expect(screen.queryByText(/^Checked/)).toBeNull();
   await user.click(button);
 
   const text = "No updates found for Pi. Couldn't check 1 of 2 items.";
@@ -393,9 +393,7 @@ it("a tool's check says what it could not check and links to the reasons", async
     "[data-sonner-toast]",
   ) as HTMLElement;
   expect(toast.getAttribute("data-type")).toBe("warning");
-  expect(
-    screen.getByText(`Last checked ${new Date(at).toLocaleString()}`),
-  ).toBeTruthy();
+  expect(screen.getByTitle(new Date(at).toLocaleString())).toBeTruthy();
 
   await user.click(within(toast).getByRole("button", { name: "Show details" }));
   expect(await screen.findByText("no version for mine")).toBeTruthy();
@@ -452,4 +450,28 @@ it("keeps working when the internet connection drops", async () => {
   } finally {
     window.dispatchEvent(new Event("online"));
   }
+});
+
+it("tabs show how much is in them, and only what the tool has", async () => {
+  server.use(
+    http.get("/api/v1/tools/pi/plugins", () =>
+      HttpResponse.json([{ name: "a" }, { name: "b" }]),
+    ),
+    http.get("/api/v1/tools/pi/skills", () =>
+      HttpResponse.json([{ name: "s" }]),
+    ),
+  );
+  render(<App initialPath="/tools/pi/plugins" />);
+  const plugins = await screen.findByRole("tab", { name: "Plugins" });
+  await waitFor(() => expect(plugins.textContent).toBe("Plugins2"));
+  expect(screen.getByRole("tab", { name: "Skills" }).textContent).toBe(
+    "Skills1",
+  );
+  expect(screen.queryByRole("tab", { name: "Marketplaces" })).toBeNull();
+});
+
+it("a tab the tool lacks stays in view when its address is opened", async () => {
+  render(<App initialPath="/tools/pi/marketplaces" />);
+  const tab = await screen.findByRole("tab", { name: "Marketplaces" });
+  expect(tab.dataset.state).toBe("active");
 });
