@@ -38,6 +38,8 @@ checksum:
 release:
   draft: true
   replace_existing_draft: true
+  # Tags like v1.2.3-rc.1 become pre-releases, which stay out of the Homebrew tap.
+  prerelease: auto
 
 changelog:
   sort: asc

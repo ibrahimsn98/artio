@@ -1,0 +1,49 @@
+name: homebrew
+
+# Releases start as drafts, whose files can't be downloaded yet. So the tap is
+# updated when a release is published, not when its tag is pushed.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    # The tap carries stable versions only.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Generate the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern checksums.txt
+          go run ./packaging/homebrew "$TAG" < checksums.txt > "$RUNNER_TEMP/artio.rb"
+      - uses: actions/checkout@v4
+        with:
+          repository: ibrahimsn98/homebrew-tap
+          # A deploy key that can write to the tap and nothing else.
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
+          path: tap
+      - name: Update the tap
+        working-directory: tap
+        run: |
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/artio.rb" Formula/artio.rb
+          git add Formula/artio.rb
+          if git diff --cached --quiet; then
+            echo "The tap already has $TAG."
+            exit 0
+          fi
+          git config user.name ibrahim
+          git config user.email ibrahimsn98@gmail.com
+          git commit -m "artio ${TAG#v}"
+          git push

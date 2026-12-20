@@ -19,6 +19,7 @@ described in [SECURITY.md](SECURITY.md).
 - `internal/adapter/cli`, `internal/adapter/httpapi`: the CLI and the HTTP API.
 - `api/openapi.yaml`: the API contract. Go server code and the web client's
   types are generated from it (`make gen`).
+- `packaging/homebrew`: generates the Homebrew formula for a release.
 - `web`: the React UI. Its build output, `web/dist`, is embedded in the binary.
 
 ## Make targets
@@ -81,6 +82,10 @@ against your real home directory; tests use temp dirs and fixtures.
    `git tag v1.2.3 && git push origin v1.2.3`.
 3. The release workflow builds the binaries and creates a **draft** release.
    Check it on GitHub, then publish it.
+4. Publishing starts the homebrew workflow, which updates the formula in
+   [ibrahimsn98/homebrew-tap](https://github.com/ibrahimsn98/homebrew-tap).
+   Pre-releases (`v1.2.3-rc.1`) are left out. Change the formula in
+   `packaging/homebrew`, not in the tap.
 
 ## Adding a tool adapter
 
