@@ -5,18 +5,38 @@ name: homebrew
 on:
   release:
     types: [published]
+  # Does it again for the latest release, such as after a failed run. When the
+  # tap already has it, nothing changes.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The latest release, such as v1.2.3.
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   tap:
-    # The tap carries stable versions only.
-    if: ${{ !github.event.release.prerelease }}
+    # The tap carries stable versions only. A run by hand checks that itself.
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - name: Check the release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The latest release is published and stable. An older one would take
+          # the tap back to it.
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [ "$TAG" != "$latest" ]; then
+            echo "::error::$TAG is not the latest release ($latest). The tap carries the latest release only."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
