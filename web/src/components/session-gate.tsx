@@ -24,7 +24,10 @@ function SignedOut() {
           </p>
         </div>
         <ol className="list-decimal space-y-3 pl-5 text-sm marker:text-muted-foreground">
-          <li>In the terminal where artio is running, press Ctrl-C.</li>
+          <li>
+            In the terminal where artio is running, press{" "}
+            <kbd className="whitespace-nowrap font-sans">Ctrl-C</kbd>.
+          </li>
           <li className="space-y-2">
             <p>Start it again:</p>
             <CopyCommand command="artio serve" />
