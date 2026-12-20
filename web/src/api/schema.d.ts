@@ -453,6 +453,13 @@ export interface components {
             /** @description Omitted when the tool has no enabled state. */
             enabled?: boolean;
             scope: components["schemas"]["Scope"];
+            usage?: components["schemas"]["SkillUsage"];
+        };
+        /** @description What the tool itself recorded about the use of a skill. Omitted when it has no record of a use, which is not proof that there was none. Read for Claude Code only. */
+        SkillUsage: {
+            /** Format: date-time */
+            lastUsedAt: string;
+            count: number;
         };
         SkillDetail: components["schemas"]["Skill"] & {
             frontmatter: {

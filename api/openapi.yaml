@@ -655,6 +655,17 @@ components:
         readOnly: {type: boolean}
         enabled: {type: boolean, description: Omitted when the tool has no enabled state.}
         scope: {$ref: '#/components/schemas/Scope'}
+        usage: {$ref: '#/components/schemas/SkillUsage'}
+    SkillUsage:
+      type: object
+      description: >-
+        What the tool itself recorded about the use of a skill. Omitted when it
+        has no record of a use, which is not proof that there was none. Read for
+        Claude Code only.
+      required: [lastUsedAt, count]
+      properties:
+        lastUsedAt: {type: string, format: date-time}
+        count: {type: integer, minimum: 1}
     SkillDetail:
       allOf:
         - $ref: '#/components/schemas/Skill'

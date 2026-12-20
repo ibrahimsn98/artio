@@ -224,6 +224,9 @@ func SkillToDTO(s domain.Skill) Skill {
 	if s.Source != nil {
 		out.Source = &SkillSource{Repo: s.Source.Repo, URL: s.Source.URL, Commit: s.Source.Commit}
 	}
+	if s.Usage != nil {
+		out.Usage = &SkillUsage{Count: s.Usage.Count, LastUsedAt: s.Usage.LastUsed}
+	}
 	return out
 }
 
@@ -237,7 +240,7 @@ func SkillDetailToDTO(d domain.SkillDetail) SkillDetail {
 	return SkillDetail{
 		Name: s.Name, Description: s.Description, Path: s.Path, Target: s.Target,
 		PluginID: s.PluginID, Origin: s.Origin, Source: s.Source, Symlink: s.Symlink,
-		ReadOnly: s.ReadOnly, Enabled: s.Enabled, Scope: s.Scope,
+		ReadOnly: s.ReadOnly, Enabled: s.Enabled, Scope: s.Scope, Usage: s.Usage,
 		Frontmatter: fm,
 		Body:        d.Body,
 	}
