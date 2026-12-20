@@ -323,3 +323,13 @@ it("says under the name which tool and kind an update is for", async () => {
   const name = await screen.findByText("pdf");
   expect(within(name).getByText("OMP · skill")).toBeTruthy();
 });
+
+it("filters by the state as it is shown", async () => {
+  useReport();
+  const user = userEvent.setup();
+  renderWithClient(<Host initial={{ all: true }} />);
+  await screen.findByText("broken");
+  await user.type(screen.getByLabelText("Filter items"), "check failed");
+  expect(screen.getByText("broken")).toBeTruthy();
+  expect(screen.queryByText("weird")).toBeNull();
+});

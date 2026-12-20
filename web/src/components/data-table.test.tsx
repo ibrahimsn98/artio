@@ -182,7 +182,7 @@ it("does not count what is still loading", () => {
 it("clears every filter at once and keeps the sorting", async () => {
   const user = userEvent.setup();
   render(
-    <Harness initial={{ q: "zzz", sort: "name:desc", f: { kind: "x" } }} />,
+    <Harness initial={{ q: "zzz", sort: "name:desc", f: { kind: "b" } }} />,
   );
   expect(screen.getByText("No results.")).toBeTruthy();
   const [clear] = screen.getAllByRole("button", { name: "Clear filters" });
