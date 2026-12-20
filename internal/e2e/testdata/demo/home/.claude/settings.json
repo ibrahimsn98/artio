@@ -1,0 +1,16 @@
+{
+  "enabledPlugins": {
+    "code-review-kit@acme-tools": true,
+    "commit-helper@acme-tools": true,
+    "docs-writer@acme-tools": true,
+    "migration-guide@acme-tools": true,
+    "release-notes@acme-tools": true,
+    "api-explorer@acme-tools": true,
+    "security-scan@acme-tools": true,
+    "design-tokens@team-plugins": true,
+    "incident-notes@team-plugins": false,
+    "test-scaffold@team-plugins": false,
+    "onboarding-tour@team-plugins": true,
+    "color-contrast@design-lab": true
+  }
+}

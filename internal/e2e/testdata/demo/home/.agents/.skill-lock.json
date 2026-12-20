@@ -1,0 +1,36 @@
+{
+  "version": 3,
+  "skills": {
+    "pdf-tools": {
+      "source": "example/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/example/skills.git",
+      "commit": "816f2b87d3d3be351dee9d599849e5804aacc967",
+      "skillPath": "skills/pdf-tools/SKILL.md",
+      "skillFolderHash": "85848c94a4433ad212f2607dedcca357a32151cf",
+      "installedAt": "2026-10-28T16:30:35.940Z",
+      "updatedAt": "2026-11-28T16:30:35.940Z"
+    },
+    "spreadsheets": {
+      "source": "example/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/example/skills.git",
+      "commit": "816f2b87d3d3be351dee9d599849e5804aacc967",
+      "skillPath": "skills/spreadsheets/SKILL.md",
+      "skillFolderHash": "856399932c5352711253a953f9a0af7efeb6eb1b",
+      "installedAt": "2026-10-28T16:30:35.940Z",
+      "updatedAt": "2026-11-28T16:30:35.940Z"
+    },
+    "web-research": {
+      "source": "example/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/example/skills.git",
+      "commit": "816f2b87d3d3be351dee9d599849e5804aacc967",
+      "skillPath": "skills/web-research/SKILL.md",
+      "skillFolderHash": "15ed4175a40ca8ddc23b59fef37cbf825fc56ab8",
+      "installedAt": "2026-10-28T16:30:35.940Z",
+      "updatedAt": "2026-11-28T16:30:35.940Z"
+    }
+  },
+  "dismissed": {}
+}

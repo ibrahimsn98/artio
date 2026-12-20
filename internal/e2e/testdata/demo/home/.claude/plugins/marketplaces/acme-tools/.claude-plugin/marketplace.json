@@ -1,0 +1,78 @@
+{
+  "name": "acme-tools",
+  "owner": {
+    "name": "Example"
+  },
+  "plugins": [
+    {
+      "name": "code-review-kit",
+      "description": "Reviews a pull request for bugs, missing tests and style problems.",
+      "version": "2.4.1",
+      "category": "development",
+      "source": "./plugins/code-review-kit"
+    },
+    {
+      "name": "commit-helper",
+      "description": "Writes clear commit messages from the staged changes.",
+      "version": "1.0.4",
+      "category": "development",
+      "source": "./plugins/commit-helper"
+    },
+    {
+      "name": "docs-writer",
+      "description": "Drafts and updates documentation next to the code it describes.",
+      "version": "3.1.0",
+      "category": "documentation",
+      "source": "./plugins/docs-writer"
+    },
+    {
+      "name": "migration-guide",
+      "description": "Plans database and framework migrations step by step, with a way back for each step.",
+      "version": "1.8.0",
+      "category": "development",
+      "source": "./plugins/migration-guide"
+    },
+    {
+      "name": "release-notes",
+      "description": "Turns merged pull requests into release notes.",
+      "version": "2.0.1",
+      "category": "documentation",
+      "source": "./plugins/release-notes"
+    },
+    {
+      "name": "api-explorer",
+      "description": "Reads an OpenAPI file and answers questions about the API.",
+      "version": "1.3.2",
+      "category": "development",
+      "source": "./plugins/api-explorer"
+    },
+    {
+      "name": "bug-hunter",
+      "description": "Reproduces a bug from its report and narrows it down to a commit.",
+      "version": "0.8.0",
+      "category": "testing",
+      "source": "./plugins/bug-hunter"
+    },
+    {
+      "name": "log-reader",
+      "description": "Finds the unusual lines in large log files.",
+      "version": "1.1.0",
+      "category": "operations",
+      "source": "./plugins/log-reader"
+    },
+    {
+      "name": "regex-coach",
+      "description": "Explains regular expressions and suggests safer ones.",
+      "version": "0.6.1",
+      "category": "development",
+      "source": "./plugins/regex-coach"
+    },
+    {
+      "name": "security-scan",
+      "description": "Checks changed files for common security mistakes.",
+      "version": "2.2.0",
+      "category": "security",
+      "source": "./plugins/security-scan"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "packages": [
+    "npm:@example/pi-tools@1.0.0",
+    "git:github.com/example/pi-prompts"
+  ]
+}

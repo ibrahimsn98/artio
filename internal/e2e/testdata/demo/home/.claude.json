@@ -1,0 +1,49 @@
+{
+  "mcpServers": {
+    "browser": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@example/browser-mcp",
+        "--headless",
+        "--viewport-size=1440,900",
+        "--output-dir=/tmp/browser-captures",
+        "--save-session"
+      ]
+    },
+    "database": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@example/postgres-mcp",
+        "--read-only"
+      ],
+      "env": {
+        "DATABASE_URL": "postgres://demo@localhost/app",
+        "PGPASSWORD": "demo-password"
+      }
+    },
+    "docs-search": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer demo-token"
+      }
+    },
+    "files": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/work"
+      ]
+    },
+    "issues": {
+      "type": "http",
+      "url": "https://issues.example.com/mcp/v1"
+    }
+  }
+}

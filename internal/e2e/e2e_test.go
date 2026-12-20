@@ -70,27 +70,27 @@ type env struct {
 // newEnv assembles the merged home plus an isolated PATH.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	return newEnvAt(t, t.TempDir())
-}
-
-// newEnvAt is newEnv with a caller-chosen root directory.
-func newEnvAt(t *testing.T, root string) *env {
-	t.Helper()
+	root := t.TempDir()
 	e := &env{root: root, home: filepath.Join(root, "home")}
-	if err := os.MkdirAll(e.home, 0o750); err != nil { //nolint:gosec // G703: the root is a temp dir or the contributor-chosen demo dir
+	if err := os.MkdirAll(e.home, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	assembleHome(t, e.home)
 
+	writeFakeCodex(t, root)
+	return e
+}
+
+func writeFakeCodex(t *testing.T, root string) {
+	t.Helper()
 	fake := filepath.Join(root, "fakebin")
-	if err := os.MkdirAll(fake, 0o750); err != nil { //nolint:gosec // G703: see above
+	if err := os.MkdirAll(fake, 0o750); err != nil { //nolint:gosec // G703: the root is a temp dir or the contributor-chosen demo dir
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\necho '" + fakeCodexVersion + "'\n"
 	if err := os.WriteFile(filepath.Join(fake, "codex"), []byte(script), 0o750); err != nil { //nolint:gosec // test fake executable
 		t.Fatal(err)
 	}
-	return e
 }
 
 // assembleHome merges each tree into dst, failing on a differing-bytes
@@ -117,7 +117,7 @@ func assembleHome(t *testing.T, dst string) {
 			out := filepath.Join(dst, rel)
 			switch {
 			case d.IsDir():
-				return os.MkdirAll(out, 0o750) //nolint:gosec // G703: see newEnvAt
+				return os.MkdirAll(out, 0o750)
 			case d.Type()&fs.ModeSymlink != 0:
 				target, err := os.Readlink(p)
 				if err != nil {
@@ -169,7 +169,7 @@ func assembleHome(t *testing.T, dst string) {
 			t.Fatalf("override for %s: %v", rel, err)
 		}
 		out := filepath.Join(dst, rel)
-		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil { //nolint:gosec // G703: see newEnvAt
+		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(out, b, 0o600); err != nil { //nolint:gosec // under t.TempDir()

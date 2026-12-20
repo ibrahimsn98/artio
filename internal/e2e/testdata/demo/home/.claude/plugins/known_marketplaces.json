@@ -1,0 +1,27 @@
+{
+  "acme-tools": {
+    "source": {
+      "source": "github",
+      "repo": "acme/agent-tools"
+    },
+    "installLocation": "@HOME@/.claude/plugins/marketplaces/acme-tools",
+    "lastUpdated": "2026-12-15T19:14:23.983Z",
+    "autoUpdate": true
+  },
+  "team-plugins": {
+    "source": {
+      "source": "git",
+      "url": "https://git.example.com/platform/team-plugins.git"
+    },
+    "installLocation": "@HOME@/.claude/plugins/marketplaces/team-plugins",
+    "lastUpdated": "2026-12-02T08:40:11.120Z"
+  },
+  "design-lab": {
+    "source": {
+      "source": "github",
+      "repo": "example/design-lab"
+    },
+    "installLocation": "@HOME@/.claude/plugins/marketplaces/design-lab",
+    "lastUpdated": "2026-11-20T14:05:00.000Z"
+  }
+}

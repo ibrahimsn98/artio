@@ -36,7 +36,7 @@ web-test: web-install
 web-lint: web-install
 	pnpm --dir web lint
 
-# Assemble the e2e fixture home and a fake codex under DIR, so the UI can be
+# Assemble a home with sample data and a fake codex under DIR, so the UI can be
 # served without touching any real tool configuration.
 demo-home:
 	@test -n "$(DIR)" || { echo "usage: make demo-home DIR=<absolute dir>"; exit 1; }

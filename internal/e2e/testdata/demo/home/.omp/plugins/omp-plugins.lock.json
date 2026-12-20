@@ -1,0 +1,20 @@
+{
+  "plugins": {
+    "shell-tutor": {
+      "version": "1.1.0",
+      "enabledFeatures": null,
+      "enabled": true
+    },
+    "diagram-kit": {
+      "version": "0.7.0",
+      "enabledFeatures": null,
+      "enabled": true
+    },
+    "paper-trail": {
+      "version": "0.3.1",
+      "enabledFeatures": null,
+      "enabled": false
+    }
+  },
+  "settings": {}
+}

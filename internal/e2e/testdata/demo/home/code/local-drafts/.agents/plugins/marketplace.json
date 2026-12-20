@@ -1,0 +1,23 @@
+{
+  "name": "local-drafts",
+  "plugins": [
+    {
+      "name": "changelog",
+      "description": "Keeps a changelog while you work.",
+      "category": "documentation",
+      "source": {
+        "source": "local",
+        "path": "./plugins/changelog"
+      }
+    },
+    {
+      "name": "todo-sweep",
+      "description": "Lists old TODO comments with their authors.",
+      "category": "productivity",
+      "source": {
+        "source": "local",
+        "path": "./plugins/todo-sweep"
+      }
+    }
+  ]
+}

@@ -1,0 +1,272 @@
+[
+  {
+    "dir": ".claude/skills/long-form-docs",
+    "name": "long-form-docs",
+    "description": "Plan, write, review and publish long-form technical documents such as design proposals, architecture decision records, migration guides, incident reports and onboarding handbooks. Use this skill whenever someone asks for a document that other people will read, when they paste rough notes and want them turned into something clear, when an existing document has grown hard to follow, or when they say things like \"write this up\", \"turn this into a proposal\", \"make this readable\" or \"we need a one-pager\". It starts by asking who will read the document and what they should do afterwards, then proposes an outline, drafts one section at a time, checks every claim against the code or the source it came from, and ends with a short summary that stands on its own. Do not use it for code comments, commit messages or chat replies, which have their own skills. It works with Markdown, reStructuredText and plain text files, and it keeps the headings, anchors and links of the original."
+  },
+  {
+    "dir": ".claude/skills/accessibility-check",
+    "name": "accessibility-check",
+    "description": "Check a page for keyboard access, names, contrast and reduced motion. Use before shipping any user interface change, or when someone reports that a screen is hard to use with a keyboard, a screen reader or a zoomed-in browser."
+  },
+  {
+    "dir": ".claude/skills/api-design",
+    "name": "api-design",
+    "description": "Design or review an HTTP API: resource names, status codes, errors, paging and versioning."
+  },
+  {
+    "dir": ".claude/skills/bisect-a-bug",
+    "name": "bisect-a-bug",
+    "description": "Find the commit that introduced a bug, with a test that fails before it and passes after the fix."
+  },
+  {
+    "dir": ".claude/skills/cache-review",
+    "name": "cache-review",
+    "description": "Look for stale, missing or unbounded caches, and for keys that mix data of different users."
+  },
+  {
+    "dir": ".claude/skills/changelog-style",
+    "name": "changelog-style",
+    "description": "Write changelog entries in the words of the people who use the software."
+  },
+  {
+    "dir": ".claude/skills/cli-manners",
+    "name": "cli-manners",
+    "description": "Review a command line tool: help text, exit codes, output for scripts, colors and confirmations."
+  },
+  {
+    "dir": ".claude/skills/code-tour",
+    "name": "code-tour",
+    "description": "Explain how a feature works by following one request through the code, file by file. Use when someone is new to the repository or asks where something happens."
+  },
+  {
+    "dir": ".claude/skills/concurrency-review",
+    "name": "concurrency-review",
+    "description": "Look for data races, deadlocks and lost updates in changed code, and write a test that shows each one."
+  },
+  {
+    "dir": ".claude/skills/config-cleanup",
+    "name": "config-cleanup",
+    "description": "Find settings that nothing reads any more."
+  },
+  {
+    "dir": ".claude/skills/data-migration",
+    "name": "data-migration",
+    "description": "Plan a data migration in small steps that can each be undone, with the checks to run between them. Covers expanding and contracting a schema, backfilling in batches, double writes, and how to tell that the old column is no longer read."
+  },
+  {
+    "dir": ".claude/skills/dependency-update",
+    "name": "dependency-update",
+    "description": "Update one dependency at a time, reading its release notes first."
+  },
+  {
+    "dir": ".claude/skills/docker-slim",
+    "name": "docker-slim",
+    "description": "Make container images smaller and their builds faster."
+  },
+  {
+    "dir": ".claude/skills/error-messages",
+    "name": "error-messages",
+    "description": "Rewrite error messages so they say what happened and what to do next."
+  },
+  {
+    "dir": ".claude/skills/feature-flags",
+    "name": "feature-flags",
+    "description": "Add, roll out and remove feature flags without leaving dead branches behind."
+  },
+  {
+    "dir": ".claude/skills/flaky-tests",
+    "name": "flaky-tests",
+    "description": "Find out why a test fails only sometimes, and fix the cause instead of adding a retry."
+  },
+  {
+    "dir": ".claude/skills/git-rescue",
+    "name": "git-rescue",
+    "description": "Recover lost commits, undo a bad merge and untangle a rebase."
+  },
+  {
+    "dir": ".claude/skills/go-style",
+    "name": "go-style",
+    "description": "House style for Go code."
+  },
+  {
+    "dir": ".claude/skills/interview-notes",
+    "name": "interview-notes",
+    "description": "Turn raw interview notes into themes, quotes and open questions."
+  },
+  {
+    "dir": ".claude/skills/load-test",
+    "name": "load-test",
+    "description": "Write and read a load test: what to measure, for how long, and what the numbers mean."
+  },
+  {
+    "dir": ".claude/skills/meeting-summary",
+    "name": "meeting-summary",
+    "description": "Summarize a transcript into decisions, owners and open questions."
+  },
+  {
+    "dir": ".claude/skills/naming",
+    "name": "naming",
+    "description": "Suggest clearer names for functions, types and files."
+  },
+  {
+    "dir": ".claude/skills/performance-budget",
+    "name": "performance-budget",
+    "description": "Measure a page or an endpoint, set a budget and keep it. Use when something feels slow, before a launch, or when a change touches a hot path."
+  },
+  {
+    "dir": ".claude/skills/postgres-indexes",
+    "name": "postgres-indexes",
+    "description": "Choose, check and remove PostgreSQL indexes from real query plans."
+  },
+  {
+    "dir": ".claude/skills/pr-description",
+    "name": "pr-description",
+    "description": "Write a pull request description that a reviewer can follow."
+  },
+  {
+    "dir": ".claude/skills/react-patterns",
+    "name": "react-patterns",
+    "description": "Review React components for state that can drift apart, effects that should not be effects, and missing keys."
+  },
+  {
+    "dir": ".claude/skills/refactor-safely",
+    "name": "refactor-safely",
+    "description": "Change the shape of code in steps that keep the tests green."
+  },
+  {
+    "dir": ".claude/skills/sql-review",
+    "name": "sql-review",
+    "description": "Review SQL for correctness, locking and speed."
+  },
+  {
+    "dir": ".claude/skills/threat-model",
+    "name": "threat-model",
+    "description": "List what could go wrong with a feature, who could cause it and what would stop them."
+  },
+  {
+    "dir": ".claude/skills/translate-ui",
+    "name": "translate-ui",
+    "description": "Translate interface text and keep placeholders, plurals and length limits intact."
+  },
+  {
+    "dir": ".claude/plugins/cache/acme-tools/code-review-kit/2.3.0/skills/review-changes",
+    "name": "review-changes",
+    "description": "Review the current changes before they become a pull request."
+  },
+  {
+    "dir": ".claude/plugins/cache/acme-tools/code-review-kit/2.3.0/skills/review-tests",
+    "name": "review-tests",
+    "description": "Check that the tests would fail without the change they cover."
+  },
+  {
+    "dir": ".claude/plugins/cache/acme-tools/docs-writer/3.1.0/skills/write-docs",
+    "name": "write-docs",
+    "description": "Update the documentation that a code change makes wrong."
+  },
+  {
+    "dir": ".claude/plugins/cache/acme-tools/security-scan/2.2.0/skills/scan-diff",
+    "name": "scan-diff",
+    "description": "Look for common security mistakes in changed files."
+  },
+  {
+    "dir": ".claude/plugins/cache/team-plugins/design-tokens/0.9.2/skills/use-tokens",
+    "name": "use-tokens",
+    "description": "Replace hard-coded colors and spacing with design tokens."
+  },
+  {
+    "dir": ".claude/plugins/cache/design-lab/color-contrast/1.4.0/skills/check-contrast",
+    "name": "check-contrast",
+    "description": "Measure the contrast of text on its background."
+  },
+  {
+    "dir": ".codex/skills/.system/skill-creator",
+    "name": "skill-creator",
+    "description": "Create or update a skill. Built into Codex."
+  },
+  {
+    "dir": ".codex/skills/go-style",
+    "name": "go-style",
+    "description": "House style for Go code."
+  },
+  {
+    "dir": ".codex/skills/release-steps",
+    "name": "release-steps",
+    "description": "The steps of a release, from the version number to the announcement."
+  },
+  {
+    "dir": ".codex/plugins/cache/acme-tools/commit-helper/1.0.4/skills/commit",
+    "name": "commit",
+    "description": "Write a commit message for the staged changes."
+  },
+  {
+    "dir": ".codex/plugins/cache/acme-tools/docs-writer/3.1.0/skills/write-docs",
+    "name": "write-docs",
+    "description": "Update the documentation that a code change makes wrong."
+  },
+  {
+    "dir": ".codex/plugins/cache/acme-tools/api-explorer/1.3.2/skills/explore-api",
+    "name": "explore-api",
+    "description": "Answer questions about an API from its OpenAPI file."
+  },
+  {
+    "dir": ".codex/plugins/cache/local-drafts/changelog/0.1.0/skills/changelog",
+    "name": "changelog",
+    "description": "Add an entry to the changelog."
+  },
+  {
+    "dir": ".omp/agent/skills/naming",
+    "name": "naming",
+    "description": "Suggest clearer names for functions, types and files."
+  },
+  {
+    "dir": ".omp/plugins/cache/omp-community/shell-tutor/1.1.0/skills/explain-command",
+    "name": "explain-command",
+    "description": "Explain what a shell command does before it runs."
+  },
+  {
+    "dir": ".omp/plugins/cache/omp-community/diagram-kit/0.7.0/skills/draw-diagram",
+    "name": "draw-diagram",
+    "description": "Draw a diagram of how the parts of a system talk to each other."
+  },
+  {
+    "dir": ".config/opencode/skills/code-tour",
+    "name": "code-tour",
+    "description": "Explain how a feature works by following one request through the code."
+  },
+  {
+    "dir": ".pi/agent/skills/git-rescue",
+    "name": "git-rescue",
+    "description": "Recover lost commits, undo a bad merge and untangle a rebase."
+  },
+  {
+    "dir": ".agents/skills/pdf-tools",
+    "name": "pdf-tools",
+    "description": "Read, split, merge and fill PDF files. Use whenever a PDF is the input or the output of a task.",
+    "linkedFrom": [
+      ".claude/skills",
+      ".codex/skills",
+      ".omp/agent/skills"
+    ]
+  },
+  {
+    "dir": ".agents/skills/spreadsheets",
+    "name": "spreadsheets",
+    "description": "Read and write spreadsheets, with formulas kept as formulas and dates as dates.",
+    "linkedFrom": [
+      ".claude/skills",
+      ".codex/skills",
+      ".config/opencode/skills"
+    ]
+  },
+  {
+    "dir": ".agents/skills/web-research",
+    "name": "web-research",
+    "description": "Search several sources, compare what they say and cite each one.",
+    "linkedFrom": [
+      ".claude/skills",
+      ".omp/agent/skills",
+      ".pi/agent/skills"
+    ]
+  }
+]
