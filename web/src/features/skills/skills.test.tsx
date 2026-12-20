@@ -74,7 +74,7 @@ it("skill sheet renders markdown body", async () => {
   expect(within(sheet).getByRole("columnheader", { name: "a" })).toBeTruthy();
   // The rest of the frontmatter; the name is the title already.
   expect(detail(sheet, "license")).toBe("MIT");
-  expect(within(sheet).queryByRole("term", { name: "name" })).toBeNull();
+  expect(within(sheet).queryByText("name", { selector: "dt" })).toBeNull();
 });
 
 it("skill body renders raw html as text or nothing, never elements", async () => {

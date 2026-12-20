@@ -563,6 +563,11 @@ it("the install flow gives the focus back to its button, through both steps", as
   renderTab(PluginsTable, "claude-code");
   const install = await screen.findByRole("button", { name: "Install" });
   await user.click(install);
+  await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(install));
+
+  await user.click(install);
   const choose = async () =>
     user.click(await screen.findByRole("button", { name: /^c\b.*Gamma tool/ }));
   await choose();
@@ -698,6 +703,8 @@ it("offers nothing in the sheet of a plugin that cannot be changed", async () =>
       .getAllByRole("button")
       .map((b) => b.textContent),
   ).toEqual(["Close"]);
+  // Nor an empty bar where the actions would be.
+  expect(sheet.querySelector("[data-slot=sheet-footer]")).toBeNull();
 });
 
 async function openInstall(entries: unknown[]) {
