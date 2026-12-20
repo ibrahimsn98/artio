@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { renderWithClient } from "@/test/render";
 import { server } from "@/test/server";
 import type { UpdateStatus } from "./columns";
@@ -17,6 +17,7 @@ const item = (over: Partial<UpdateStatus>): UpdateStatus => ({
   ...over,
 });
 const THREE = [
+  item({ kind: "marketplace", ref: "m" }),
   item({}),
   item({ ref: "b@m" }),
   item({ tool: "codex", kind: "skill", ref: "pdf" }),
@@ -78,6 +79,11 @@ it("lists every command and runs nothing before the answer", async () => {
   expect(
     within(rows[2] as HTMLElement).getByText(
       "npx --yes skills@1 update -g pdf",
+    ),
+  ).toBeTruthy();
+  expect(
+    within(rows[0] as HTMLElement).getByText(
+      "Claude Code · plugin, also updates m",
     ),
   ).toBeTruthy();
   expect(
@@ -186,4 +192,48 @@ it("is not offered for a single update, which has its own button", async () => {
     expect(queryClient.getQueryData(["tools"])).toBeTruthy();
   });
   expect(screen.queryByRole("button", { name: "Update all" })).toBeNull();
+});
+
+it("brings the first failure into view at the end", async () => {
+  const shown: string[] = [];
+  const scroll = vi
+    .spyOn(Element.prototype, "scrollIntoView")
+    .mockImplementation(function (this: Element) {
+      shown.push(this.textContent ?? "");
+    });
+  useUpdates(THREE, (ref) =>
+    ref === "a@m"
+      ? HttpResponse.json({ title: "Nope", status: 400 }, { status: 400 })
+      : HttpResponse.json(ok),
+  );
+  const { user, dialog } = await openDialog();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Update 3 items" }),
+  );
+  await within(dialog).findByText("2 updated, 1 failed.");
+  await waitFor(() => expect(shown.at(-1)).toMatch(/a@m/));
+  scroll.mockRestore();
+});
+
+it("keeps the keyboard focus inside, and gives it back at the end", async () => {
+  useUpdates(THREE);
+  // Nothing new in the report, so the button it came from is still there.
+  server.use(
+    http.post("/api/v1/updates/check", () =>
+      HttpResponse.json({ stale: false, items: THREE }),
+    ),
+  );
+  const { user, dialog } = await openDialog();
+  const button = (name: string) => within(dialog).getByRole("button", { name });
+  await waitFor(() => expect(document.activeElement).toBe(button("Cancel")));
+  await user.click(button("Update 3 items"));
+  await within(dialog).findByText("3 updated.");
+  await waitFor(() => expect(document.activeElement).toBe(button("Close")));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Update all" }),
+    ),
+  );
 });

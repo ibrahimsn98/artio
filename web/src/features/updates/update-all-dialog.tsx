@@ -7,6 +7,7 @@ import { errorMessage } from "@/components/error-state";
 import { ToolTile } from "@/components/tool-tile";
 import {
   AlertDialog,
+  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -18,6 +19,7 @@ import { Progress } from "@/components/ui/progress";
 import { targetFor } from "@/lib/capabilities";
 import { count } from "@/lib/plural";
 import { TOOL_IDS, TOOL_NAMES } from "@/lib/tool-names";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import type { UpdateStep } from "./update-queue";
 import { runUpdates, type StepResult } from "./update-run";
 
@@ -73,17 +75,24 @@ function StepState({ state }: { state: StepResult["state"] }) {
   }
 }
 
+// "Claude Code · skill, also for Codex and OMP"
+function about({ tool, item, sharedWith, refreshes }: UpdateStep): string {
+  const text = `${tool.name} · ${item.kind}`;
+  if (refreshes) return `${text}, also updates ${refreshes}`;
+  if (sharedWith.length === 0) return text;
+  return `${text}, also for ${list.format(sharedWith.map((t) => t.name))}`;
+}
+
 function StepRow({ step, result }: { step: UpdateStep; result: StepResult }) {
-  const { tool, tab, item, sharedWith } = step;
+  const { tool, tab, item } = step;
   const { command, file } = targetFor(tool, tab, "update", item.ref);
-  const others = list.format(sharedWith.map((t) => t.name));
   const row = useRef<HTMLLIElement>(null);
   const running = result.state === "running";
   useEffect(() => {
     if (running) row.current?.scrollIntoView({ block: "nearest" });
   }, [running]);
   return (
-    <li ref={row} className="flex gap-3 p-3 text-sm">
+    <li ref={row} data-state={result.state} className="flex gap-3 p-3 text-sm">
       <ToolTile id={tool.id} />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-start justify-between gap-3">
@@ -92,9 +101,7 @@ function StepRow({ step, result }: { step: UpdateStep; result: StepResult }) {
             <StepState state={result.state} />
           </div>
         </div>
-        <p className="text-muted-foreground">
-          {`${tool.name} · ${item.kind}${others ? `, also for ${others}` : ""}`}
-        </p>
+        <p className="text-muted-foreground">{about(step)}</p>
         <code className="block font-mono text-xs wrap-anywhere text-muted-foreground">
           {command ?? (file ? `Edits ${file}` : "")}
         </code>
@@ -129,6 +136,7 @@ export function UpdateAllDialog({
   // State updates late: the refs make a second click in the same tick a no-op
   // and let the run see the wish to stop.
   const started = useRef(false);
+  const returnFocus = useReturnFocus();
   const stop = useRef(false);
 
   const running = phase === "running";
@@ -176,6 +184,17 @@ export function UpdateAllDialog({
   );
   const over = phase === "checking" || phase === "finished";
 
+  // In a long list, a failure can be far from the last one that ran.
+  const rows = useRef<HTMLUListElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!over) return;
+    const failed = rows.current?.querySelector("[data-state=failed]");
+    failed?.scrollIntoView({ block: "nearest" });
+    // The button that had the focus is gone.
+    closeButton.current?.focus();
+  }, [over]);
+
   return (
     <AlertDialog
       open
@@ -183,7 +202,10 @@ export function UpdateAllDialog({
         if (!open && !running) onClose();
       }}
     >
-      <AlertDialogContent className="max-h-[calc(100svh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] data-[size=default]:max-w-[calc(100vw-2rem)] data-[size=default]:sm:max-w-xl">
+      <AlertDialogContent
+        onCloseAutoFocus={returnFocus}
+        className="max-h-[calc(100svh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] data-[size=default]:max-w-[calc(100vw-2rem)] data-[size=default]:sm:max-w-xl"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {over ? "Updates finished" : running ? "Updating" : "Update all"}
@@ -217,7 +239,7 @@ export function UpdateAllDialog({
             </p>
           ) : null}
         </AlertDialogHeader>
-        <ul className="divide-y overflow-y-auto rounded-lg border">
+        <ul ref={rows} className="divide-y overflow-y-auto rounded-lg border">
           {steps.map((step, i) => (
             <StepRow
               key={`${step.tool.id} ${step.item.kind} ${step.item.ref}`}
@@ -228,7 +250,9 @@ export function UpdateAllDialog({
         </ul>
         <AlertDialogFooter>
           {over ? (
-            <Button onClick={onClose}>Close</Button>
+            <Button ref={closeButton} onClick={onClose}>
+              Close
+            </Button>
           ) : running ? (
             <Button
               variant="outline"
@@ -242,9 +266,7 @@ export function UpdateAllDialog({
             </Button>
           ) : (
             <>
-              <Button variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
               <Button onClick={() => void run()}>
                 {`Update ${count(steps.length, "item")}`}
               </Button>

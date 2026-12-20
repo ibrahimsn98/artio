@@ -11,6 +11,8 @@ export type UpdateStep = {
   item: UpdateStatus;
   // The other tools a shared skill changes with it.
   sharedWith: Tool[];
+  // The marketplace whose own update comes with this plugin's.
+  refreshes?: string;
 };
 
 // What "Update all" runs, in order, for every tool or only one of them. Only
@@ -42,16 +44,21 @@ export function updateQueue(
   const ofKind = (kind: UpdateStatus["kind"]) =>
     steps.filter((s) => s.item.kind === kind);
 
-  // Updating a plugin refreshes its marketplace first.
-  const plugins = ofKind("plugin");
-  const refreshed = new Set(
-    plugins.map(({ tool, item }) => {
-      const marketplace = item.ref.slice(item.ref.lastIndexOf("@") + 1);
-      return `${tool.id} ${marketplace}`;
-    }),
-  );
-  const marketplaces = ofKind("marketplace").filter(
-    ({ tool, item }) => !refreshed.has(`${tool.id} ${item.ref}`),
+  // Updating a plugin refreshes its marketplace first, so that one needs no
+  // step of its own.
+  const available = ofKind("marketplace");
+  const plugins = ofKind("plugin").map((step) => ({
+    ...step,
+    refreshes: available.find(
+      (m) =>
+        m.tool.id === step.tool.id && step.item.ref.endsWith(`@${m.item.ref}`),
+    )?.item.ref,
+  }));
+  const marketplaces = available.filter(
+    (m) =>
+      !plugins.some(
+        (p) => p.tool.id === m.tool.id && p.refreshes === m.item.ref,
+      ),
   );
   // A shared skill is one copy for all tools: the first one updates it.
   const skills = ofKind("skill").filter(

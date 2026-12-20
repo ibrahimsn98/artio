@@ -43,6 +43,15 @@ it("leaves out a marketplace that a plugin update refreshes anyway", () => {
     tools,
   );
   expect(names(steps)).toEqual(["claude-code plugin p@m", "omp marketplace m"]);
+  expect(steps[0]?.refreshes).toBe("m");
+});
+
+it("names a marketplace only when it has an update itself", () => {
+  const steps = updateQueue(
+    [item({ kind: "marketplace", ref: "m", state: "up-to-date" }), item({})],
+    tools,
+  );
+  expect(steps[0]?.refreshes).toBeUndefined();
 });
 
 it("updates a shared skill once and names the other tools it reaches", () => {
