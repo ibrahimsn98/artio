@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "docs-search": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer demo-token"
+      }
+    },
+    "files": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/work"
+      ]
+    }
+  }
+}

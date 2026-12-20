@@ -1,0 +1,125 @@
+{
+  "version": 2,
+  "plugins": {
+    "code-review-kit@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/code-review-kit/2.3.0",
+        "version": "2.3.0",
+        "installedAt": "2026-09-03T10:00:00.000Z",
+        "lastUpdated": "2026-11-02T09:30:00.000Z",
+        "gitCommitSha": "382c09616f1431ca26a407dc9a0d709feced392f"
+      }
+    ],
+    "commit-helper@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/commit-helper/1.0.4",
+        "version": "1.0.4",
+        "installedAt": "2026-10-04T10:00:00.000Z",
+        "lastUpdated": "2026-12-03T09:30:00.000Z",
+        "gitCommitSha": "403b105c5cb1c69aac1fe9187f6a942accfe4f52"
+      }
+    ],
+    "docs-writer@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/docs-writer/3.1.0",
+        "version": "3.1.0",
+        "installedAt": "2026-11-05T10:00:00.000Z",
+        "lastUpdated": "2026-11-04T09:30:00.000Z",
+        "gitCommitSha": "9c1c1600d034589227cf021c252f7cfa7cce09f8"
+      }
+    ],
+    "migration-guide@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/migration-guide/1.7.3",
+        "version": "1.7.3",
+        "installedAt": "2026-09-06T10:00:00.000Z",
+        "lastUpdated": "2026-12-05T09:30:00.000Z",
+        "gitCommitSha": "a95e6d7269aef4e475bec447e7e582c2b6f91c64"
+      }
+    ],
+    "release-notes@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/release-notes/2.0.1",
+        "version": "2.0.1",
+        "installedAt": "2026-10-07T10:00:00.000Z",
+        "lastUpdated": "2026-11-06T09:30:00.000Z",
+        "gitCommitSha": "f55ce9c36bf6d4442ed4dac872b9222b865c29ae"
+      }
+    ],
+    "api-explorer@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/api-explorer/1.3.2",
+        "version": "1.3.2",
+        "installedAt": "2026-11-08T10:00:00.000Z",
+        "lastUpdated": "2026-12-07T09:30:00.000Z",
+        "gitCommitSha": "95be9af787291ad3b0466fb02d3b97562dd48e26"
+      }
+    ],
+    "security-scan@acme-tools": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/acme-tools/security-scan/2.2.0",
+        "version": "2.2.0",
+        "installedAt": "2026-09-09T10:00:00.000Z",
+        "lastUpdated": "2026-11-08T09:30:00.000Z",
+        "gitCommitSha": "3968757069b2b2fa44a15ed1c69b12e62909a729"
+      }
+    ],
+    "design-tokens@team-plugins": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/team-plugins/design-tokens/0.9.2",
+        "version": "0.9.2",
+        "installedAt": "2026-10-10T10:00:00.000Z",
+        "lastUpdated": "2026-12-09T09:30:00.000Z",
+        "gitCommitSha": "fd5d3aff9c507fda6f1bc39a99339c3515b520ea"
+      }
+    ],
+    "incident-notes@team-plugins": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/team-plugins/incident-notes/0.4.0",
+        "version": "0.4.0",
+        "installedAt": "2026-11-11T10:00:00.000Z",
+        "lastUpdated": "2026-11-10T09:30:00.000Z",
+        "gitCommitSha": "d2075667c2adb1f338959d2cef3b550262a9ba42"
+      }
+    ],
+    "test-scaffold@team-plugins": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/team-plugins/test-scaffold/1.2.5",
+        "version": "1.2.5",
+        "installedAt": "2026-09-12T10:00:00.000Z",
+        "lastUpdated": "2026-12-11T09:30:00.000Z",
+        "gitCommitSha": "40de3b753470857084d42571854adc256247725a"
+      }
+    ],
+    "onboarding-tour@team-plugins": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/team-plugins/onboarding-tour/1.0.0",
+        "version": "1.0.0",
+        "installedAt": "2026-10-13T10:00:00.000Z",
+        "lastUpdated": "2026-11-12T09:30:00.000Z",
+        "gitCommitSha": "2efd7ad67a79ed22c32ca6c2a4b0bdeb93cad8be"
+      }
+    ],
+    "color-contrast@design-lab": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.claude/plugins/cache/design-lab/color-contrast/1.4.0",
+        "version": "1.4.0",
+        "installedAt": "2026-11-14T10:00:00.000Z",
+        "lastUpdated": "2026-12-13T09:30:00.000Z",
+        "gitCommitSha": "cc33c4ab8b3b4a2c10997608a3e27793105cf8d3"
+      }
+    ]
+  }
+}

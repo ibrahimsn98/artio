@@ -138,6 +138,49 @@ func TestAuth_BadToken401(t *testing.T) {
 	login(t, fresh, loginToken)
 }
 
+// TestAuth_DeadLinkInBrowser303: a person who opens a used or wrong link gets
+// the UI, which explains how to sign in, not a page of JSON. It grants nothing.
+func TestAuth_DeadLinkInBrowser303(t *testing.T) {
+	const chromeAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+	f := newFixture(t) // already logged in once
+	for name, target := range map[string]string{
+		"used":    "/auth?token=" + loginToken,
+		"wrong":   "/auth?token=guess-value",
+		"missing": "/auth",
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Host = testHost
+		req.Header.Set("Accept", chromeAccept)
+		rec := serve(f.h, req)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+			t.Errorf("%s: status %d Location %q, want 303 to /", name, rec.Code, rec.Header().Get("Location"))
+		}
+		if sc := rec.Header().Get("Set-Cookie"); sc != "" {
+			t.Errorf("%s: set a cookie %q", name, sc)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q", name, cc)
+		}
+		if body := rec.Body.String(); strings.Contains(body, loginToken) || strings.Contains(body, "guess-value") {
+			t.Errorf("%s: body echoes a token: %q", name, body)
+		}
+	}
+}
+
+// TestAuth_DeadLinkElsewhere401: anything that does not ask for a page, such
+// as curl (Accept: */*), keeps the problem response.
+func TestAuth_DeadLinkElsewhere401(t *testing.T) {
+	f := newFixture(t)
+	for _, accept := range []string{"*/*", "application/json", "application/problem+json"} {
+		req := httptest.NewRequest(http.MethodGet, "/auth?token="+loginToken, nil)
+		req.Host = testHost
+		req.Header.Set("Accept", accept)
+		if p := decodeProblem(t, serve(f.h, req), http.StatusUnauthorized); p.Detail != usedLinkDetail {
+			t.Errorf("%s: detail %q", accept, p.Detail)
+		}
+	}
+}
+
 // TestAuth_OnlyGET: only a browser's GET may spend the link.
 func TestAuth_OnlyGET(t *testing.T) {
 	f := newFixture(t)

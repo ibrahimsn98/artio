@@ -141,9 +141,7 @@ it("updates table hides unknown by default", async () => {
   expect(screen.queryByText("weird")).toBeNull();
   expect(screen.queryByText("broken")).toBeNull();
 
-  await user.click(
-    screen.getByRole("switch", { name: "Show unknown and errors" }),
-  );
+  await user.click(screen.getByRole("switch", { name: "Show all items" }));
   expect(await screen.findByText("weird")).toBeTruthy();
   expect(screen.getByText("broken")).toBeTruthy();
 });

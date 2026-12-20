@@ -207,3 +207,11 @@ it("origin badge has a variant per origin", async () => {
   });
   expect(new Set(variants).size).toBe(4);
 });
+
+it("leaves out the scope, which is always the user's", async () => {
+  useSkills([skill({})]);
+  renderTab(SkillsTable, "claude-code");
+  await screen.findByText("alpha");
+  const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+  expect(headers).toEqual(["Name", "Description", "Origin", "Actions"]);
+});

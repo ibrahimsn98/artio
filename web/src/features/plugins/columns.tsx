@@ -1,5 +1,5 @@
 import type { components } from "@/api/schema";
-import type { DataTableColumn } from "@/components/data-table";
+import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
@@ -21,11 +21,20 @@ export function pluginColumns({
   actionsFor: (p: Plugin) => RowAction[];
 }): DataTableColumn<Plugin>[] {
   return [
-    { accessorKey: "name", header: "Name" },
-    { accessorKey: "marketplace", header: "Marketplace" },
+    {
+      accessorKey: "name",
+      header: "Name",
+      meta: { className: columnClass.wrap },
+    },
+    {
+      accessorKey: "marketplace",
+      header: "Marketplace",
+      meta: { className: columnClass.wideOnly },
+    },
     {
       accessorKey: "version",
       header: "Version",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => <Revision value={row.original.version} />,
     },
     {
@@ -53,6 +62,7 @@ export function pluginColumns({
     {
       id: "updates",
       header: "Update",
+      meta: { className: columnClass.wideOnly },
       accessorFn: (p) => (updateFor(p) ? "yes" : "no"),
       cell: ({ row }) => {
         const u = updateFor(row.original);
@@ -65,7 +75,6 @@ export function pluginColumns({
         ) : null;
       },
     },
-    { accessorKey: "scope", header: "Scope" },
     actionsColumn((r) => r.name, actionsFor),
   ];
 }

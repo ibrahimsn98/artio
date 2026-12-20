@@ -1,0 +1,29 @@
+{
+  "name": "design-lab",
+  "owner": {
+    "name": "Example"
+  },
+  "plugins": [
+    {
+      "name": "color-contrast",
+      "description": "Measures text contrast and suggests readable color pairs.",
+      "version": "1.4.0",
+      "category": "design",
+      "source": "./plugins/color-contrast"
+    },
+    {
+      "name": "icon-finder",
+      "description": "Finds an icon by what it means instead of by its name.",
+      "version": "0.5.2",
+      "category": "design",
+      "source": "./plugins/icon-finder"
+    },
+    {
+      "name": "motion-guide",
+      "description": "Reviews animations for speed, purpose and reduced-motion support.",
+      "version": "1.0.1",
+      "category": "design",
+      "source": "./plugins/motion-guide"
+    }
+  ]
+}

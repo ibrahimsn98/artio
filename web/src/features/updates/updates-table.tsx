@@ -153,7 +153,7 @@ export function UpdatesTable({
               checked={all}
               onCheckedChange={(v) => (v ? showAll() : onSearchChange(table))}
             />
-            <Label htmlFor="updates-all">Show unknown and errors</Label>
+            <Label htmlFor="updates-all">Show all items</Label>
           </div>
         }
       />

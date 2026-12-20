@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "plugins": {
+    "shell-tutor@omp-community": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.omp/plugins/cache/omp-community/shell-tutor/1.1.0",
+        "version": "1.1.0",
+        "installedAt": "2026-10-05T10:00:00.000Z",
+        "lastUpdated": "2026-12-01T10:00:00.000Z",
+        "gitCommitSha": "7adbbde2a21395f4f7d0b9f934202f1dd3a818b9"
+      }
+    ],
+    "diagram-kit@omp-community": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.omp/plugins/cache/omp-community/diagram-kit/0.7.0",
+        "version": "0.7.0",
+        "installedAt": "2026-10-05T10:00:00.000Z",
+        "lastUpdated": "2026-12-01T10:00:00.000Z",
+        "gitCommitSha": "d44ab7c01c7a13ff4a7f5f41ac4acaea6d081ed9"
+      }
+    ],
+    "paper-trail@omp-community": [
+      {
+        "scope": "user",
+        "installPath": "@HOME@/.omp/plugins/cache/omp-community/paper-trail/0.3.1",
+        "version": "0.3.1",
+        "installedAt": "2026-10-05T10:00:00.000Z",
+        "lastUpdated": "2026-12-01T10:00:00.000Z",
+        "gitCommitSha": "87135e0ca3425c0d86aaa221521ef69865922dcb"
+      }
+    ]
+  }
+}

@@ -1,4 +1,8 @@
-import type { DataTableColumn } from "@/components/data-table";
+import {
+  columnClass,
+  type DataTableColumn,
+  LongText,
+} from "@/components/data-table";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -21,10 +25,15 @@ export function mcpColumns({
   actionsFor: (s: McpServer) => RowAction[];
 }): DataTableColumn<McpServer>[] {
   return [
-    { accessorKey: "name", header: "Name" },
+    {
+      accessorKey: "name",
+      header: "Name",
+      meta: { className: columnClass.name },
+    },
     {
       accessorKey: "transport",
       header: "Transport",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => (
         <Badge variant="secondary">{row.original.transport}</Badge>
       ),
@@ -32,10 +41,11 @@ export function mcpColumns({
     {
       id: "target",
       header: "Command / URL",
+      meta: { className: `${columnClass.wrap} ${columnClass.wideOnly}` },
       accessorFn: targetOf,
       cell: ({ row }) => (
-        <span className="break-all font-mono text-xs">
-          {targetOf(row.original)}
+        <span className="font-mono text-xs">
+          <LongText>{targetOf(row.original)}</LongText>
         </span>
       ),
     },

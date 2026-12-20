@@ -50,7 +50,11 @@ export const tableSearchSchema = z.object({
 });
 export type TableSearch = z.infer<typeof tableSearchSchema>;
 
+// className goes on the column's header, its cells and their placeholders.
+type ColumnMeta = { className?: string };
+
 const features = tableFeatures({
+  columnMeta: {} as ColumnMeta,
   columnFilteringFeature,
   globalFilteringFeature,
   rowSortingFeature,
@@ -69,6 +73,32 @@ const features = tableFeatures({
 });
 
 export type DataTableColumn<T extends RowData> = ColumnDef<typeof features, T>;
+
+// Column classes that fit a table to the width it gets. They follow the table's
+// own container, not the window: next to the open sidebar a 768px window leaves
+// a table 464px.
+//
+// Cells stay on one line by default, so one long value widens the whole table.
+// A column whose values can be long needs a class that wraps, and LongText to
+// keep its rows short.
+export const columnClass = {
+  // Secondary: left out of a narrow table.
+  wideOnly: "hidden @2xl/table:table-cell",
+  // The first to go, where the other columns need the room more.
+  widestOnly: "hidden @4xl/table:table-cell",
+  // Text of unknown length. It wraps only once the table has no room left.
+  wrap: "whitespace-normal wrap-anywhere",
+  // A name next to a longer wrapping column, which would squeeze it.
+  name: "whitespace-normal wrap-anywhere @2xl/table:min-w-40",
+  // A few short words: kept whole, on two lines in a narrow table.
+  words: "@max-2xl/table:whitespace-normal",
+};
+
+// Text of unknown length in a cell, cut after two lines. The clamp cannot go on
+// the cell itself: it would no longer lay out as one.
+export function LongText({ children }: { children: string }) {
+  return <span className="line-clamp-2">{children}</span>;
+}
 
 export type Facet = {
   columnId: string;
@@ -156,10 +186,10 @@ export function DataTable<T extends RowData>({
 
   const headerGroups = table.getHeaderGroups();
   const rows = table.getRowModel().rows;
-  const colCount = table.getAllLeafColumns().length;
+  const leafColumns = table.getAllLeafColumns();
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="@container/table min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Input
           className="max-w-xs"
@@ -210,12 +240,17 @@ export function DataTable<T extends RowData>({
                       : ArrowUpIcon
                     : ChevronsUpDownIcon;
                   return (
-                    <TableHead key={header.id}>
+                    <TableHead
+                      key={header.id}
+                      className={header.column.columnDef.meta?.className}
+                    >
                       {header.isPlaceholder ? null : sortable ? (
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="-ml-2"
+                          // Cancels its own padding and border: the label
+                          // starts where the cells' text does.
+                          className="-ml-2.75"
                           onClick={() => toggleSort(header.column.id)}
                         >
                           <table.FlexRender header={header} />
@@ -235,9 +270,11 @@ export function DataTable<T extends RowData>({
               Array.from({ length: SKELETON_ROWS }, (_, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
                 <TableRow key={i}>
-                  {Array.from({ length: colCount }, (_, j) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-                    <TableCell key={j}>
+                  {leafColumns.map((column) => (
+                    <TableCell
+                      key={column.id}
+                      className={column.columnDef.meta?.className}
+                    >
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
                   ))}
@@ -246,7 +283,7 @@ export function DataTable<T extends RowData>({
             ) : rows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={colCount}
+                  colSpan={leafColumns.length}
                   className="h-24 text-center text-muted-foreground"
                 >
                   {data.length === 0 ? emptyMessage : NO_RESULTS}
@@ -256,7 +293,10 @@ export function DataTable<T extends RowData>({
               rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell
+                      key={cell.id}
+                      className={cell.column.columnDef.meta?.className}
+                    >
                       <table.FlexRender cell={cell} />
                     </TableCell>
                   ))}

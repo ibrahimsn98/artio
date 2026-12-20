@@ -1,0 +1,50 @@
+{
+  "name": "team-plugins",
+  "owner": {
+    "name": "Example"
+  },
+  "plugins": [
+    {
+      "name": "design-tokens",
+      "description": "Keeps colors, spacing and type in step with the design system.",
+      "version": "1.0.0",
+      "category": "design",
+      "source": "./plugins/design-tokens"
+    },
+    {
+      "name": "incident-notes",
+      "description": "Collects logs and a timeline into an incident report.",
+      "version": "0.4.0",
+      "category": "operations",
+      "source": "./plugins/incident-notes"
+    },
+    {
+      "name": "test-scaffold",
+      "description": "Creates test files that follow the conventions of the project.",
+      "version": "1.2.5",
+      "category": "testing",
+      "source": "./plugins/test-scaffold"
+    },
+    {
+      "name": "onboarding-tour",
+      "description": "Walks a new teammate through the repository, its history and its open questions.",
+      "version": "1.0.0",
+      "category": "documentation",
+      "source": "./plugins/onboarding-tour"
+    },
+    {
+      "name": "ticket-sync",
+      "description": "Links commits and branches to their tickets.",
+      "version": "0.9.3",
+      "category": "productivity",
+      "source": "./plugins/ticket-sync"
+    },
+    {
+      "name": "cost-report",
+      "description": "Summarizes cloud spending by service and by team.",
+      "version": "0.2.0",
+      "category": "operations",
+      "source": "./plugins/cost-report"
+    }
+  ]
+}

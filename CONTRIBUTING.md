@@ -32,7 +32,7 @@ described in [SECURITY.md](SECURITY.md).
 | `make gen` | Regenerates Go and TypeScript code from `api/openapi.yaml` |
 | `make web` | Builds the web UI into `web/dist` |
 | `make web-test`, `make web-lint` | Vitest and Biome for the UI |
-| `make demo-home DIR=<abs dir>` | Assembles a fixture home to serve a demo from |
+| `make demo-home DIR=<abs dir>` | Assembles a home with sample data to serve a demo from |
 
 CI runs the same checks, and fails if `make gen` leaves a diff.
 
@@ -56,7 +56,8 @@ is also what `go install` users get.
 ### A demo home that touches nothing real
 
 To try the UI, or take screenshots, without reading your own agents'
-configuration, build a demo home from the e2e fixtures:
+configuration, build a demo home from the sample data in
+`internal/e2e/testdata/demo`:
 
 ```sh
 make demo-home DIR=/abs/path/demo
@@ -140,7 +141,7 @@ Read it alongside this list.
 9. **Extend the e2e test.** Add your tool to `toolTrees` and `tools` in
    `internal/e2e/e2e_test.go` so its `testdata/home` is merged into the shared
    fixture home, then refresh the goldens with
-   `go test ./internal/e2e -update` and review the diff. Add the tool to the
-   README matrix.
+   `go test ./internal/e2e -update` and review the diff. Give the tool sample
+   data in `testdata/demo` too, and add it to the README matrix.
 
 Run `make test lint` before opening the pull request.

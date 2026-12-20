@@ -117,3 +117,42 @@ it("shows the empty message only when there is no data, not when a filter hides 
   expect(screen.getByText("No results.")).toBeTruthy();
   expect(screen.queryByText("All good.")).toBeNull();
 });
+
+it("puts a column's class on its header, cells and placeholders", () => {
+  const styled: DataTableColumn<Row>[] = [
+    { accessorKey: "name", header: "Name" },
+    { accessorKey: "kind", header: "Kind", meta: { className: "wide-only" } },
+  ];
+  const table = (isLoading: boolean) => (
+    <DataTable
+      columns={styled}
+      data={isLoading ? [] : data}
+      isLoading={isLoading}
+      search={{}}
+      onSearchChange={() => {}}
+      globalFilterPlaceholder="Filter..."
+    />
+  );
+  const classed = () =>
+    screen
+      .getAllByRole("row")
+      .map((row) =>
+        Array.from(row.children, (c) => c.classList.contains("wide-only")),
+      );
+  const { rerender } = render(table(false));
+  expect(classed()).toEqual(Array(4).fill([false, true])); // header + 3
+  rerender(table(true));
+  expect(classed()).toEqual(Array(6).fill([false, true])); // header + 5
+});
+
+it("ignores a sort by a column that does not exist", () => {
+  const onError = vi.spyOn(console, "error").mockImplementation(() => {});
+  render(<Harness initial={{ sort: "scope:desc" }} />);
+  const names = screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.firstElementChild?.textContent);
+  expect(names).toEqual(["alpha", "beta", "gamma"]);
+  expect(onError).not.toHaveBeenCalled();
+  onError.mockRestore();
+});

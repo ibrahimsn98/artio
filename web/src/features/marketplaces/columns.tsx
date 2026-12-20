@@ -1,5 +1,5 @@
 import type { components } from "@/api/schema";
-import type { DataTableColumn } from "@/components/data-table";
+import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 
@@ -9,17 +9,22 @@ export function marketplaceColumns(
   actionsFor: (m: Marketplace) => RowAction[],
 ): DataTableColumn<Marketplace>[] {
   return [
-    { accessorKey: "name", header: "Name" },
+    {
+      accessorKey: "name",
+      header: "Name",
+      meta: { className: columnClass.name },
+    },
     {
       id: "source",
       header: "Source",
+      meta: { className: columnClass.wrap },
       accessorFn: (m) => m.source.value,
       cell: ({ row }) => {
         const { type, value, ref } = row.original.source;
         return (
           <span className="flex items-center gap-2">
             <Badge variant="outline">{type}</Badge>
-            <span className="break-all">{value}</span>
+            <span>{value}</span>
             {ref ? <span className="text-muted-foreground">@{ref}</span> : null}
           </span>
         );
@@ -28,6 +33,7 @@ export function marketplaceColumns(
     {
       id: "updated",
       header: "Last updated",
+      meta: { className: columnClass.wideOnly },
       accessorFn: (m) => m.lastUpdated ?? "",
       cell: ({ row }) =>
         row.original.lastUpdated
@@ -37,6 +43,7 @@ export function marketplaceColumns(
     {
       id: "auto",
       header: "Auto-update",
+      meta: { className: columnClass.wideOnly },
       enableSorting: false,
       accessorFn: (m) => (m.autoUpdate ? "yes" : "no"),
     },

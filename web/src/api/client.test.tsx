@@ -23,7 +23,7 @@ function Probe() {
 }
 
 describe("api client", () => {
-  it("401 shows session expired", async () => {
+  it("401 opens the sign-in page", async () => {
     server.use(http.get("/api/v1/tools", () => problem(401, "no session")));
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -36,9 +36,7 @@ describe("api client", () => {
       </QueryClientProvider>,
     );
     expect(
-      await screen.findByText(
-        "Session expired. Re-open the link printed by artio serve.",
-      ),
+      await screen.findByRole("heading", { name: "You're signed out" }),
     ).toBeTruthy();
   });
 

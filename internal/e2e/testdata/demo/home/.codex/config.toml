@@ -1,0 +1,32 @@
+# Sample Codex configuration. Every value is made up.
+model = "gpt-5-codex"
+
+[marketplaces.acme-tools]
+source_type = "git"
+source = "https://github.com/acme/agent-tools.git"
+ref = "main"
+
+[marketplaces.local-drafts]
+source_type = "local"
+source = "@HOME@/code/local-drafts"
+
+[plugins."commit-helper@acme-tools"]
+enabled = true
+
+[plugins."docs-writer@acme-tools"]
+enabled = true
+
+[plugins."api-explorer@acme-tools"]
+enabled = false
+
+[plugins."changelog@local-drafts"]
+enabled = true
+
+[mcp_servers.docs-search]
+url = "https://docs.example.com/mcp"
+bearer_token_env_var = "DOCS_TOKEN"
+
+[mcp_servers.node-repl]
+command = "node"
+args = ["/opt/mcp/repl.js"]
+enabled = false

@@ -1,0 +1,33 @@
+{
+  "name": "omp-community",
+  "plugins": [
+    {
+      "name": "shell-tutor",
+      "description": "Explains shell commands before they run.",
+      "version": "1.2.0",
+      "category": "development",
+      "source": "./plugins/shell-tutor"
+    },
+    {
+      "name": "diagram-kit",
+      "description": "Draws architecture diagrams from the code.",
+      "version": "0.7.0",
+      "category": "documentation",
+      "source": "./plugins/diagram-kit"
+    },
+    {
+      "name": "paper-trail",
+      "description": "Keeps notes on why a decision was made.",
+      "version": "0.3.1",
+      "category": "productivity",
+      "source": "./plugins/paper-trail"
+    },
+    {
+      "name": "bench-runner",
+      "description": "Runs benchmarks and compares them with the last run.",
+      "version": "1.0.0",
+      "category": "testing",
+      "source": "./plugins/bench-runner"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import type { components } from "@/api/schema";
-import type { DataTableColumn } from "@/components/data-table";
+import { columnClass, type DataTableColumn } from "@/components/data-table";
 import { Revision } from "@/components/revision";
 import { actionsColumn, type RowAction } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ function StateCell({ item }: { item: UpdateStatus }) {
         {item.state}
       </Badge>
       {item.error ? (
-        <p className="max-w-xs whitespace-normal break-words text-xs text-muted-foreground">
+        <p className="max-w-xs whitespace-normal wrap-anywhere text-xs text-muted-foreground">
           {item.error}
         </p>
       ) : null}
@@ -29,17 +29,32 @@ export function updateColumns(
 ): DataTableColumn<UpdateStatus>[] {
   return [
     // By id: a disabled tool has no GET /tools row, its cached items do.
-    { id: "tool", header: "Tool", accessorFn: (u) => TOOL_NAMES[u.tool] },
-    { accessorKey: "kind", header: "Kind" },
-    { accessorKey: "ref", header: "Ref" },
+    {
+      id: "tool",
+      header: "Tool",
+      accessorFn: (u) => TOOL_NAMES[u.tool],
+      meta: { className: columnClass.words },
+    },
+    {
+      accessorKey: "kind",
+      header: "Kind",
+      meta: { className: columnClass.widestOnly },
+    },
+    {
+      accessorKey: "ref",
+      header: "Ref",
+      meta: { className: columnClass.wrap },
+    },
     {
       accessorKey: "current",
       header: "Current",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => <Revision value={row.original.current} />,
     },
     {
       accessorKey: "latest",
       header: "Latest",
+      meta: { className: columnClass.wideOnly },
       cell: ({ row }) => <Revision value={row.original.latest} />,
     },
     {
