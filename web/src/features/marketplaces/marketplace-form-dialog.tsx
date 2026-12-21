@@ -64,6 +64,16 @@ function sameSource(a: Source, b: Source): boolean {
   );
 }
 
+// Where a move takes a marketplace, as its confirmation says it: a new branch is
+// named, and so is the one it leaves for the default branch.
+function moveTarget(from: Source, to: Source): string {
+  if (to.ref) return `${to.value} at ${to.ref}`;
+  if (from.ref) {
+    return `${to.value}, on its default branch instead of ${from.ref}`;
+  }
+  return to.value;
+}
+
 function SourceConfirm({
   tool,
   marketplace,
@@ -105,7 +115,7 @@ function SourceConfirm({
       title={marketplace ? "Change source" : "Add marketplace"}
       description={
         marketplace
-          ? `Move ${marketplace.name} in ${tool.name} to ${source.value}.`
+          ? `Move ${marketplace.name} in ${tool.name} to ${moveTarget(marketplace.source, source)}.`
           : `Add ${source.value} to ${tool.name}.`
       }
       confirmLabel={marketplace ? "Change source" : "Add"}
@@ -175,7 +185,7 @@ export function MarketplaceFormDialog({
               </DialogTitle>
               <DialogDescription>
                 {marketplace
-                  ? "Use this when its repository moved. Its plugins stay installed."
+                  ? `Use this when its repository moved${takesRef(tool, "edit") ? ", or to follow another branch" : ""}. Its plugins stay installed.`
                   : `Register a plugin marketplace with ${tool.name}.`}
               </DialogDescription>
             </DialogHeader>
