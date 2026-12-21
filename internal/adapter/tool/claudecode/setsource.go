@@ -37,7 +37,7 @@ func (p marketplacePort) SetSource(ctx context.Context, name string, src domain.
 	if src.Ref != "" {
 		return domain.OpResult{}, fmt.Errorf("%w: moving a marketplace to ref %q", domain.ErrNotSupported, src.Ref)
 	}
-	cur, err := p.marketplace(name)
+	cur, err := shared.FindMarketplace(p.listMarketplaces, name)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
@@ -68,20 +68,6 @@ func (p marketplacePort) SetSource(ctx context.Context, name string, src domain.
 			"marketplace moves. Turn it on again in Claude Code's /plugin menu.", name))
 	}
 	return res, nil
-}
-
-// marketplace returns the marketplace called name, or domain.ErrNotFound.
-func (a *Adapter) marketplace(name string) (domain.Marketplace, error) {
-	all, err := a.listMarketplaces()
-	if err != nil {
-		return domain.Marketplace{}, err
-	}
-	for _, m := range all {
-		if m.Name == name {
-			return m, nil
-		}
-	}
-	return domain.Marketplace{}, fmt.Errorf("%w: marketplace %q", domain.ErrNotFound, name)
 }
 
 // dropDeclaration removes extraKnownMarketplaces.<name> from the settings

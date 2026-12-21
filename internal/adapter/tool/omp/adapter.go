@@ -127,6 +127,7 @@ func (a *Adapter) capabilities() domain.Capabilities {
 			domain.ActAdd:    cli("omp plugin marketplace add <source>"),
 			domain.ActRemove: cli("omp plugin marketplace remove <name>"),
 			domain.ActUpdate: cli("omp plugin marketplace update <name>"),
+			domain.ActEdit:   cli("omp plugin marketplace remove <name> && omp plugin marketplace add <source>"),
 		},
 		domain.KindPlugin: {
 			domain.ActList:    listed,

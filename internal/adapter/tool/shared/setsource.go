@@ -3,6 +3,7 @@ package shared
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/ibrahimsn98/artio/internal/domain"
 )
@@ -21,6 +22,20 @@ func MarketplaceName(ctx context.Context, o Options, src domain.MarketplaceSourc
 		return "", fmt.Errorf("the marketplace catalog at %s declares no name", SourceArg(src))
 	}
 	return r.manifest.Name, nil
+}
+
+// FindMarketplace returns the marketplace called name that list returns, or
+// an error wrapping domain.ErrNotFound.
+func FindMarketplace(list func() ([]domain.Marketplace, error), name string) (domain.Marketplace, error) {
+	all, err := list()
+	if err != nil {
+		return domain.Marketplace{}, err
+	}
+	i := slices.IndexFunc(all, func(m domain.Marketplace) bool { return m.Name == name })
+	if i < 0 {
+		return domain.Marketplace{}, fmt.Errorf("%w: marketplace %q", domain.ErrNotFound, name)
+	}
+	return all[i], nil
 }
 
 // CheckMarketplaceName refuses, with domain.ErrInvalidArgument, to move the

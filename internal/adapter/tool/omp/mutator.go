@@ -59,9 +59,64 @@ func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResu
 	return p.omp(ctx, "plugin", "marketplace", "update", name)
 }
 
-// SetSource is not supported yet.
-func (p marketplacePort) SetSource(context.Context, string, domain.MarketplaceSource) (domain.OpResult, error) {
-	return domain.OpResult{}, fmt.Errorf("%w: changing a marketplace's source", domain.ErrNotSupported)
+// SetSource moves a marketplace to src: `omp plugin marketplace remove
+// <name>`, then `omp plugin marketplace add <source>`. OMP refuses to add a
+// name it already has, and its remove keeps the plugins installed from the
+// marketplace. If the add fails, the old source is added back, so the
+// marketplace is never left out; that needs an old source the CLI can take.
+func (p marketplacePort) SetSource(ctx context.Context, name string, src domain.MarketplaceSource) (domain.OpResult, error) {
+	if p.cliBlocked {
+		return domain.OpResult{}, fmt.Errorf("%w: omp CLI cannot target an overridden config dir (%s)", domain.ErrNotSupported, p.configDir)
+	}
+	if err := shared.CheckArg("marketplace name", name); err != nil {
+		return domain.OpResult{}, err
+	}
+	arg, err := shared.MarketplaceSourceArg(src)
+	if err != nil {
+		return domain.OpResult{}, err
+	}
+	if src.Ref != "" {
+		return domain.OpResult{}, fmt.Errorf("%w: moving a marketplace to ref %q", domain.ErrNotSupported, src.Ref)
+	}
+	cur, err := shared.FindMarketplace(p.listMarketplaces, name)
+	if err != nil {
+		return domain.OpResult{}, err
+	}
+	oldArg, err := shared.MarketplaceSourceArg(cur.Source)
+	if err != nil || cur.Source.Ref != "" {
+		return domain.OpResult{}, fmt.Errorf("%w: marketplace %q: its current source (%s) could not be added back if the move failed",
+			domain.ErrNotSupported, name, describeSource(cur.Source))
+	}
+	if err := shared.CheckMarketplaceName(ctx, p.o, name, src); err != nil {
+		return domain.OpResult{}, err
+	}
+
+	res, err := p.omp(ctx, "plugin", "marketplace", "remove", name)
+	if err != nil {
+		return res, err
+	}
+	added, err := p.omp(ctx, "plugin", "marketplace", "add", arg)
+	shared.AppendResult(&res, added)
+	if err == nil {
+		return res, nil
+	}
+	back, berr := p.omp(ctx, "plugin", "marketplace", "add", oldArg)
+	shared.AppendResult(&res, back)
+	if berr != nil {
+		return res, errors.Join(err, fmt.Errorf("add %s back: %w; to restore it, run: omp plugin marketplace add %s", name, berr, oldArg))
+	}
+	return res, fmt.Errorf("%w (its old source was added back)", err)
+}
+
+// describeSource names a source for an error message.
+func describeSource(s domain.MarketplaceSource) string {
+	switch {
+	case s.Value == "":
+		return "unknown"
+	case s.Ref != "":
+		return s.Value + " at ref " + s.Ref
+	}
+	return s.Value
 }
 
 // plugin runs `omp plugin <verb> <id>`. The target is the full plugin ID
