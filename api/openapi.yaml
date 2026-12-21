@@ -103,6 +103,30 @@ paths:
                 $ref: '#/components/schemas/OpResult'
         default:
           $ref: '#/components/responses/Problem'
+  /tools/{tool}/marketplaces/{name}/source:
+    put:
+      operationId: setMarketplaceSource
+      summary: Move a marketplace to a new source
+      description: Keeps the plugins installed from it. Refused before anything changes when the catalog at the new source has another name.
+      tags: [marketplaces]
+      parameters:
+        - $ref: '#/components/parameters/toolParam'
+        - $ref: '#/components/parameters/nameParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMarketplaceSourceRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpResult'
+        default:
+          $ref: '#/components/responses/Problem'
   /tools/{tool}/plugins:
     get:
       operationId: listPlugins
@@ -785,6 +809,11 @@ components:
       properties:
         id: {type: string}
     AddMarketplaceRequest:
+      type: object
+      required: [source]
+      properties:
+        source: {$ref: '#/components/schemas/MarketplaceSource'}
+    SetMarketplaceSourceRequest:
       type: object
       required: [source]
       properties:

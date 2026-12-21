@@ -360,6 +360,11 @@ type ResourceKind string
 // Scope defines model for Scope.
 type Scope string
 
+// SetMarketplaceSourceRequest defines model for SetMarketplaceSourceRequest.
+type SetMarketplaceSourceRequest struct {
+	Source MarketplaceSource `json:"source"`
+}
+
 // Settings A saved change applies at once (tools are rebuilt with the new overrides, disabled set and command timeout), except port.
 type Settings struct {
 	// CommandTimeout Go duration, e.g. "2m".
@@ -523,6 +528,9 @@ type PutSettingsJSONRequestBody = Settings
 
 // AddMarketplaceJSONRequestBody defines body for AddMarketplace for application/json ContentType.
 type AddMarketplaceJSONRequestBody = AddMarketplaceRequest
+
+// SetMarketplaceSourceJSONRequestBody defines body for SetMarketplaceSource for application/json ContentType.
+type SetMarketplaceSourceJSONRequestBody = SetMarketplaceSourceRequest
 
 // AddMcpServerJSONRequestBody defines body for AddMcpServer for application/json ContentType.
 type AddMcpServerJSONRequestBody = McpServer

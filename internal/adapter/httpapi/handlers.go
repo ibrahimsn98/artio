@@ -102,6 +102,23 @@ func (h *handlers) AddMarketplace(ctx context.Context, req apidto.AddMarketplace
 	return apidto.AddMarketplace200JSONResponse(apidto.OpResultToDTO(res)), nil
 }
 
+// SetMarketplaceSource implements PUT /tools/{tool}/marketplaces/{name}/source.
+func (h *handlers) SetMarketplaceSource(ctx context.Context, req apidto.SetMarketplaceSourceRequestObject) (apidto.SetMarketplaceSourceResponseObject, error) {
+	id, err := toolID(req.Tool)
+	if err != nil {
+		return nil, err
+	}
+	src, err := apidto.MarketplaceSourceFromDTO(req.Body.Source)
+	if err != nil {
+		return nil, err
+	}
+	res, err := h.app.Marketplaces.SetSource(ctx, id, req.Name, src)
+	if err != nil {
+		return nil, err
+	}
+	return apidto.SetMarketplaceSource200JSONResponse(apidto.OpResultToDTO(res)), nil
+}
+
 // RemoveMarketplace implements DELETE /tools/{tool}/marketplaces/{name}.
 func (h *handlers) RemoveMarketplace(ctx context.Context, req apidto.RemoveMarketplaceRequestObject) (apidto.RemoveMarketplaceResponseObject, error) {
 	id, err := toolID(req.Tool)

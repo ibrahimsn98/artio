@@ -55,6 +55,7 @@ func TestAPI_AllOperations(t *testing.T) {
 		{"addMarketplace", "POST", "/api/v1/tools/pi/marketplaces", `{"source":{"type":"github","value":"u/r"}}`, mkt, "Add u/r"},
 		{"removeMarketplace", "DELETE", "/api/v1/tools/pi/marketplaces/m1", "", mkt, "Remove m1"},
 		{"updateMarketplace", "POST", "/api/v1/tools/pi/marketplaces/m1/update", "", mkt, "Update m1"},
+		{"setMarketplaceSource", "PUT", "/api/v1/tools/pi/marketplaces/m1/source", `{"source":{"type":"github","value":"u/moved"}}`, mkt, "SetSource m1"},
 		{"listPlugins", "GET", "/api/v1/tools/pi/plugins", "", plg, "List"},
 		{"installPlugin", "POST", "/api/v1/tools/pi/plugins", `{"id":"new@m1"}`, plg, "Install new@m1"},
 		{"listPluginCatalog", "GET", "/api/v1/tools/pi/plugins/catalog", "", plg, "Catalog"},
@@ -78,8 +79,8 @@ func TestAPI_AllOperations(t *testing.T) {
 		{"getSettings", "GET", "/api/v1/settings", "", set, "Load"},
 		{"putSettings", "PUT", "/api/v1/settings", `{"port":8080,"updateStaleAfter":"6h","commandTimeout":"2m","tools":{}}`, set, "Save"},
 	}
-	if len(tests) != 27 {
-		t.Fatalf("the contract has 27 operations, the table %d", len(tests))
+	if len(tests) != 28 {
+		t.Fatalf("the contract has 28 operations, the table %d", len(tests))
 	}
 	for _, tt := range tests {
 		t.Run(tt.op, func(t *testing.T) {
