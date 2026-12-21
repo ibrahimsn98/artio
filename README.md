@@ -113,6 +113,12 @@ Codex also installs plugins from your ChatGPT account, which its `config.toml`
 does not list. artio lists them from Codex's plugin cache and can only
 uninstall them: Codex installs them from the account, not from a marketplace.
 
+When a marketplace's repository moves, Claude Code and OMP can follow it with
+its plugins still installed: use "Change source" in the marketplace's menu, or
+`artio marketplace set-source <name> <new source> --tool <tool>`. Nothing
+changes unless the marketplace at the new source has the same name. Claude Code
+turns auto-update off for a marketplace that moved; artio tells you when it does.
+
 ## Security model
 
 `artio serve` is meant for you alone, on your machine.
