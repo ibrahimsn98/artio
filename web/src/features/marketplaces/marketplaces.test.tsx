@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
@@ -142,9 +142,41 @@ it("says what each type of source looks like, and what is wrong in plain words",
 
 it("asks for a branch only where the tool can use one", async () => {
   useList();
-  const { dialog } = await openAdd("claude-code");
-  expect(dialog.queryByLabelText(/Branch/)).toBeNull();
+  const omp = await openAdd("omp");
+  expect(omp.dialog.queryByLabelText(/Branch/)).toBeNull();
+  cleanup();
+  const claude = await openAdd("claude-code");
+  expect(
+    claude.dialog.getByLabelText("Branch, tag or commit (optional)"),
+  ).toBeTruthy();
 });
+
+it("adds a Claude Code marketplace at a branch, naming it in the command", async () => {
+  useList();
+  const { user, dialog, next } = await openAdd("claude-code");
+  await user.type(dialog.getByLabelText("Source"), "acme/market");
+  await user.type(
+    dialog.getByLabelText("Branch, tag or commit (optional)"),
+    "v2",
+  );
+  await next();
+  expect(
+    await screen.findByText(
+      "claude plugin marketplace add --scope user -- acme/market#v2",
+    ),
+  ).toBeTruthy();
+});
+
+it.each(["claude-code", "codex"])(
+  "asks %s for no branch for a web address",
+  async (tool) => {
+    useList();
+    const { dialog, choose } = await openAdd(tool);
+    expect(dialog.getByLabelText(/Branch/)).toBeTruthy();
+    await choose("Web address");
+    expect(dialog.queryByLabelText(/Branch/)).toBeNull();
+  },
+);
 
 it("adds a marketplace at a branch, but never a folder at one", async () => {
   useList();
@@ -305,8 +337,14 @@ it("changes a source after naming the file it edits and the command", async () =
   expect(
     within(dialog).getByRole("combobox", { name: "Type" }).textContent,
   ).toBe("GitHub repository");
-  // Claude Code moves a marketplace without a branch.
-  expect(within(dialog).queryByLabelText(/Branch/)).toBeNull();
+  // The marketplace has no branch, so the field starts empty.
+  expect(
+    (
+      within(dialog).getByLabelText(
+        "Branch, tag or commit (optional)",
+      ) as HTMLInputElement
+    ).value,
+  ).toBe("");
 
   await user.clear(source());
   await user.type(source(), "acme/moved");
@@ -373,15 +411,12 @@ it("leaves out a branch the tool cannot move a marketplace to", async () => {
   );
   const bodies: unknown[] = [];
   server.use(
-    http.put(
-      "/api/v1/tools/claude-code/marketplaces/m/source",
-      async ({ request }) => {
-        bodies.push(await request.json());
-        return HttpResponse.json(ok);
-      },
-    ),
+    http.put("/api/v1/tools/omp/marketplaces/m/source", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json(ok);
+    }),
   );
-  const { user, source, next } = await openChange("claude-code");
+  const { user, source, next } = await openChange("omp");
   await user.clear(source());
   await user.type(source(), "acme/moved");
   await next();
@@ -418,4 +453,95 @@ it("offers a source change only where the tool can make one", async () => {
   await user.click(within(row).getByRole("button", { name: "Actions for m" }));
   expect(await screen.findByRole("menuitem", { name: "Remove" })).toBeTruthy();
   expect(screen.queryByRole("menuitem", { name: "Change source" })).toBeNull();
+});
+
+function captureClaudeMoves() {
+  const bodies: unknown[] = [];
+  server.use(
+    http.put(
+      "/api/v1/tools/claude-code/marketplaces/m/source",
+      async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(ok);
+      },
+    ),
+  );
+  return bodies;
+}
+
+function useListAtRef(ref: string) {
+  server.use(
+    http.get("/api/v1/tools/:tool/marketplaces", () =>
+      HttpResponse.json([
+        { ...marketplace, source: { ...marketplace.source, ref } },
+      ]),
+    ),
+  );
+}
+
+it("moves a Claude Code marketplace to a branch, naming it in the command", async () => {
+  useList();
+  const bodies = captureClaudeMoves();
+  const { user, dialog, source, next } = await openChange("claude-code");
+  await user.clear(source());
+  await user.type(source(), "acme/moved");
+  await user.type(
+    within(dialog).getByLabelText("Branch, tag or commit (optional)"),
+    "beta",
+  );
+  await next();
+  const confirm = await screen.findByRole("alertdialog");
+  expect(
+    within(confirm).getByText(
+      "claude plugin marketplace add --scope user -- acme/moved#beta",
+    ),
+  ).toBeTruthy();
+  await user.click(
+    within(confirm).getByRole("button", { name: "Change source" }),
+  );
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { source: { type: "github", value: "acme/moved", ref: "beta" } },
+    ]),
+  );
+});
+
+it("moves a Claude Code marketplace to another branch of the same repository", async () => {
+  useListAtRef("v1");
+  const bodies = captureClaudeMoves();
+  const { user, dialog, next } = await openChange("claude-code");
+  const branch = within(dialog).getByLabelText(
+    "Branch, tag or commit (optional)",
+  ) as HTMLInputElement;
+  expect(branch.value).toBe("v1");
+  await user.clear(branch);
+  await user.type(branch, "v2");
+  await next();
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  await user.click(
+    await screen.findByRole("button", { name: "Change source" }),
+  );
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { source: { type: "github", value: "acme/market", ref: "v2" } },
+    ]),
+  );
+});
+
+it("moves a Claude Code marketplace back to the default branch when the field is cleared", async () => {
+  useListAtRef("v1");
+  const bodies = captureClaudeMoves();
+  const { user, dialog, next } = await openChange("claude-code");
+  await user.clear(
+    within(dialog).getByLabelText("Branch, tag or commit (optional)"),
+  );
+  await next();
+  await user.click(
+    await screen.findByRole("button", { name: "Change source" }),
+  );
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { source: { type: "github", value: "acme/market" } },
+    ]),
+  );
 });

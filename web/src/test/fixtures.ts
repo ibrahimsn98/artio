@@ -9,14 +9,16 @@ export const tools: Tool[] = [
     capabilities: [
       {
         action: "add",
-        command: "claude plugin marketplace add --scope user -- <source>",
+        command:
+          "claude plugin marketplace add --scope user -- <source>[#<ref>]",
         kind: "marketplace",
         supported: true,
         via: "cli",
       },
       {
         action: "edit",
-        command: "claude plugin marketplace add --scope user -- <source>",
+        command:
+          "claude plugin marketplace add --scope user -- <source>[#<ref>]",
         file: "$HOME/.claude/settings.json",
         kind: "marketplace",
         supported: true,

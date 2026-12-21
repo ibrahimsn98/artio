@@ -68,6 +68,18 @@ describe("capabilities", () => {
     );
   });
 
+  it("commandFor fills a ref suffix with no space before it", () => {
+    expect(
+      commandFor(claude, "marketplaces", "add", "o/r", { ref: "beta" }),
+    ).toBe("claude plugin marketplace add --scope user -- o/r#beta");
+    expect(commandFor(claude, "marketplaces", "add", "o/r")).toBe(
+      "claude plugin marketplace add --scope user -- o/r",
+    );
+    expect(
+      commandFor(claude, "marketplaces", "edit", "o/r", { ref: "v2" }),
+    ).toBe("claude plugin marketplace add --scope user -- o/r#v2");
+  });
+
   it("commandFor inserts values literally, in one pass", () => {
     // String replacements would expand $' and $& as patterns.
     expect(commandFor(pi, "plugins", "add", "git:host/a$'b")).toBe(
@@ -104,7 +116,9 @@ describe("capabilities", () => {
 
   it("takesRef reads the command of the action asked about", () => {
     expect(takesRef(codex)).toBe(true);
-    expect(takesRef(claude)).toBe(false);
+    expect(takesRef(claude)).toBe(true);
+    expect(takesRef(claude, "edit")).toBe(true);
+    expect(takesRef(toolById("omp"), "edit")).toBe(false);
     // A tool that adds at a branch need not move to one.
     const moves = {
       ...codex,

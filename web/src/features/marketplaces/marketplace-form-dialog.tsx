@@ -135,8 +135,10 @@ export function MarketplaceFormDialog({
   });
   const type = useWatch({ control: form.control, name: "type" });
   // Moving has its own command, which need not have a place for a branch.
+  // Only a repository has one: a marketplace.json address or a folder doesn't.
   const withRef =
-    takesRef(tool, marketplace ? "edit" : "add") && type !== "local";
+    takesRef(tool, marketplace ? "edit" : "add") &&
+    (type === "github" || type === "git");
 
   return (
     <>
@@ -189,8 +191,11 @@ export function MarketplaceFormDialog({
                       onValueChange={(v) => {
                         field.onChange(v);
                         form.clearErrors(["value", "ref"]);
-                        // A folder has no branch, and loses the field.
-                        if (v === "local") form.setValue("ref", "");
+                        // A web address or a folder has no branch, and loses
+                        // the field.
+                        if (v === "local" || v === "url") {
+                          form.setValue("ref", "");
+                        }
                       }}
                     >
                       <SelectTrigger id="mkt-type" className="w-full">
