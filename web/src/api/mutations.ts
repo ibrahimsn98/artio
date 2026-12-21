@@ -35,10 +35,7 @@ export function useOpMutation<TVars>(opts: {
         : "Done.";
       // artio's notes, then what the command said ("already up to date", a
       // warning), as the CLI prints them.
-      const description = [
-        (res.notes ?? []).join("\n"),
-        outputTail(res.output),
-      ]
+      const description = [(res.notes ?? []).join("\n"), outputTail(res.output)]
         .filter(Boolean)
         .join("\n\n");
       if (description) {
