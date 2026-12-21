@@ -5,6 +5,7 @@ import {
   kindLabel,
   landingTab,
   supports,
+  takesRef,
   targetFor,
 } from "./capabilities";
 
@@ -99,6 +100,27 @@ describe("capabilities", () => {
   it("commandFor returns undefined when unsupported", () => {
     expect(commandFor(claude, "mcp", "enable", "x")).toBeUndefined();
     expect(commandFor(claude, "skills", "list", "x")).toBeUndefined();
+  });
+
+  it("takesRef reads the command of the action asked about", () => {
+    expect(takesRef(codex)).toBe(true);
+    expect(takesRef(claude)).toBe(false);
+    // A tool that adds at a branch need not move to one.
+    const moves = {
+      ...codex,
+      capabilities: [
+        ...codex.capabilities,
+        {
+          kind: "marketplace" as const,
+          action: "edit" as const,
+          supported: true,
+          via: "cli" as const,
+          command: "codex plugin marketplace move -- <name> <source>",
+        },
+      ],
+    };
+    expect(takesRef(moves, "add")).toBe(true);
+    expect(takesRef(moves, "edit")).toBe(false);
   });
 
   it("kindLabel gives user-facing labels", () => {
