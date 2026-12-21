@@ -32,7 +32,8 @@ export function RowActions({
           <MoreHorizontalIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      {/* As wide as its longest item: the trigger is only an icon wide. */}
+      <DropdownMenuContent align="end" className="w-auto">
         {actions.map((a) => (
           <DropdownMenuItem
             key={a.label}
