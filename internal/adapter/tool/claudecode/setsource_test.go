@@ -38,7 +38,7 @@ func newSetSourceAdapter(t *testing.T, responses ...execxtest.FakeResponse) (*Ad
 
 func readSettings(t *testing.T, home string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json")) //nolint:gosec // G304: a test file under t.TempDir()
 	if err != nil {
 		t.Fatal(err)
 	}
