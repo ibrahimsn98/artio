@@ -505,6 +505,8 @@ export interface components {
             output: string;
             file: string;
             restartHint: boolean;
+            /** @description What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing. */
+            notes?: string[];
         };
         /** @enum {string} */
         UpdateState: "up-to-date" | "available" | "unknown" | "error";

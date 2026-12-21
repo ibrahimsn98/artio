@@ -321,7 +321,12 @@ func OpResultToDTO(r domain.OpResult) OpResult {
 	for _, c := range r.Commands {
 		cmds = append(cmds, append([]string{}, c...))
 	}
-	return OpResult{Commands: cmds, Output: r.Output, File: r.File, RestartHint: r.RestartHint}
+	out := OpResult{Commands: cmds, Output: r.Output, File: r.File, RestartHint: r.RestartHint}
+	if len(r.Notes) > 0 {
+		notes := slices.Clone(r.Notes)
+		out.Notes = &notes
+	}
+	return out
 }
 
 // UpdateStatusToDTO maps one update status.

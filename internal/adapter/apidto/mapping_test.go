@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +202,16 @@ func TestMapping_SkillUsage(t *testing.T) {
 	// Left out, not zero: a tool without a record must not look unused.
 	if b, err := json.Marshal(apidto.SkillToDTO(domain.Skill{Name: "s"})); err != nil || strings.Contains(string(b), "usage") {
 		t.Errorf("skill without a record = %s, %v; want no usage", b, err)
+	}
+}
+
+func TestMapping_OpResultNotes(t *testing.T) {
+	op := apidto.OpResultToDTO(domain.OpResult{Notes: []string{"first", "second"}})
+	if op.Notes == nil || !slices.Equal(*op.Notes, []string{"first", "second"}) {
+		t.Fatalf("notes = %v, want [first second]", op.Notes)
+	}
+	if b, err := json.Marshal(apidto.OpResultToDTO(domain.OpResult{})); err != nil || strings.Contains(string(b), "notes") {
+		t.Errorf("result without notes = %s, %v; want no notes", b, err)
 	}
 }
 

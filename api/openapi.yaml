@@ -724,6 +724,10 @@ components:
         output: {type: string}
         file: {type: string}
         restartHint: {type: boolean}
+        notes:
+          type: array
+          description: What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing.
+          items: {type: string}
     UpdateState:
       type: string
       enum: [up-to-date, available, unknown, error]

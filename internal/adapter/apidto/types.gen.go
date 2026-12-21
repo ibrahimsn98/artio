@@ -313,10 +313,13 @@ type McpServer struct {
 
 // OpResult defines model for OpResult.
 type OpResult struct {
-	Commands    [][]string `json:"commands"`
-	File        string     `json:"file"`
-	Output      string     `json:"output"`
-	RestartHint bool       `json:"restartHint"`
+	Commands [][]string `json:"commands"`
+	File     string     `json:"file"`
+
+	// Notes What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing.
+	Notes       *[]string `json:"notes,omitempty"`
+	Output      string    `json:"output"`
+	RestartHint bool      `json:"restartHint"`
 }
 
 // Plugin defines model for Plugin.

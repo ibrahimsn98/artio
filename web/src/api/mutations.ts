@@ -33,12 +33,17 @@ export function useOpMutation<TVars>(opts: {
       const title = res.restartHint
         ? `Restart ${opts.toolName} to apply.`
         : "Done.";
-      // What the command said ("already up to date", a warning), as the CLI
-      // prints it.
-      const tail = outputTail(res.output);
-      if (tail) {
+      // artio's notes, then what the command said ("already up to date", a
+      // warning), as the CLI prints them.
+      const description = [
+        (res.notes ?? []).join("\n"),
+        outputTail(res.output),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      if (description) {
         toast.success(title, {
-          description: tail,
+          description,
           classNames: { description: "whitespace-pre-line break-words" },
         });
       } else {
