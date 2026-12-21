@@ -17,7 +17,8 @@ import (
 // settingsPath is Claude Code's user settings file.
 func (a *Adapter) settingsPath() string { return filepath.Join(a.configDir, "settings.json") }
 
-// SetSource moves a marketplace to src, keeping its plugins installed.
+// SetSource moves a marketplace to src, at src's ref when it has one,
+// keeping its plugins installed.
 //
 // Claude Code re-points a known marketplace that is added again from another
 // source, but refuses while settings.json#extraKnownMarketplaces still
@@ -30,12 +31,9 @@ func (p marketplacePort) SetSource(ctx context.Context, name string, src domain.
 	if err := shared.CheckArg("marketplace name", name); err != nil {
 		return domain.OpResult{}, err
 	}
-	arg, err := shared.MarketplaceSourceArg(src)
+	arg, err := sourceArg(src)
 	if err != nil {
 		return domain.OpResult{}, err
-	}
-	if src.Ref != "" {
-		return domain.OpResult{}, fmt.Errorf("%w: moving a marketplace to ref %q", domain.ErrNotSupported, src.Ref)
 	}
 	cur, err := shared.FindMarketplace(p.listMarketplaces, name)
 	if err != nil {
