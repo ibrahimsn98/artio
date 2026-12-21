@@ -15,6 +15,14 @@ export const tools: Tool[] = [
         via: "cli",
       },
       {
+        action: "edit",
+        command: "claude plugin marketplace add --scope user -- <source>",
+        file: "$HOME/.claude/settings.json",
+        kind: "marketplace",
+        supported: true,
+        via: "cli",
+      },
+      {
         action: "list",
         kind: "marketplace",
         supported: true,
@@ -313,6 +321,14 @@ export const tools: Tool[] = [
       {
         action: "add",
         command: "omp plugin marketplace add <source>",
+        kind: "marketplace",
+        supported: true,
+        via: "cli",
+      },
+      {
+        action: "edit",
+        command:
+          "omp plugin marketplace remove <name> && omp plugin marketplace add <source>",
         kind: "marketplace",
         supported: true,
         via: "cli",
