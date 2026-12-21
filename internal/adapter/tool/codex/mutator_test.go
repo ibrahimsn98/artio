@@ -1088,3 +1088,15 @@ func TestCodex_SkillUpdate(t *testing.T) {
 		t.Fatalf("calls = %+v, want the shared skills installer", calls)
 	}
 }
+
+func TestCodex_SetSourceNotSupported(t *testing.T) {
+	a, _, run := newTestAdapter(t)
+	src := domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/moved"}
+	_, err := a.Marketplaces().SetSource(context.Background(), "m1", src)
+	if !errors.Is(err, domain.ErrNotSupported) {
+		t.Fatalf("err = %v, want ErrNotSupported", err)
+	}
+	if calls := run.CallLog(); len(calls) != 0 {
+		t.Fatalf("calls = %+v, want none", calls)
+	}
+}

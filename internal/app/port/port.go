@@ -28,6 +28,10 @@ type MarketplacePort interface {
 	Add(ctx context.Context, src domain.MarketplaceSource) (domain.OpResult, error)
 	Remove(ctx context.Context, name string) (domain.OpResult, error)
 	Update(ctx context.Context, name string) (domain.OpResult, error)
+	// SetSource moves the marketplace to src, keeping the plugins installed
+	// from it. It refuses before changing anything when the catalog at src
+	// is named otherwise.
+	SetSource(ctx context.Context, name string, src domain.MarketplaceSource) (domain.OpResult, error)
 }
 
 // PluginPort manages plugins.

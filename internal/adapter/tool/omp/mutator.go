@@ -59,6 +59,11 @@ func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResu
 	return p.omp(ctx, "plugin", "marketplace", "update", name)
 }
 
+// SetSource is not supported yet.
+func (p marketplacePort) SetSource(context.Context, string, domain.MarketplaceSource) (domain.OpResult, error) {
+	return domain.OpResult{}, fmt.Errorf("%w: changing a marketplace's source", domain.ErrNotSupported)
+}
+
 // plugin runs `omp plugin <verb> <id>`. The target is the full plugin ID
 // ("name@marketplace", or the npm package name): omp checks it against the
 // installed full IDs to tell marketplace plugins from npm packages.

@@ -93,6 +93,13 @@ func (p marketplacePort) Update(ctx context.Context, name string) (domain.OpResu
 	return p.codex(ctx, "plugin", "marketplace", "upgrade", "--", name)
 }
 
+// SetSource is not supported: whether `codex plugin marketplace remove`
+// keeps the marketplace's plugins installed has not been checked, and a
+// remove that uninstalls them would lose their data.
+func (p marketplacePort) SetSource(context.Context, string, domain.MarketplaceSource) (domain.OpResult, error) {
+	return domain.OpResult{}, fmt.Errorf("%w: changing a marketplace's source", domain.ErrNotSupported)
+}
+
 // Install installs a plugin: `codex plugin add -- <id>`.
 func (p pluginPort) Install(ctx context.Context, id string) (domain.OpResult, error) {
 	if _, err := checkPluginID(id); err != nil {

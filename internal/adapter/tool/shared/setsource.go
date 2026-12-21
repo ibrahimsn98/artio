@@ -22,3 +22,17 @@ func MarketplaceName(ctx context.Context, o Options, src domain.MarketplaceSourc
 	}
 	return r.manifest.Name, nil
 }
+
+// CheckMarketplaceName refuses, with domain.ErrInvalidArgument, to move the
+// marketplace name to src unless the catalog at src can be read and is named
+// name too. Adapters call it before they change anything.
+func CheckMarketplaceName(ctx context.Context, o Options, name string, src domain.MarketplaceSource) error {
+	got, err := MarketplaceName(ctx, o, src)
+	if err != nil {
+		return fmt.Errorf("%w: cannot read the marketplace at %s: %w", domain.ErrInvalidArgument, SourceArg(src), err)
+	}
+	if got != name {
+		return fmt.Errorf("%w: the marketplace at %s is named %q, not %q", domain.ErrInvalidArgument, SourceArg(src), got, name)
+	}
+	return nil
+}
