@@ -103,6 +103,30 @@ paths:
                 $ref: '#/components/schemas/OpResult'
         default:
           $ref: '#/components/responses/Problem'
+  /tools/{tool}/marketplaces/{name}/source:
+    put:
+      operationId: setMarketplaceSource
+      summary: Move a marketplace to a new source
+      description: Keeps the plugins installed from it. Refused before anything changes when the catalog at the new source has another name.
+      tags: [marketplaces]
+      parameters:
+        - $ref: '#/components/parameters/toolParam'
+        - $ref: '#/components/parameters/nameParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMarketplaceSourceRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpResult'
+        default:
+          $ref: '#/components/responses/Problem'
   /tools/{tool}/plugins:
     get:
       operationId: listPlugins
@@ -563,6 +587,9 @@ components:
         via:
           $ref: '#/components/schemas/Via'
         command: {type: string}
+        file:
+          type: string
+          description: A config file a CLI action edits besides running command, for confirm prompts.
     Tool:
       type: object
       required: [id, name, configDir, displayDir, binary, version, detected, capabilities]
@@ -724,6 +751,10 @@ components:
         output: {type: string}
         file: {type: string}
         restartHint: {type: boolean}
+        notes:
+          type: array
+          description: What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing.
+          items: {type: string}
     UpdateState:
       type: string
       enum: [up-to-date, available, unknown, error]
@@ -778,6 +809,11 @@ components:
       properties:
         id: {type: string}
     AddMarketplaceRequest:
+      type: object
+      required: [source]
+      properties:
+        source: {$ref: '#/components/schemas/MarketplaceSource'}
+    SetMarketplaceSourceRequest:
       type: object
       required: [source]
       properties:

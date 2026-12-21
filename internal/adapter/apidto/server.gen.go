@@ -36,6 +36,9 @@ type ServerInterface interface {
 	// RemoveMarketplace Remove a marketplace
 	// (DELETE /tools/{tool}/marketplaces/{name})
 	RemoveMarketplace(w http.ResponseWriter, r *http.Request, tool ToolParam, name NameParam)
+	// SetMarketplaceSource Move a marketplace to a new source
+	// (PUT /tools/{tool}/marketplaces/{name}/source)
+	SetMarketplaceSource(w http.ResponseWriter, r *http.Request, tool ToolParam, name NameParam)
 	// UpdateMarketplace Update a marketplace
 	// (POST /tools/{tool}/marketplaces/{name}/update)
 	UpdateMarketplace(w http.ResponseWriter, r *http.Request, tool ToolParam, name NameParam)
@@ -230,6 +233,41 @@ func (siw *ServerInterfaceWrapper) RemoveMarketplace(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemoveMarketplace(w, r, tool, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMarketplaceSource operation middleware
+func (siw *ServerInterfaceWrapper) SetMarketplaceSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tool" -------------
+	var tool ToolParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tool", r.PathValue("tool"), &tool, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tool", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name NameParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMarketplaceSource(w, r, tool, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1035,6 +1073,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/marketplaces", wrapper.AddMarketplace)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tools/{tool}/marketplaces/{name}", wrapper.RemoveMarketplace)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/marketplaces/{name}/update", wrapper.UpdateMarketplace)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/tools/{tool}/marketplaces/{name}/source", wrapper.SetMarketplaceSource)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tools/{tool}/plugins", wrapper.ListPlugins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tools/{tool}/plugins", wrapper.InstallPlugin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tools/{tool}/plugins/catalog", wrapper.ListPluginCatalog)
@@ -1286,6 +1325,47 @@ type RemoveMarketplacedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response RemoveMarketplacedefaultApplicationProblemPlusJSONResponse) VisitRemoveMarketplaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMarketplaceSourceRequestObject struct {
+	Tool ToolParam `json:"tool"`
+	Name NameParam `json:"name"`
+	Body *SetMarketplaceSourceJSONRequestBody
+}
+
+type SetMarketplaceSourceResponseObject interface {
+	VisitSetMarketplaceSourceResponse(w http.ResponseWriter) error
+}
+
+type SetMarketplaceSource200JSONResponse OpResult
+
+func (response SetMarketplaceSource200JSONResponse) VisitSetMarketplaceSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMarketplaceSourcedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetMarketplaceSourcedefaultApplicationProblemPlusJSONResponse) VisitSetMarketplaceSourceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2153,6 +2233,9 @@ type StrictServerInterface interface {
 	// RemoveMarketplace Remove a marketplace
 	// (DELETE /tools/{tool}/marketplaces/{name})
 	RemoveMarketplace(ctx context.Context, request RemoveMarketplaceRequestObject) (RemoveMarketplaceResponseObject, error)
+	// SetMarketplaceSource Move a marketplace to a new source
+	// (PUT /tools/{tool}/marketplaces/{name}/source)
+	SetMarketplaceSource(ctx context.Context, request SetMarketplaceSourceRequestObject) (SetMarketplaceSourceResponseObject, error)
 	// UpdateMarketplace Update a marketplace
 	// (POST /tools/{tool}/marketplaces/{name}/update)
 	UpdateMarketplace(ctx context.Context, request UpdateMarketplaceRequestObject) (UpdateMarketplaceResponseObject, error)
@@ -2418,6 +2501,40 @@ func (sh *strictHandler) RemoveMarketplace(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RemoveMarketplaceResponseObject); ok {
 		if err := validResponse.VisitRemoveMarketplaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMarketplaceSource operation middleware
+func (sh *strictHandler) SetMarketplaceSource(w http.ResponseWriter, r *http.Request, tool ToolParam, name NameParam) {
+	var request SetMarketplaceSourceRequestObject
+
+	request.Tool = tool
+	request.Name = name
+
+	var body SetMarketplaceSourceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetMarketplaceSource(ctx, request.(SetMarketplaceSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMarketplaceSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMarketplaceSourceResponseObject); ok {
+		if err := validResponse.VisitSetMarketplaceSourceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

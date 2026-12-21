@@ -5,14 +5,20 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useOpMutation } from "./mutations";
 
-const result = (restartHint: boolean, output = "") => ({
+const result = (restartHint: boolean, output = "", notes?: string[]) => ({
   commands: [],
   output,
   file: "",
   restartHint,
+  notes,
 });
 
-function setup(kind: "plugins" | "mcp", restartHint: boolean, output = "") {
+function setup(
+  kind: "plugins" | "mcp",
+  restartHint: boolean,
+  output = "",
+  notes?: string[],
+) {
   const qc = new QueryClient();
   const spy = vi.spyOn(qc, "invalidateQueries");
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -24,7 +30,7 @@ function setup(kind: "plugins" | "mcp", restartHint: boolean, output = "") {
         toolId: "claude-code",
         kind,
         toolName: "Claude Code",
-        mutationFn: async () => result(restartHint, output),
+        mutationFn: async () => result(restartHint, output, notes),
       }),
     { wrapper },
   );
@@ -70,6 +76,33 @@ describe("useOpMutation", () => {
         description:
           "Resolving\nfoo@m is already at the latest version\nDone in 2s",
       }),
+    );
+  });
+
+  it("shows artio's notes first, then the command's output", async () => {
+    const success = vi.spyOn(toast, "success");
+    const { hook } = setup("plugins", true, "Added.\n", [
+      "Auto-update is off now.",
+      "Second note.",
+    ]);
+    hook.result.current.mutate("x");
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(success).toHaveBeenCalledWith(
+      "Restart Claude Code to apply.",
+      expect.objectContaining({
+        description: "Auto-update is off now.\nSecond note.\n\nAdded.",
+      }),
+    );
+  });
+
+  it("shows notes even when the command printed nothing", async () => {
+    const success = vi.spyOn(toast, "success");
+    const { hook } = setup("mcp", false, "", ["Only a note."]);
+    hook.result.current.mutate("x");
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(success).toHaveBeenCalledWith(
+      "Done.",
+      expect.objectContaining({ description: "Only a note." }),
     );
   });
 });

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowRightLeftIcon,
   CircleArrowUpIcon,
   PlusIcon,
   StoreIcon,
@@ -17,8 +18,8 @@ import type { RowAction } from "@/components/row-actions";
 import type { TabViewProps } from "@/components/tab-views";
 import { Button } from "@/components/ui/button";
 import { supports } from "@/lib/capabilities";
-import { AddMarketplaceDialog } from "./add-marketplace-dialog";
 import { type Marketplace, marketplaceColumns } from "./columns";
+import { MarketplaceFormDialog } from "./marketplace-form-dialog";
 
 type Tool = components["schemas"]["Tool"];
 type Op = "update" | "remove";
@@ -72,6 +73,7 @@ export function MarketplacesTable({
   const query = useQuery(resourceQuery(tool.id, "marketplaces"));
   const [adding, setAdding] = useState(false);
   const [active, setActive] = useState<{ m: Marketplace; op: Op } | null>(null);
+  const [moving, setMoving] = useState<Marketplace | null>(null);
 
   if (query.isError)
     return (
@@ -85,6 +87,13 @@ export function MarketplacesTable({
         label: "Update",
         icon: CircleArrowUpIcon,
         onSelect: () => setActive({ m, op: "update" }),
+      });
+    }
+    if (supports(tool, "marketplaces", "edit")) {
+      actions.push({
+        label: "Change source",
+        icon: ArrowRightLeftIcon,
+        onSelect: () => setMoving(m),
       });
     }
     if (supports(tool, "marketplaces", "remove")) {
@@ -124,7 +133,14 @@ export function MarketplacesTable({
         }
       />
       {adding ? (
-        <AddMarketplaceDialog tool={tool} onClose={() => setAdding(false)} />
+        <MarketplaceFormDialog tool={tool} onClose={() => setAdding(false)} />
+      ) : null}
+      {moving ? (
+        <MarketplaceFormDialog
+          tool={tool}
+          marketplace={moving}
+          onClose={() => setMoving(null)}
+        />
       ) : null}
       {active ? (
         <MarketplaceActionDialog

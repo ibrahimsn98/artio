@@ -57,6 +57,37 @@ func (s MarketplaceSource) Validate() error {
 	return nil
 }
 
+// SameSource reports whether a and b name the same marketplace source. Changing
+// a marketplace's source uses it twice: to refuse a "change" to the source it
+// already has, and afterwards to confirm that the tool now lists the new one.
+// It is symmetric.
+//
+// The type and the ref must match exactly. A GitHub owner/repo ignores letter
+// case, as GitHub does. A git address ignores a trailing "/" and ".git". A
+// folder is compared after filepath.Clean. A GitHub repository and its git
+// address stay different sources: the tool records them differently, and
+// someone may switch between the two on purpose.
+func SameSource(a, b MarketplaceSource) bool {
+	if a.Type != b.Type || a.Ref != b.Ref {
+		return false
+	}
+	switch a.Type {
+	case SourceGitHub:
+		return strings.EqualFold(a.Value, b.Value)
+	case SourceGit:
+		return gitRepo(a.Value) == gitRepo(b.Value)
+	case SourceLocal:
+		return filepath.Clean(a.Value) == filepath.Clean(b.Value)
+	default:
+		return a.Value == b.Value
+	}
+}
+
+// gitRepo is a git address without a trailing "/" or ".git".
+func gitRepo(addr string) string {
+	return strings.TrimSuffix(strings.TrimRight(addr, "/"), ".git")
+}
+
 func githubSegment(s string) bool {
 	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
 		return false

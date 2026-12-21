@@ -135,6 +135,24 @@ it("shows the edited file for file-backed actions", () => {
   expect(screen.queryByText("This will run:")).toBeNull();
 });
 
+it("shows the edited file first when the command also edits one", () => {
+  renderHarness({
+    command: "claude plugin marketplace add --scope user -- o/moved",
+    file: "$HOME/.claude/settings.json",
+  });
+  const edit = screen.getByText("This will edit:");
+  const run = screen.getByText("Then it will run:");
+  expect(
+    edit.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.getByText("$HOME/.claude/settings.json").tagName).toBe("CODE");
+  expect(
+    screen.getByText("claude plugin marketplace add --scope user -- o/moved")
+      .tagName,
+  ).toBe("CODE");
+  expect(screen.queryByText("This will run:")).toBeNull();
+});
+
 it("says delete for a path the action deletes", () => {
   renderHarness({ file: "$HOME/.claude/skills/x", fileAction: "delete" });
   expect(screen.getByText("This will delete:")).toBeTruthy();

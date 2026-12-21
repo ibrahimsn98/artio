@@ -56,15 +56,18 @@ export function supports(tool: Tool, tab: Tab, action: Action): boolean {
   return find(tool, tab, action)?.supported ?? false;
 }
 
-// Whether the tool can add a marketplace at a branch, tag or commit: only then
-// does its command have a place for one.
-export function takesRef(tool: Tool): boolean {
-  return find(tool, "marketplaces", "add")?.command?.includes("<ref>") ?? false;
+// Whether the tool can add (or, with action "edit", move) a marketplace to a
+// branch, tag or commit: only then does that command have a place for one.
+export function takesRef(tool: Tool, action: Action = "add"): boolean {
+  return (
+    find(tool, "marketplaces", action)?.command?.includes("<ref>") ?? false
+  );
 }
 
 // Fills a capability's display template from one argument, like Go's
 // fillPlaceholders: <id>, <name> and <source> take the argument, and
 // <marketplace> takes what follows its last "@" (the whole argument if none).
+// opts.name fills <name> instead, for a template that also has <source>.
 // The optional group "[--ref=<ref>]" is kept filled when a ref is given and
 // removed, with its leading space, when not.
 //
@@ -76,14 +79,14 @@ export function commandFor(
   tab: Tab,
   action: Action,
   arg: string,
-  opts: { ref?: string } = {},
+  opts: { ref?: string; name?: string } = {},
 ): string | undefined {
   const cap = find(tool, tab, action);
   if (!cap?.supported || !cap.command) return undefined;
   const at = arg.lastIndexOf("@");
   const values: Record<string, string> = {
     id: arg,
-    name: arg,
+    name: opts.name ?? arg,
     source: arg,
     marketplace: at >= 0 ? arg.slice(at + 1) : arg,
     ref: opts.ref ?? "",
@@ -105,18 +108,19 @@ export function landingTab(tool: Tool): Tab {
   return TABS.find((t) => supports(tool, t, "list")) ?? "plugins";
 }
 
-// What an action will touch, for confirm dialogs: a CLI command to run, or a
-// file to edit when the capability is file-backed.
+// What an action will touch, for confirm dialogs: a CLI command to run, a
+// file to edit when the capability is file-backed, or both when the command
+// runs after an edit of the capability's file.
 export function targetFor(
   tool: Tool,
   tab: Tab,
   action: Action,
   arg: string,
-  opts: { ref?: string } = {},
+  opts: { ref?: string; name?: string } = {},
 ): { command?: string; file?: string } {
   const text = commandFor(tool, tab, action, arg, opts);
   if (!text) return {};
-  return find(tool, tab, action)?.via === "file"
-    ? { file: text }
-    : { command: text };
+  const cap = find(tool, tab, action);
+  if (cap?.via === "file") return { file: text };
+  return cap?.file ? { command: text, file: cap.file } : { command: text };
 }

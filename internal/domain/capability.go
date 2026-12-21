@@ -41,6 +41,9 @@ type Capability struct {
 	Via       Via
 	// Command is a display template, e.g. "claude plugin update {id} --scope user".
 	Command string
+	// File is a config file that a ViaCLI action edits before it runs
+	// Command, for confirm prompts; "" for none.
+	File string
 }
 
 // Capabilities maps resource kinds and actions to capabilities.

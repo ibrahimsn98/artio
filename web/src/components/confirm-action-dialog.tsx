@@ -35,6 +35,18 @@ function MutationError({ error }: { error: ApiError | Error }) {
   );
 }
 
+// One thing the action touches: what happens to it, then its exact text.
+function Target({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="text-muted-foreground">{label}</p>
+      <code className="block break-all rounded bg-muted p-2 font-mono text-xs">
+        {text}
+      </code>
+    </div>
+  );
+}
+
 export function ConfirmActionDialog({
   open,
   onOpenChange,
@@ -106,24 +118,19 @@ export function ConfirmActionDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {file ? (
+          <Target
+            label={
+              fileAction === "delete" ? "This will delete:" : "This will edit:"
+            }
+            text={file}
+          />
+        ) : null}
         {command ? (
-          <div className="space-y-1 text-sm">
-            <p className="text-muted-foreground">This will run:</p>
-            <code className="block break-all rounded bg-muted p-2 font-mono text-xs">
-              {command}
-            </code>
-          </div>
-        ) : file ? (
-          <div className="space-y-1 text-sm">
-            <p className="text-muted-foreground">
-              {fileAction === "delete"
-                ? "This will delete:"
-                : "This will edit:"}
-            </p>
-            <code className="block break-all rounded bg-muted p-2 font-mono text-xs">
-              {file}
-            </code>
-          </div>
+          <Target
+            label={file ? "Then it will run:" : "This will run:"}
+            text={command}
+          />
         ) : null}
         {mutation.error ? <MutationError error={mutation.error} /> : null}
         <AlertDialogFooter>

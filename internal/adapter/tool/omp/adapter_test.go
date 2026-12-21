@@ -120,6 +120,7 @@ func TestOMP_Info_Detected(t *testing.T) {
 			domain.ActAdd:    shared.CLI("omp plugin marketplace add <source>"),
 			domain.ActRemove: shared.CLI("omp plugin marketplace remove <name>"),
 			domain.ActUpdate: shared.CLI("omp plugin marketplace update <name>"),
+			domain.ActEdit:   shared.CLI("omp plugin marketplace remove <name> && omp plugin marketplace add <source>"),
 		},
 		domain.KindPlugin: {
 			domain.ActList:    {Supported: true, Via: domain.ViaFile},

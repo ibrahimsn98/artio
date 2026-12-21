@@ -263,3 +263,16 @@ func TestPlugin_OutputControlStripped(t *testing.T) {
 		t.Fatalf("visible text must survive: %q", h.out)
 	}
 }
+
+func TestPrintResult_Notes(t *testing.T) {
+	h, _, _ := pluginHarness(t)
+	res := domain.OpResult{Output: "added", Notes: []string{"Auto-update is off\x1b[2J now."}, RestartHint: true}
+	if err := printResult(newTestCmd(h, "table"), h.d, domain.ClaudeCode, res); err != nil {
+		t.Fatal(err)
+	}
+	out := h.out.String()
+	note := strings.Index(out, "Auto-update is off[2J now.\n")
+	if strings.ContainsRune(out, 0x1b) || note < strings.Index(out, "added") || note > strings.Index(out, "Restart") {
+		t.Fatalf("out = %q, want the note on its own line between the output and the restart line, without escapes", out)
+	}
+}

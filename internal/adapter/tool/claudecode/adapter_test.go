@@ -137,6 +137,11 @@ func TestClaude_Info_Detected(t *testing.T) {
 			domain.ActAdd:    shared.CLI("claude plugin marketplace add --scope user -- <source>"),
 			domain.ActRemove: shared.CLI("claude plugin marketplace remove --scope user -- <name>"),
 			domain.ActUpdate: shared.CLI("claude plugin marketplace update -- <name>"),
+			domain.ActEdit: {
+				Supported: true, Via: domain.ViaCLI,
+				Command: "claude plugin marketplace add --scope user -- <source>",
+				File:    filepath.Join(home, ".claude", "settings.json"),
+			},
 		},
 		domain.KindPlugin: {
 			domain.ActList:    {Supported: true, Via: domain.ViaFile},

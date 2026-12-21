@@ -239,8 +239,11 @@ type AddMarketplaceRequest struct {
 
 // Capability defines model for Capability.
 type Capability struct {
-	Action    Action       `json:"action"`
-	Command   *string      `json:"command,omitempty"`
+	Action  Action  `json:"action"`
+	Command *string `json:"command,omitempty"`
+
+	// File A config file a CLI action edits besides running command, for confirm prompts.
+	File      *string      `json:"file,omitempty"`
 	Kind      ResourceKind `json:"kind"`
 	Supported bool         `json:"supported"`
 	Via       *Via         `json:"via,omitempty"`
@@ -313,10 +316,13 @@ type McpServer struct {
 
 // OpResult defines model for OpResult.
 type OpResult struct {
-	Commands    [][]string `json:"commands"`
-	File        string     `json:"file"`
-	Output      string     `json:"output"`
-	RestartHint bool       `json:"restartHint"`
+	Commands [][]string `json:"commands"`
+	File     string     `json:"file"`
+
+	// Notes What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing.
+	Notes       *[]string `json:"notes,omitempty"`
+	Output      string    `json:"output"`
+	RestartHint bool      `json:"restartHint"`
 }
 
 // Plugin defines model for Plugin.
@@ -353,6 +359,11 @@ type ResourceKind string
 
 // Scope defines model for Scope.
 type Scope string
+
+// SetMarketplaceSourceRequest defines model for SetMarketplaceSourceRequest.
+type SetMarketplaceSourceRequest struct {
+	Source MarketplaceSource `json:"source"`
+}
 
 // Settings A saved change applies at once (tools are rebuilt with the new overrides, disabled set and command timeout), except port.
 type Settings struct {
@@ -517,6 +528,9 @@ type PutSettingsJSONRequestBody = Settings
 
 // AddMarketplaceJSONRequestBody defines body for AddMarketplace for application/json ContentType.
 type AddMarketplaceJSONRequestBody = AddMarketplaceRequest
+
+// SetMarketplaceSourceJSONRequestBody defines body for SetMarketplaceSource for application/json ContentType.
+type SetMarketplaceSourceJSONRequestBody = SetMarketplaceSourceRequest
 
 // AddMcpServerJSONRequestBody defines body for AddMcpServer for application/json ContentType.
 type AddMcpServerJSONRequestBody = McpServer

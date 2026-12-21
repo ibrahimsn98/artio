@@ -73,6 +73,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tools/{tool}/marketplaces/{name}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a marketplace to a new source
+         * @description Keeps the plugins installed from it. Refused before anything changes when the catalog at the new source has another name.
+         */
+        put: operations["setMarketplaceSource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tools/{tool}/plugins": {
         parameters: {
             query?: never;
@@ -378,6 +398,8 @@ export interface components {
             supported: boolean;
             via?: components["schemas"]["Via"];
             command?: string;
+            /** @description A config file a CLI action edits besides running command, for confirm prompts. */
+            file?: string;
         };
         Tool: {
             id: components["schemas"]["ToolId"];
@@ -505,6 +527,8 @@ export interface components {
             output: string;
             file: string;
             restartHint: boolean;
+            /** @description What the user should know about the result that the tool did not say, such as a setting the tool changed along the way. Omitted when there is nothing. */
+            notes?: string[];
         };
         /** @enum {string} */
         UpdateState: "up-to-date" | "available" | "unknown" | "error";
@@ -551,6 +575,9 @@ export interface components {
             id: string;
         };
         AddMarketplaceRequest: {
+            source: components["schemas"]["MarketplaceSource"];
+        };
+        SetMarketplaceSourceRequest: {
             source: components["schemas"]["MarketplaceSource"];
         };
         CheckUpdatesRequest: {
@@ -687,6 +714,34 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setMarketplaceSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool: components["parameters"]["toolParam"];
+                name: components["parameters"]["nameParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMarketplaceSourceRequest"];
+            };
+        };
         responses: {
             /** @description Success */
             200: {

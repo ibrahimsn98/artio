@@ -271,3 +271,151 @@ it("gives the focus back when adding is cancelled", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(document.activeElement).toBe(add));
 });
+
+async function openChange(tool: string) {
+  const user = userEvent.setup();
+  renderTab(MarketplacesTable, tool);
+  const row = (await screen.findByText("m")).closest("tr") as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: "Actions for m" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Change source" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const source = () =>
+    within(dialog).getByLabelText("Source") as HTMLInputElement;
+  const next = () =>
+    user.click(within(dialog).getByRole("button", { name: "Continue" }));
+  return { user, dialog, source, next };
+}
+
+it("changes a source after naming the file it edits and the command", async () => {
+  useList();
+  const bodies: unknown[] = [];
+  server.use(
+    http.put(
+      "/api/v1/tools/claude-code/marketplaces/m/source",
+      async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(ok);
+      },
+    ),
+  );
+  const { user, dialog, source, next } = await openChange("claude-code");
+  expect(source().value).toBe("acme/market");
+  expect(
+    within(dialog).getByRole("combobox", { name: "Type" }).textContent,
+  ).toBe("GitHub repository");
+  // Claude Code moves a marketplace without a branch.
+  expect(within(dialog).queryByLabelText(/Branch/)).toBeNull();
+
+  await user.clear(source());
+  await user.type(source(), "acme/moved");
+  await next();
+  const confirm = await screen.findByRole("alertdialog");
+  expect(within(confirm).getByText("This will edit:")).toBeTruthy();
+  expect(within(confirm).getByText("$HOME/.claude/settings.json")).toBeTruthy();
+  expect(
+    within(confirm).getByText(
+      "claude plugin marketplace add --scope user -- acme/moved",
+    ),
+  ).toBeTruthy();
+  await user.click(
+    within(confirm).getByRole("button", { name: "Change source" }),
+  );
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { source: { type: "github", value: "acme/moved" } },
+    ]),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("fills the marketplace's name and its new source into each command", async () => {
+  useList();
+  const { user, source, next } = await openChange("omp");
+  await user.clear(source());
+  await user.type(source(), "acme/moved");
+  await next();
+  expect(
+    await screen.findByText(
+      "omp plugin marketplace remove m && omp plugin marketplace add acme/moved",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("This will edit:")).toBeNull();
+});
+
+it("says so when the source is the one it has now", async () => {
+  useList();
+  let sent = 0;
+  server.use(
+    http.put("/api/v1/tools/claude-code/marketplaces/m/source", () => {
+      sent++;
+      return HttpResponse.json(ok);
+    }),
+  );
+  const { dialog, next } = await openChange("claude-code");
+  await next();
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "This is the source it has now.",
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(sent).toBe(0);
+});
+
+it("leaves out a branch the tool cannot move a marketplace to", async () => {
+  server.use(
+    http.get("/api/v1/tools/:tool/marketplaces", () =>
+      HttpResponse.json([
+        { ...marketplace, source: { ...marketplace.source, ref: "v1" } },
+      ]),
+    ),
+  );
+  const bodies: unknown[] = [];
+  server.use(
+    http.put(
+      "/api/v1/tools/claude-code/marketplaces/m/source",
+      async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(ok);
+      },
+    ),
+  );
+  const { user, source, next } = await openChange("claude-code");
+  await user.clear(source());
+  await user.type(source(), "acme/moved");
+  await next();
+  await user.click(
+    await screen.findByRole("button", { name: "Change source" }),
+  );
+  await waitFor(() =>
+    expect(bodies).toEqual([
+      { source: { type: "github", value: "acme/moved" } },
+    ]),
+  );
+});
+
+it("starts from an empty source when artio cannot read the one it has", async () => {
+  server.use(
+    http.get("/api/v1/tools/:tool/marketplaces", () =>
+      HttpResponse.json([
+        { ...marketplace, source: { type: "unknown", value: "npm:acme" } },
+      ]),
+    ),
+  );
+  const { dialog, source } = await openChange("claude-code");
+  expect(source().value).toBe("");
+  expect(
+    within(dialog).getByRole("combobox", { name: "Type" }).textContent,
+  ).toBe("GitHub repository");
+});
+
+it("offers a source change only where the tool can make one", async () => {
+  useList();
+  const user = userEvent.setup();
+  renderTab(MarketplacesTable, "codex");
+  const row = (await screen.findByText("m")).closest("tr") as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: "Actions for m" }));
+  expect(await screen.findByRole("menuitem", { name: "Remove" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Change source" })).toBeNull();
+});

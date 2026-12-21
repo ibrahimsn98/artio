@@ -15,6 +15,9 @@ type OpResult struct {
 	File string
 	// RestartHint is true when the tool must be restarted to see the change.
 	RestartHint bool
+	// Notes tell the user what the tool did not say, such as a setting it
+	// changed along the way. Each is one plain sentence or two.
+	Notes []string
 }
 
 // TailOutput returns the last MaxOutputBytes of s, cut on a UTF-8 boundary.

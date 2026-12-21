@@ -5,6 +5,7 @@ import {
   kindLabel,
   landingTab,
   supports,
+  takesRef,
   targetFor,
 } from "./capabilities";
 
@@ -87,9 +88,39 @@ describe("capabilities", () => {
     ).toBe("codex plugin marketplace add --ref=v1 -- <ref>");
   });
 
+  it("commandFor fills <name> from its own option when given", () => {
+    const omp = toolById("omp");
+    expect(
+      commandFor(omp, "marketplaces", "edit", "o/moved", { name: "m" }),
+    ).toBe(
+      "omp plugin marketplace remove m && omp plugin marketplace add o/moved",
+    );
+  });
+
   it("commandFor returns undefined when unsupported", () => {
     expect(commandFor(claude, "mcp", "enable", "x")).toBeUndefined();
     expect(commandFor(claude, "skills", "list", "x")).toBeUndefined();
+  });
+
+  it("takesRef reads the command of the action asked about", () => {
+    expect(takesRef(codex)).toBe(true);
+    expect(takesRef(claude)).toBe(false);
+    // A tool that adds at a branch need not move to one.
+    const moves = {
+      ...codex,
+      capabilities: [
+        ...codex.capabilities,
+        {
+          kind: "marketplace" as const,
+          action: "edit" as const,
+          supported: true,
+          via: "cli" as const,
+          command: "codex plugin marketplace move -- <name> <source>",
+        },
+      ],
+    };
+    expect(takesRef(moves, "add")).toBe(true);
+    expect(takesRef(moves, "edit")).toBe(false);
   });
 
   it("kindLabel gives user-facing labels", () => {
@@ -105,6 +136,15 @@ describe("capabilities", () => {
       file: "$HOME/.claude/skills/x",
     });
     expect(targetFor(pi, "marketplaces", "add", "x")).toEqual({});
+  });
+
+  it("targetFor reports both for a cli action that also edits a file", () => {
+    expect(
+      targetFor(claude, "marketplaces", "edit", "o/moved", { name: "m" }),
+    ).toEqual({
+      command: "claude plugin marketplace add --scope user -- o/moved",
+      file: "$HOME/.claude/settings.json",
+    });
   });
 
   it("landingTab prefers plugins, else the first listable tab", () => {

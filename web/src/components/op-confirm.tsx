@@ -18,12 +18,15 @@ type Action = components["schemas"]["Action"];
 // deletes names the exact path the action deletes (a skill's directory or
 // link). It is shown, as "This will delete:", in place of the capability's
 // template, which only guesses the path.
+//
+// name fills the template's <name> when it also has a <source> for arg.
 export function OpConfirm({
   tool,
   tab,
   action,
   arg,
   gitRef,
+  name,
   deletes,
   request,
   title,
@@ -39,6 +42,7 @@ export function OpConfirm({
   action: Action;
   arg: string;
   gitRef?: string;
+  name?: string;
   deletes?: string;
   request: () => Promise<OpResult>;
   title: string;
@@ -70,7 +74,7 @@ export function OpConfirm({
       mutation={mutation}
       {...(deletes
         ? { file: deletes, fileAction: "delete" as const }
-        : targetFor(tool, tab, action, arg, { ref: gitRef }))}
+        : targetFor(tool, tab, action, arg, { ref: gitRef, name }))}
     />
   );
 }

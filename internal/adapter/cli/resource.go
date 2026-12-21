@@ -183,6 +183,11 @@ func printResults(cmd *cobra.Command, d Deps, id domain.ToolID, many bool, resul
 				return err
 			}
 		}
+		for _, n := range r.Notes {
+			if _, err := fmt.Fprintln(d.Out, stripControl(n)); err != nil {
+				return err
+			}
+		}
 		hint = hint || r.RestartHint
 	}
 	if hint {

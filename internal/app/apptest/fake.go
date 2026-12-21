@@ -162,6 +162,9 @@ type FakeMarketplaces struct {
 	Marketplaces []domain.Marketplace
 	Calls        []string
 	Err          map[string]error
+	// KeepSource makes SetSource succeed without changing the source, like a
+	// tool that went on listing the old one.
+	KeepSource bool
 }
 
 // List returns a copy of the marketplaces.
@@ -211,6 +214,23 @@ func (f *FakeMarketplaces) Update(_ context.Context, name string) (domain.OpResu
 		return domain.OpResult{}, notFound("marketplace", name)
 	}
 	return okResult("Update", name), nil
+}
+
+// SetSource moves a marketplace to src, unless KeepSource is set.
+func (f *FakeMarketplaces) SetSource(_ context.Context, name string, src domain.MarketplaceSource) (domain.OpResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := record(&f.Calls, f.Err, "SetSource", name); err != nil {
+		return domain.OpResult{}, err
+	}
+	i := slices.IndexFunc(f.Marketplaces, func(m domain.Marketplace) bool { return m.Name == name })
+	if i < 0 {
+		return domain.OpResult{}, notFound("marketplace", name)
+	}
+	if !f.KeepSource {
+		f.Marketplaces[i].Source = src
+	}
+	return okResult("SetSource", name), nil
 }
 
 // FakePlugins is an in-memory port.PluginPort.
