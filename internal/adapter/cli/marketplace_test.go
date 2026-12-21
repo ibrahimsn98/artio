@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -347,29 +348,42 @@ func setSourceCap(h *harness, c domain.Capability) {
 func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 	const claudeAdd = "claude plugin marketplace add --scope user -- <source>[#<ref>]"
 	tests := []struct {
-		name   string
-		cap    domain.Capability
-		ref    string
-		target string
-		want   string
+		name    string
+		cap     domain.Capability
+		current string // the ref the marketplace follows now
+		ref     string
+		target  string
+		want    string
 	}{
 		{
 			"a settings edit, then a command",
 			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
-			"", "o/moved",
+			"", "", "o/moved",
 			"This will edit /home/u/.claude/settings.json, then run: claude plugin marketplace add --scope user -- o/moved.",
 		},
 		{
 			"a settings edit, then a command, at a ref",
 			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
-			"beta", "o/moved at beta",
+			"", "beta", "o/moved at beta",
 			"This will edit /home/u/.claude/settings.json, then run: claude plugin marketplace add --scope user -- o/moved#beta.",
 		},
 		{
 			"two commands",
 			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: "omp plugin marketplace remove <name> && omp plugin marketplace add <source>"},
-			"", "o/moved",
+			"", "", "o/moved",
 			"This will run: omp plugin marketplace remove official && omp plugin marketplace add o/moved.",
+		},
+		{
+			"leaving out --ref drops the branch it follows",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"beta", "", "o/moved, on its default branch instead of beta",
+			"then run: claude plugin marketplace add --scope user -- o/moved.",
+		},
+		{
+			"from one branch to another",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"beta", "v2", "o/moved at v2",
+			"then run: claude plugin marketplace add --scope user -- o/moved#v2.",
 		},
 	}
 	for _, tt := range tests {
@@ -379,6 +393,7 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 				args = append(args, "--ref", tt.ref)
 			}
 			h, fm := marketplaceHarness(t)
+			fm.Marketplaces[0].Source.Ref = tt.current
 			setSourceCap(h, tt.cap)
 			h.ttyHarness("n\n")
 			if err := h.run(args...); err == nil || err.Error() != "aborted" {
@@ -387,11 +402,13 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 			if !strings.Contains(h.err.String(), `Move marketplace "official" in Claude Code to `+tt.target+".") || !strings.Contains(h.err.String(), tt.want) {
 				t.Fatalf("prompt = %q, want %q", h.err, tt.want)
 			}
-			if len(fm.CallLog()) != 0 {
+			// Reading the marketplace for the prompt is fine; changing it is not.
+			if slices.ContainsFunc(fm.CallLog(), func(c string) bool { return strings.HasPrefix(c, "SetSource") }) {
 				t.Fatalf("declined: %v", fm.CallLog())
 			}
 
 			h, fm = marketplaceHarness(t)
+			fm.Marketplaces[0].Source.Ref = tt.current
 			setSourceCap(h, tt.cap)
 			h.ttyHarness("y\n")
 			if err := h.run(args...); err != nil {
@@ -404,6 +421,19 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 				t.Fatalf("out = %q", h.out)
 			}
 		})
+	}
+}
+
+// The help says what leaving out --ref does: a marketplace that follows a
+// branch moves to the default branch.
+func TestMarketplaceSetSource_HelpNamesTheDefaultBranch(t *testing.T) {
+	h, _ := marketplaceHarness(t)
+	if err := h.run("marketplace", "set-source", "--help"); err != nil {
+		t.Fatal(err)
+	}
+	help := strings.Join(strings.Fields(h.out.String()), " ")
+	if want := "Without --ref it follows the default branch."; !strings.Contains(help, want) {
+		t.Errorf("help lacks %q:\n%s", want, h.out)
 	}
 }
 

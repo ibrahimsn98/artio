@@ -165,7 +165,7 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 			"that moved, keeping the plugins installed from it. <source> is read as for\n" +
 			"\"marketplace add\". Nothing changes unless the marketplace at <source> has\n" +
 			"the same name. --ref moves it to a branch, tag or commit, where the tool\n" +
-			"supports that.",
+			"supports that. Without --ref it follows the default branch.",
 		Args: exactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := requireTool(cmd)
@@ -181,7 +181,11 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := confirmOrAbort(cmd.Context(), d, yesFlag(cmd), setSourcePrompt(id, c, name, src)); err != nil {
+			var from string
+			if src.Ref == "" {
+				from = currentRef(cmd.Context(), d, id, name)
+			}
+			if err := confirmOrAbort(cmd.Context(), d, yesFlag(cmd), setSourcePrompt(id, c, name, from, src)); err != nil {
 				return err
 			}
 			res, err := d.App.Marketplaces.SetSource(cmd.Context(), id, name, src)
@@ -196,18 +200,38 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 	return cmd
 }
 
+// currentRef is the branch, tag or commit marketplace name follows now, or ""
+// for its default branch. It is only for the prompt: a marketplace that can't
+// be read gets no note, and SetSource reports what is wrong with it.
+func currentRef(ctx context.Context, d Deps, id domain.ToolID, name string) string {
+	ms, err := d.App.Marketplaces.List(ctx, id)
+	if err != nil {
+		return ""
+	}
+	for _, m := range ms {
+		if m.Name == name {
+			return m.Source.Ref
+		}
+	}
+	return ""
+}
+
 // setSourcePrompt asks before moving a marketplace, naming every step: the
 // file the capability edits first, if any, then its command with the name,
-// the new source and its ref filled in.
-func setSourcePrompt(id domain.ToolID, c domain.Capability, name string, src domain.MarketplaceSource) string {
+// the new source and its ref filled in. from is the ref the marketplace
+// follows now, named when the move leaves it for the default branch.
+func setSourcePrompt(id domain.ToolID, c domain.Capability, name, from string, src domain.MarketplaceSource) string {
 	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(fillRef(c.Command, src.Ref))
 	effect := "This will run: " + run + "."
 	if c.File != "" {
 		effect = "This will edit " + c.File + ", then run: " + run + "."
 	}
 	target := src.Value
-	if src.Ref != "" {
+	switch {
+	case src.Ref != "":
 		target += " at " + src.Ref
+	case from != "":
+		target += ", on its default branch instead of " + from
 	}
 	return fmt.Sprintf("Move marketplace %q in %s to %s. %s Continue?", name, id.DisplayName(), target, oneLine(effect))
 }
