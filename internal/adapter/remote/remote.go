@@ -468,7 +468,9 @@ func (c *Client) fetchCommit(ctx context.Context, repoURL, dir, ref string) (str
 		}
 		return "", fmt.Errorf("git fetch %s: %w", redactURL(repoURL), err)
 	}
-	out, err := c.cacheGit(ctx, repoURL, dir, "rev-parse", "FETCH_HEAD")
+	// ^{commit}: an annotated tag is an object of its own; what a tool checks
+	// out, and what the update check compares, is the commit it points to.
+	out, err := c.cacheGit(ctx, repoURL, dir, "rev-parse", "FETCH_HEAD^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse: %w", err)
 	}
