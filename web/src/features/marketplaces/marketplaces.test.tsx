@@ -333,6 +333,11 @@ it("changes a source after naming the file it edits and the command", async () =
     ),
   );
   const { user, dialog, source, next } = await openChange("claude-code");
+  expect(
+    within(dialog).getByText(
+      "Use this when its repository moved, or to follow another branch. Its plugins stay installed.",
+    ),
+  ).toBeTruthy();
   expect(source().value).toBe("acme/market");
   expect(
     within(dialog).getByRole("combobox", { name: "Type" }).textContent,
@@ -350,6 +355,9 @@ it("changes a source after naming the file it edits and the command", async () =
   await user.type(source(), "acme/moved");
   await next();
   const confirm = await screen.findByRole("alertdialog");
+  expect(
+    within(confirm).getByText("Move m in Claude Code to acme/moved."),
+  ).toBeTruthy();
   expect(within(confirm).getByText("This will edit:")).toBeTruthy();
   expect(within(confirm).getByText("$HOME/.claude/settings.json")).toBeTruthy();
   expect(
@@ -371,7 +379,13 @@ it("changes a source after naming the file it edits and the command", async () =
 
 it("fills the marketplace's name and its new source into each command", async () => {
   useList();
-  const { user, source, next } = await openChange("omp");
+  const { user, dialog, source, next } = await openChange("omp");
+  // OMP can't follow a branch, so the dialog doesn't offer one.
+  expect(
+    within(dialog).getByText(
+      "Use this when its repository moved. Its plugins stay installed.",
+    ),
+  ).toBeTruthy();
   await user.clear(source());
   await user.type(source(), "acme/moved");
   await next();
@@ -492,6 +506,9 @@ it("moves a Claude Code marketplace to a branch, naming it in the command", asyn
   await next();
   const confirm = await screen.findByRole("alertdialog");
   expect(
+    within(confirm).getByText("Move m in Claude Code to acme/moved at beta."),
+  ).toBeTruthy();
+  expect(
     within(confirm).getByText(
       "claude plugin marketplace add --scope user -- acme/moved#beta",
     ),
@@ -518,6 +535,9 @@ it("moves a Claude Code marketplace to another branch of the same repository", a
   await user.type(branch, "v2");
   await next();
   expect(within(dialog).queryByRole("alert")).toBeNull();
+  expect(
+    await screen.findByText("Move m in Claude Code to acme/market at v2."),
+  ).toBeTruthy();
   await user.click(
     await screen.findByRole("button", { name: "Change source" }),
   );
@@ -536,6 +556,11 @@ it("moves a Claude Code marketplace back to the default branch when the field is
     within(dialog).getByLabelText("Branch, tag or commit (optional)"),
   );
   await next();
+  expect(
+    await screen.findByText(
+      "Move m in Claude Code to acme/market, on its default branch instead of v1.",
+    ),
+  ).toBeTruthy();
   await user.click(
     await screen.findByRole("button", { name: "Change source" }),
   );
