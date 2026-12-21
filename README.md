@@ -119,6 +119,10 @@ its plugins still installed: use "Change source" in the marketplace's menu, or
 changes unless the marketplace at the new source has the same name. Claude Code
 turns auto-update off for a marketplace that moved; artio tells you when it does.
 
+Claude Code can also add a marketplace at a branch, tag or commit, or move it
+from one to another: fill in "Branch, tag or commit", or pass `--ref`. Without
+one, it follows the default branch.
+
 ## Security model
 
 `artio serve` is meant for you alone, on your machine.
