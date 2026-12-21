@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ func newMarketplaceCmd(d Deps) *cobra.Command {
 		newMarketplaceAddCmd(d),
 		newMarketplaceRemoveCmd(d),
 		newMarketplaceUpdateCmd(d),
+		newMarketplaceSetSourceCmd(d),
 	)
 	return m
 }
@@ -153,4 +155,54 @@ func newMarketplaceUpdateCmd(d Deps) *cobra.Command {
 				})
 		},
 	}
+}
+
+func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "set-source <name> <source>",
+		Short: "Move a marketplace to a new source",
+		Long: "Move a marketplace to a new source, such as the new address of a repository\n" +
+			"that moved, keeping the plugins installed from it. <source> is read as for\n" +
+			"\"marketplace add\". Nothing changes unless the marketplace at <source> has\n" +
+			"the same name.",
+		Args: exactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := requireTool(cmd)
+			if err != nil {
+				return err
+			}
+			name := args[0]
+			src, err := sourceFromArgs(cmd, args[1])
+			if err != nil {
+				return err
+			}
+			_, c, err := authorize(cmd.Context(), d, id, domain.KindMarketplace, domain.ActEdit)
+			if err != nil {
+				return err
+			}
+			if err := confirmOrAbort(cmd.Context(), d, yesFlag(cmd), setSourcePrompt(id, c, name, src)); err != nil {
+				return err
+			}
+			res, err := d.App.Marketplaces.SetSource(cmd.Context(), id, name, src)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, d, id, res)
+		},
+	}
+	cmd.Flags().String("type", "", "source type: github, git, url or local (default: inferred)")
+	cmd.Flags().String("ref", "", "branch, tag or commit to track")
+	return cmd
+}
+
+// setSourcePrompt asks before moving a marketplace, naming every step: the
+// file the capability edits first, if any, then its command with the name and
+// the new source filled in.
+func setSourcePrompt(id domain.ToolID, c domain.Capability, name string, src domain.MarketplaceSource) string {
+	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(c.Command)
+	effect := "This will run: " + run + "."
+	if c.File != "" {
+		effect = "This will edit " + c.File + ", then run: " + run + "."
+	}
+	return fmt.Sprintf("Move marketplace %q in %s to %s. %s Continue?", name, id.DisplayName(), src.Value, oneLine(effect))
 }

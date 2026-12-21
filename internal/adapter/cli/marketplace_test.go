@@ -290,6 +290,7 @@ func TestMarketplaceWrites_RequireTool(t *testing.T) {
 		{"marketplace", "add", "o/r", "--type", "github"},
 		{"marketplace", "remove", "x"},
 		{"marketplace", "update", "x"},
+		{"marketplace", "set-source", "x", "o/r"},
 	} {
 		h, _ := marketplaceHarness(t)
 		if err := h.run(args...); ExitCode(err) != 2 {
@@ -330,5 +331,82 @@ func TestMarketplaceList_StripsControlInTable(t *testing.T) {
 	}
 	if strings.ContainsRune(h.out.String(), 0x1b) || strings.ContainsRune(h.out.String(), 7) {
 		t.Fatalf("escape reached the terminal: %q", h.out)
+	}
+}
+
+// setSourceCap gives the harness's Claude Code the capability shapes the
+// real adapters use: a settings edit before a command, or two commands.
+func setSourceCap(h *harness, c domain.Capability) {
+	for _, a := range h.reg.All() {
+		if a.ID() == domain.ClaudeCode {
+			a.(*apptest.FakeAdapter).Tool.Capabilities[domain.KindMarketplace][domain.ActEdit] = c
+		}
+	}
+}
+
+func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
+	tests := []struct {
+		name string
+		cap  domain.Capability
+		want string
+	}{
+		{
+			"a settings edit, then a command",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: "claude plugin marketplace add --scope user -- <source>", File: "/home/u/.claude/settings.json"},
+			"This will edit /home/u/.claude/settings.json, then run: claude plugin marketplace add --scope user -- o/moved.",
+		},
+		{
+			"two commands",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: "omp plugin marketplace remove <name> && omp plugin marketplace add <source>"},
+			"This will run: omp plugin marketplace remove official && omp plugin marketplace add o/moved.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, fm := marketplaceHarness(t)
+			setSourceCap(h, tt.cap)
+			h.ttyHarness("n\n")
+			if err := h.run("--tool", "claude-code", "marketplace", "set-source", "official", "o/moved"); err == nil || err.Error() != "aborted" {
+				t.Fatalf("err = %v", err)
+			}
+			if !strings.Contains(h.err.String(), `Move marketplace "official" in Claude Code to o/moved.`) || !strings.Contains(h.err.String(), tt.want) {
+				t.Fatalf("prompt = %q, want %q", h.err, tt.want)
+			}
+			if len(fm.CallLog()) != 0 {
+				t.Fatalf("declined: %v", fm.CallLog())
+			}
+
+			h, fm = marketplaceHarness(t)
+			setSourceCap(h, tt.cap)
+			h.ttyHarness("y\n")
+			if err := h.run("--tool", "claude-code", "marketplace", "set-source", "official", "o/moved"); err != nil {
+				t.Fatal(err)
+			}
+			if got := fm.Marketplaces[0].Source; got != (domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "o/moved"}) {
+				t.Fatalf("source = %+v", got)
+			}
+			if !strings.Contains(h.out.String(), "Restart Claude Code to apply.") {
+				t.Fatalf("out = %q", h.out)
+			}
+		})
+	}
+}
+
+func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
+	h, fm := marketplaceHarness(t)
+	if err := h.run("--yes", "--tool", "claude-code", "marketplace", "set-source", "official", "~/mkt", "--home", "/home/u"); err != nil {
+		t.Fatal(err)
+	}
+	if h.err.Len() != 0 {
+		t.Fatalf("stderr = %q, want no prompt with --yes", h.err)
+	}
+	if got := fm.Marketplaces[0].Source; got != (domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/home/u/mkt"}) {
+		t.Fatalf("source = %+v", got)
+	}
+
+	h, fm = marketplaceHarness(t)
+	err := h.run("--yes", "--tool", "claude-code", "marketplace", "set-source", "official", "plain-word")
+	if ExitCode(err) != 2 || len(fm.CallLog()) != 0 {
+		t.Fatalf("err = %v (exit %d), calls = %v; want a usage error before the service", err, ExitCode(err), fm.CallLog())
 	}
 }
