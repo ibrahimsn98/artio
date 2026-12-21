@@ -164,7 +164,8 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 		Long: "Move a marketplace to a new source, such as the new address of a repository\n" +
 			"that moved, keeping the plugins installed from it. <source> is read as for\n" +
 			"\"marketplace add\". Nothing changes unless the marketplace at <source> has\n" +
-			"the same name.",
+			"the same name. --ref moves it to a branch, tag or commit, where the tool\n" +
+			"supports that.",
 		Args: exactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := requireTool(cmd)
@@ -196,13 +197,17 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 }
 
 // setSourcePrompt asks before moving a marketplace, naming every step: the
-// file the capability edits first, if any, then its command with the name and
-// the new source filled in.
+// file the capability edits first, if any, then its command with the name,
+// the new source and its ref filled in.
 func setSourcePrompt(id domain.ToolID, c domain.Capability, name string, src domain.MarketplaceSource) string {
-	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(c.Command)
+	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(fillRef(c.Command, src.Ref))
 	effect := "This will run: " + run + "."
 	if c.File != "" {
 		effect = "This will edit " + c.File + ", then run: " + run + "."
 	}
-	return fmt.Sprintf("Move marketplace %q in %s to %s. %s Continue?", name, id.DisplayName(), src.Value, oneLine(effect))
+	target := src.Value
+	if src.Ref != "" {
+		target += " at " + src.Ref
+	}
+	return fmt.Sprintf("Move marketplace %q in %s to %s. %s Continue?", name, id.DisplayName(), target, oneLine(effect))
 }

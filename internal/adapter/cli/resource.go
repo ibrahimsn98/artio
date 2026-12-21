@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -222,6 +223,24 @@ func fillPlaceholders(tmpl, arg string) string {
 		mkt = arg[i+1:]
 	}
 	return strings.NewReplacer("<id>", arg, "<name>", arg, "<source>", arg, "<marketplace>", mkt).Replace(tmpl)
+}
+
+// refGroup matches a template's optional ref group, "[...<ref>...]", with the
+// whitespace before it: " [--ref=<ref>]" in Codex's add, "[#<ref>]" (none) in
+// Claude Code's.
+var refGroup = regexp.MustCompile(`(\s*)\[([^\[\]]*<ref>[^\[\]]*)\]`)
+
+// fillRef fills a template's optional ref group: kept, with ref in it and the
+// whitespace before it, when ref is set; dropped with that whitespace when
+// not. The web UI's commandFor follows the same rule.
+func fillRef(tmpl, ref string) string {
+	return refGroup.ReplaceAllStringFunc(tmpl, func(m string) string {
+		if ref == "" {
+			return ""
+		}
+		g := refGroup.FindStringSubmatch(m)
+		return g[1] + strings.ReplaceAll(g[2], "<ref>", ref)
+	})
 }
 
 // confirmAction asks before a destructive action. The prompt names what will
