@@ -87,6 +87,15 @@ describe("capabilities", () => {
     ).toBe("codex plugin marketplace add --ref=v1 -- <ref>");
   });
 
+  it("commandFor fills <name> from its own option when given", () => {
+    const omp = toolById("omp");
+    expect(
+      commandFor(omp, "marketplaces", "edit", "o/moved", { name: "m" }),
+    ).toBe(
+      "omp plugin marketplace remove m && omp plugin marketplace add o/moved",
+    );
+  });
+
   it("commandFor returns undefined when unsupported", () => {
     expect(commandFor(claude, "mcp", "enable", "x")).toBeUndefined();
     expect(commandFor(claude, "skills", "list", "x")).toBeUndefined();
@@ -105,6 +114,15 @@ describe("capabilities", () => {
       file: "$HOME/.claude/skills/x",
     });
     expect(targetFor(pi, "marketplaces", "add", "x")).toEqual({});
+  });
+
+  it("targetFor reports both for a cli action that also edits a file", () => {
+    expect(
+      targetFor(claude, "marketplaces", "edit", "o/moved", { name: "m" }),
+    ).toEqual({
+      command: "claude plugin marketplace add --scope user -- o/moved",
+      file: "$HOME/.claude/settings.json",
+    });
   });
 
   it("landingTab prefers plugins, else the first listable tab", () => {
