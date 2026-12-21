@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -86,6 +87,36 @@ func TestValidateSkillName(t *testing.T) {
 	}
 	if err := ValidateSkillName("my-skill"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestMarketplaceSource_ValidateRef pins that only a repository has a
+// branch, tag or commit: a marketplace.json address or a folder has none.
+func TestMarketplaceSource_ValidateRef(t *testing.T) {
+	tests := []struct {
+		name string
+		s    MarketplaceSource
+		ok   bool
+	}{
+		{"github at a ref", MarketplaceSource{Type: SourceGitHub, Value: "owner/repo", Ref: "v1"}, true},
+		{"git at a ref", MarketplaceSource{Type: SourceGit, Value: "https://git.example.com/t/p.git", Ref: "main"}, true},
+		{"url at a ref", MarketplaceSource{Type: SourceURL, Value: "https://example.com/marketplace.json", Ref: "v1"}, false},
+		{"local at a ref", MarketplaceSource{Type: SourceLocal, Value: "/srv/plugins", Ref: "v1"}, false},
+		{"url without a ref", MarketplaceSource{Type: SourceURL, Value: "https://example.com/marketplace.json"}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.s.Validate()
+			if tc.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrInvalidArgument) || !strings.Contains(err.Error(), "ref") {
+				t.Fatalf("err = %v, want ErrInvalidArgument naming the ref", err)
+			}
+		})
 	}
 }
 
