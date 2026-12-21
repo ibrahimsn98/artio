@@ -57,6 +57,22 @@ func (s MarketplaceSource) Validate() error {
 	return nil
 }
 
+// SameSource reports whether a and b name the same marketplace source. Changing
+// a marketplace's source uses it twice: to refuse a "change" to the source it
+// already has, and afterwards to confirm that the tool now lists the new one.
+// It must be symmetric.
+//
+// TODO(user): decide which spellings name the same source. Exact equality is
+// the safe start; each case below is a choice:
+//   - GitHub owner and repository names ignore letter case ("Acme/Plugins").
+//   - A git URL with or without ".git", or with a trailing "/".
+//   - "acme/plugins" as github against "https://github.com/acme/plugins.git"
+//     as git: one repository, but the tool records them differently.
+//   - Local paths that differ only before filepath.Clean ("/srv/m/").
+func SameSource(a, b MarketplaceSource) bool {
+	return a == b
+}
+
 func githubSegment(s string) bool {
 	if s == "" || s == "." || s == ".." || strings.HasPrefix(s, "-") {
 		return false
