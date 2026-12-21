@@ -26,6 +26,7 @@ func newSetSourceAdapter(t *testing.T, responses ...execxtest.FakeResponse) (*Ad
 	run := &execxtest.Fake{Responses: responses}
 	rem := &fakeRemote{files: map[string]string{
 		movedURL + "##" + manifestRel:                                   `{"name":"m1","plugins":[]}`,
+		movedURL + "#v2#" + manifestRel:                                 `{"name":"m1","plugins":[]}`,
 		"https://github.com/owner/renamed.git##" + manifestRel:          `{"name":"renamed","plugins":[]}`,
 		"https://git.example.com/team/moved.git##" + manifestRel:        `{"name":"team","plugins":[]}`,
 		"https://github.com/owner/m2-moved.git##" + manifestRel:         `{"name":"m2","plugins":[]}`,
@@ -72,6 +73,30 @@ func TestClaude_SetSource_DropsTheSettingsEntryThenAdds(t *testing.T) {
 	// m1 has auto-update on, which Claude Code turns off when it re-points.
 	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "Auto-update is now off for m1") {
 		t.Errorf("notes = %q, want one about auto-update", res.Notes)
+	}
+}
+
+// TestClaude_SetSource_MovesToARef pins a move to a branch, tag or commit:
+// the name is checked at that ref, and the ref rides on the source argument.
+func TestClaude_SetSource_MovesToARef(t *testing.T) {
+	a, home, run, rem := newSetSourceAdapter(t)
+	before := decodeJSON(t, readSettings(t, home))
+
+	src := domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "v2"}
+	if _, err := a.Marketplaces().SetSource(context.Background(), "m1", src); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(rem.calls, "fetch "+movedURL+"#v2#"+manifestRel) {
+		t.Errorf("remote calls = %q, want the catalog read at v2", rem.calls)
+	}
+	want := []string{"plugin", "marketplace", "add", "--scope", "user", "--", "owner/m1-moved#v2"}
+	if calls := run.CallLog(); len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("calls = %+v, want one: %q", calls, want)
+	}
+	after := decodeJSON(t, readSettings(t, home))
+	delete(before["extraKnownMarketplaces"].(map[string]any), "m1")
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("settings = %v, want %v", after, before)
 	}
 }
 
@@ -142,7 +167,8 @@ func TestClaude_SetSource_RefusedBeforeAnythingChanges(t *testing.T) {
 	}{
 		{"another name at the new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed"}, domain.ErrInvalidArgument, `named "renamed"`},
 		{"unreadable new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/missing"}, domain.ErrInvalidArgument, "owner/missing"},
-		{"a ref", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "v2"}, domain.ErrNotSupported, "ref"},
+		{"a ref the new source lacks", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "nope"}, domain.ErrInvalidArgument, "owner/m1-moved"},
+		{"an invalid ref", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "a..b"}, domain.ErrInvalidArgument, "a..b"},
 		{"an invalid source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "-owner/x"}, domain.ErrInvalidArgument, "-owner/x"},
 		{"an unknown marketplace", "nope", moved, domain.ErrNotFound, "nope"},
 		{"an option as the name", "--all", moved, domain.ErrInvalidArgument, "--all"},

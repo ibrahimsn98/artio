@@ -134,12 +134,12 @@ func TestClaude_Info_Detected(t *testing.T) {
 	want := map[domain.ResourceKind]map[domain.Action]domain.Capability{
 		domain.KindMarketplace: {
 			domain.ActList:   {Supported: true, Via: domain.ViaFile},
-			domain.ActAdd:    shared.CLI("claude plugin marketplace add --scope user -- <source>"),
+			domain.ActAdd:    shared.CLI("claude plugin marketplace add --scope user -- <source>[#<ref>]"),
 			domain.ActRemove: shared.CLI("claude plugin marketplace remove --scope user -- <name>"),
 			domain.ActUpdate: shared.CLI("claude plugin marketplace update -- <name>"),
 			domain.ActEdit: {
 				Supported: true, Via: domain.ViaCLI,
-				Command: "claude plugin marketplace add --scope user -- <source>",
+				Command: "claude plugin marketplace add --scope user -- <source>[#<ref>]",
 				File:    filepath.Join(home, ".claude", "settings.json"),
 			},
 		},

@@ -68,8 +68,10 @@ export function takesRef(tool: Tool, action: Action = "add"): boolean {
 // fillPlaceholders: <id>, <name> and <source> take the argument, and
 // <marketplace> takes what follows its last "@" (the whole argument if none).
 // opts.name fills <name> instead, for a template that also has <source>.
-// The optional group "[--ref=<ref>]" is kept filled when a ref is given and
-// removed, with its leading space, when not.
+// An optional ref group, Codex's " [--ref=<ref>]" or Claude Code's suffix
+// "[#<ref>]", is kept filled, with the whitespace before it (none for a
+// suffix), when a ref is given, and removed with that whitespace when not.
+// Go's fillRef follows the same rule.
 //
 // Values go in literally and in one pass: replacer functions, so "$&" or
 // "$'" in an argument is not a replacement pattern, and a value is never
@@ -93,8 +95,8 @@ export function commandFor(
   };
   // The group is template text, so dropping or keeping it fills nothing yet.
   const template = cap.command.replace(
-    /\s*\[([^[\]]*<ref>[^[\]]*)\]/g,
-    (_, inner: string) => (opts.ref ? ` ${inner}` : ""),
+    /(\s*)\[([^[\]]*<ref>[^[\]]*)\]/g,
+    (_, space: string, inner: string) => (opts.ref ? space + inner : ""),
   );
   return template.replace(
     /<(id|name|source|marketplace|ref)>/g,

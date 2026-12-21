@@ -184,6 +184,33 @@ func TestFetchFile_LocalRepo(t *testing.T) {
 	}
 }
 
+// An annotated tag is an object of its own: what FetchFile and FetchFiles
+// return for it must be the commit it points to, which is what a tool checks
+// out, or the update check would never see the two match.
+func TestFetchFile_AnnotatedTagGivesTheCommit(t *testing.T) {
+	url, sha := localRepo(t)
+	dir := strings.TrimPrefix(url, "file://")
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "tag", "-a", "v1", "-m", "v1")
+	if tagObj := runGit(t, dir, "rev-parse", "v1"); tagObj == sha {
+		t.Fatalf("tag v1 is not annotated: %s", tagObj)
+	}
+	c := osClient(t)
+	_, gotSHA, err := c.FetchFile(context.Background(), url, "v1", ".", ".claude-plugin/marketplace.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSHA != sha {
+		t.Errorf("FetchFile sha = %s, want the commit %s", gotSHA, sha)
+	}
+	_, gotSHA, err = osClient(t).FetchFiles(context.Background(), url, "v1", []string{".claude-plugin/marketplace.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSHA != sha {
+		t.Errorf("FetchFiles sha = %s, want the commit %s", gotSHA, sha)
+	}
+}
+
 // FetchFile downloads the one file it reads, not the rest of the commit, and
 // keeps the repository URL, which may carry credentials, off the disk.
 func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {

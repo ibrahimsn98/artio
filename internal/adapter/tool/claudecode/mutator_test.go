@@ -291,10 +291,10 @@ func TestClaude_MutationRejectsBadArgs(t *testing.T) {
 			_, err := a.Marketplaces().Add(ctx, domain.MarketplaceSource{Type: domain.SourceLocal, Value: "plugins"})
 			return err
 		}, domain.ErrInvalidArgument},
-		{"marketplace add with a ref", func(a *Adapter) error {
-			_, err := a.Marketplaces().Add(ctx, domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/repo", Ref: "v1"})
+		{"marketplace add with an option-like ref", func(a *Adapter) error {
+			_, err := a.Marketplaces().Add(ctx, domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/repo", Ref: "--all"})
 			return err
-		}, domain.ErrNotSupported},
+		}, domain.ErrInvalidArgument},
 		{"plugin install empty", func(a *Adapter) error {
 			_, err := a.Plugins().Install(ctx, "")
 			return err

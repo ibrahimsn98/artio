@@ -25,6 +25,18 @@ func CheckArg(what, v string) error {
 	return checkValue(what, v, false)
 }
 
+// CheckRef rejects a git ref (a branch, tag or commit) that CheckArg rejects,
+// or that holds ".." or a character git forbids in ref names.
+func CheckRef(ref string) error {
+	if err := CheckArg("ref", ref); err != nil {
+		return err
+	}
+	if strings.Contains(ref, "..") || strings.ContainsAny(ref, `:+*?[\^~`) {
+		return fmt.Errorf("%w: ref %q", domain.ErrInvalidArgument, ref)
+	}
+	return nil
+}
+
 // MarketplaceSourceArg validates src and returns the argument a tool CLI's
 // "marketplace add" takes for it (see SourceArg). Every adapter applies the
 // same rules (ruling R31): src.Validate, then CheckArg, except that a local

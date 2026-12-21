@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ibrahimsn98/artio/internal/adapter/tool/shared"
 	"github.com/ibrahimsn98/artio/internal/domain"
@@ -23,18 +24,38 @@ func (a *Adapter) claude(ctx context.Context, stdin string, args ...string) (dom
 }
 
 // Add registers a marketplace: `claude plugin marketplace add --scope user
-// -- <source>`, the source checked by shared.MarketplaceSourceArg. The CLI
-// is given no ref, so a source with one is refused rather than added at its
-// default branch.
+// -- <source>[#<ref>]`, the argument built by sourceArg.
 func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) (domain.OpResult, error) {
-	arg, err := shared.MarketplaceSourceArg(src)
+	arg, err := sourceArg(src)
 	if err != nil {
 		return domain.OpResult{}, err
 	}
-	if src.Ref != "" {
-		return domain.OpResult{}, fmt.Errorf("%w: adding a marketplace at ref %q", domain.ErrNotSupported, src.Ref)
-	}
 	return p.claude(ctx, "", "plugin", "marketplace", "add", "--scope", "user", "--", arg)
+}
+
+// sourceArg returns the source argument of `claude plugin marketplace add`:
+// the source checked by shared.MarketplaceSourceArg, then "#<ref>" when src
+// has a ref, which Claude Code reads as the branch, tag or commit to check
+// out. Claude Code takes everything after a "#" in a git address as a ref,
+// so a "#" in the address itself, or in the ref, is refused.
+func sourceArg(src domain.MarketplaceSource) (string, error) {
+	arg, err := shared.MarketplaceSourceArg(src)
+	if err != nil {
+		return "", err
+	}
+	if src.Type == domain.SourceGit && strings.Contains(src.Value, "#") {
+		return "", fmt.Errorf("%w: git address %q holds a \"#\": give a branch, tag or commit as the ref instead", domain.ErrInvalidArgument, src.Value)
+	}
+	if src.Ref == "" {
+		return arg, nil
+	}
+	if err := shared.CheckRef(src.Ref); err != nil {
+		return "", err
+	}
+	if strings.Contains(src.Ref, "#") {
+		return "", fmt.Errorf("%w: ref %q holds a \"#\"", domain.ErrInvalidArgument, src.Ref)
+	}
+	return arg + "#" + src.Ref, nil
 }
 
 // Remove unregisters a marketplace.

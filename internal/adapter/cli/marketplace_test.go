@@ -345,31 +345,46 @@ func setSourceCap(h *harness, c domain.Capability) {
 }
 
 func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
+	const claudeAdd = "claude plugin marketplace add --scope user -- <source>[#<ref>]"
 	tests := []struct {
-		name string
-		cap  domain.Capability
-		want string
+		name   string
+		cap    domain.Capability
+		ref    string
+		target string
+		want   string
 	}{
 		{
 			"a settings edit, then a command",
-			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: "claude plugin marketplace add --scope user -- <source>", File: "/home/u/.claude/settings.json"},
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"", "o/moved",
 			"This will edit /home/u/.claude/settings.json, then run: claude plugin marketplace add --scope user -- o/moved.",
+		},
+		{
+			"a settings edit, then a command, at a ref",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"beta", "o/moved at beta",
+			"This will edit /home/u/.claude/settings.json, then run: claude plugin marketplace add --scope user -- o/moved#beta.",
 		},
 		{
 			"two commands",
 			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: "omp plugin marketplace remove <name> && omp plugin marketplace add <source>"},
+			"", "o/moved",
 			"This will run: omp plugin marketplace remove official && omp plugin marketplace add o/moved.",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			args := []string{"--tool", "claude-code", "marketplace", "set-source", "official", "o/moved"}
+			if tt.ref != "" {
+				args = append(args, "--ref", tt.ref)
+			}
 			h, fm := marketplaceHarness(t)
 			setSourceCap(h, tt.cap)
 			h.ttyHarness("n\n")
-			if err := h.run("--tool", "claude-code", "marketplace", "set-source", "official", "o/moved"); err == nil || err.Error() != "aborted" {
+			if err := h.run(args...); err == nil || err.Error() != "aborted" {
 				t.Fatalf("err = %v", err)
 			}
-			if !strings.Contains(h.err.String(), `Move marketplace "official" in Claude Code to o/moved.`) || !strings.Contains(h.err.String(), tt.want) {
+			if !strings.Contains(h.err.String(), `Move marketplace "official" in Claude Code to `+tt.target+".") || !strings.Contains(h.err.String(), tt.want) {
 				t.Fatalf("prompt = %q, want %q", h.err, tt.want)
 			}
 			if len(fm.CallLog()) != 0 {
@@ -379,10 +394,10 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 			h, fm = marketplaceHarness(t)
 			setSourceCap(h, tt.cap)
 			h.ttyHarness("y\n")
-			if err := h.run("--tool", "claude-code", "marketplace", "set-source", "official", "o/moved"); err != nil {
+			if err := h.run(args...); err != nil {
 				t.Fatal(err)
 			}
-			if got := fm.Marketplaces[0].Source; got != (domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "o/moved"}) {
+			if got := fm.Marketplaces[0].Source; got != (domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "o/moved", Ref: tt.ref}) {
 				t.Fatalf("source = %+v", got)
 			}
 			if !strings.Contains(h.out.String(), "Restart Claude Code to apply.") {
@@ -408,5 +423,22 @@ func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
 	err := h.run("--yes", "--tool", "claude-code", "marketplace", "set-source", "official", "plain-word")
 	if ExitCode(err) != 2 || len(fm.CallLog()) != 0 {
 		t.Fatalf("err = %v (exit %d), calls = %v; want a usage error before the service", err, ExitCode(err), fm.CallLog())
+	}
+}
+
+// TestFillRef pins the optional ref group of a capability template, the same
+// rule the web UI's commandFor follows: kept with the space before it (none
+// for a suffix) when there is a ref, dropped with that space when not.
+func TestFillRef(t *testing.T) {
+	for _, tc := range []struct{ tmpl, ref, want string }{
+		{"a -- <source>[#<ref>]", "beta", "a -- <source>#beta"},
+		{"a -- <source>[#<ref>]", "", "a -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "v1", "codex plugin marketplace add --ref=v1 -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "", "codex plugin marketplace add -- <source>"},
+		{"omp plugin marketplace add <source>", "v1", "omp plugin marketplace add <source>"},
+	} {
+		if got := fillRef(tc.tmpl, tc.ref); got != tc.want {
+			t.Errorf("fillRef(%q, %q) = %q, want %q", tc.tmpl, tc.ref, got, tc.want)
+		}
 	}
 }

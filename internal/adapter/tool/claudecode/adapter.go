@@ -132,9 +132,9 @@ func (a *Adapter) capabilities() domain.Capabilities {
 	return domain.Capabilities{
 		domain.KindMarketplace: {
 			domain.ActList: listed,
-			domain.ActAdd:  shared.CLI("claude plugin marketplace add --scope user -- <source>"),
+			domain.ActAdd:  shared.CLI("claude plugin marketplace add --scope user -- <source>[#<ref>]"),
 			// SetSource drops the marketplace's settings entry, then adds it.
-			domain.ActEdit:   shared.CLIEditing("claude plugin marketplace add --scope user -- <source>", a.settingsPath()),
+			domain.ActEdit:   shared.CLIEditing("claude plugin marketplace add --scope user -- <source>[#<ref>]", a.settingsPath()),
 			domain.ActRemove: shared.CLI("claude plugin marketplace remove --scope user -- <name>"),
 			domain.ActUpdate: shared.CLI("claude plugin marketplace update -- <name>"),
 		},

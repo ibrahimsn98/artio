@@ -54,6 +54,10 @@ func (s MarketplaceSource) Validate() error {
 	default:
 		return fmt.Errorf("%w: unknown marketplace source type %q", ErrInvalidArgument, s.Type)
 	}
+	// A marketplace.json address or a folder has no branch, tag or commit.
+	if s.Ref != "" && s.Type != SourceGitHub && s.Type != SourceGit {
+		return bad(fmt.Sprintf("ref %q: a branch, tag or commit is only for github and git sources", s.Ref))
+	}
 	return nil
 }
 
