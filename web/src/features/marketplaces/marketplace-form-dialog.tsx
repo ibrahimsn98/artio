@@ -30,10 +30,12 @@ import {
 } from "@/components/ui/select";
 import { takesRef } from "@/lib/capabilities";
 import { useReturnFocus } from "@/lib/use-return-focus";
+import type { Marketplace } from "./columns";
 import {
   marketplaceSourceSchema,
   SOURCE_TYPES,
   SOURCES,
+  type SourceType,
 } from "./source-schema";
 
 type Tool = components["schemas"]["Tool"];
@@ -41,14 +43,37 @@ type Tool = components["schemas"]["Tool"];
 type SourceForm = z.input<typeof marketplaceSourceSchema>;
 type Source = components["schemas"]["MarketplaceSource"];
 
-function AddConfirm({
+const EMPTY: SourceForm = { type: "github", value: "", ref: "" };
+
+function isSourceType(t: string): t is SourceType {
+  return (SOURCE_TYPES as readonly string[]).includes(t);
+}
+
+// The form starts from the source a marketplace has, or from nothing when
+// artio cannot read it ("unknown"), as the form has no such type.
+function fromSource(s: Source): SourceForm {
+  return isSourceType(s.type)
+    ? { type: s.type, value: s.value, ref: s.ref ?? "" }
+    : EMPTY;
+}
+
+// Only an exact match: the server decides what else is the same source.
+function sameSource(a: Source, b: Source): boolean {
+  return (
+    a.type === b.type && a.value === b.value && (a.ref ?? "") === (b.ref ?? "")
+  );
+}
+
+function SourceConfirm({
   tool,
+  marketplace,
   source,
   onBack,
   onDone,
   returnFocus,
 }: {
   tool: Tool;
+  marketplace?: Marketplace;
   source: Source;
   onBack: () => void;
   onDone: () => void;
@@ -58,20 +83,32 @@ function AddConfirm({
     <OpConfirm
       tool={tool}
       tab="marketplaces"
-      action="add"
+      action={marketplace ? "edit" : "add"}
       arg={source.value}
       gitRef={source.ref}
+      name={marketplace?.name}
       request={async () =>
-        unwrap(
-          await api.POST("/tools/{tool}/marketplaces", {
-            params: { path: { tool: tool.id } },
-            body: { source },
-          }),
-        )
+        marketplace
+          ? unwrap(
+              await api.PUT("/tools/{tool}/marketplaces/{name}/source", {
+                params: { path: { tool: tool.id, name: marketplace.name } },
+                body: { source },
+              }),
+            )
+          : unwrap(
+              await api.POST("/tools/{tool}/marketplaces", {
+                params: { path: { tool: tool.id } },
+                body: { source },
+              }),
+            )
       }
-      title="Add marketplace"
-      description={`Add ${source.value} to ${tool.name}.`}
-      confirmLabel="Add"
+      title={marketplace ? "Change source" : "Add marketplace"}
+      description={
+        marketplace
+          ? `Move ${marketplace.name} in ${tool.name} to ${source.value}.`
+          : `Add ${source.value} to ${tool.name}.`
+      }
+      confirmLabel={marketplace ? "Change source" : "Add"}
       onClose={onBack}
       onSuccess={onDone}
       returnFocus={returnFocus}
@@ -79,21 +116,27 @@ function AddConfirm({
   );
 }
 
+// Adds a marketplace, or, given one, moves it to a new source.
 // Mount it only while it is in use; it starts from fresh values each time.
-export function AddMarketplaceDialog({
+export function MarketplaceFormDialog({
   tool,
+  marketplace,
   onClose,
 }: {
   tool: Tool;
+  marketplace?: Marketplace;
   onClose: () => void;
 }) {
   const [source, setSource] = useState<Source | null>(null);
   const returnFocus = useReturnFocus();
   const form = useForm<SourceForm>({
     resolver: zodResolver(marketplaceSourceSchema),
-    defaultValues: { type: "github", value: "", ref: "" },
+    defaultValues: marketplace ? fromSource(marketplace.source) : EMPTY,
   });
   const type = useWatch({ control: form.control, name: "type" });
+  // Moving has its own command, which need not have a place for a branch.
+  const withRef =
+    takesRef(tool, marketplace ? "edit" : "add") && type !== "local";
 
   return (
     <>
@@ -106,19 +149,32 @@ export function AddMarketplaceDialog({
         <DialogContent onCloseAutoFocus={returnFocus}>
           <form
             noValidate
-            onSubmit={form.handleSubmit((v) =>
-              setSource({
+            onSubmit={form.handleSubmit((v) => {
+              const next: Source = {
                 type: v.type,
                 value: v.value,
-                ...(v.ref ? { ref: v.ref } : {}),
-              }),
-            )}
+                ...(withRef && v.ref ? { ref: v.ref } : {}),
+              };
+              if (marketplace && sameSource(next, marketplace.source)) {
+                form.setError("value", {
+                  message: "This is the source it has now.",
+                });
+                return;
+              }
+              setSource(next);
+            })}
             className="space-y-4"
           >
             <DialogHeader>
-              <DialogTitle>Add marketplace</DialogTitle>
+              <DialogTitle>
+                {marketplace
+                  ? `Change the source of ${marketplace.name}`
+                  : "Add marketplace"}
+              </DialogTitle>
               <DialogDescription>
-                Register a plugin marketplace with {tool.name}.
+                {marketplace
+                  ? "Use this when its repository moved. Its plugins stay installed."
+                  : `Register a plugin marketplace with ${tool.name}.`}
               </DialogDescription>
             </DialogHeader>
             <FieldGroup>
@@ -170,7 +226,7 @@ export function AddMarketplaceDialog({
                   </Field>
                 )}
               />
-              {takesRef(tool) && type !== "local" ? (
+              {withRef ? (
                 <Controller
                   name="ref"
                   control={form.control}
@@ -204,8 +260,9 @@ export function AddMarketplaceDialog({
         </DialogContent>
       </Dialog>
       {source ? (
-        <AddConfirm
+        <SourceConfirm
           tool={tool}
+          marketplace={marketplace}
           source={source}
           onBack={() => setSource(null)}
           onDone={onClose}
