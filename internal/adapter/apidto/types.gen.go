@@ -239,8 +239,11 @@ type AddMarketplaceRequest struct {
 
 // Capability defines model for Capability.
 type Capability struct {
-	Action    Action       `json:"action"`
-	Command   *string      `json:"command,omitempty"`
+	Action  Action  `json:"action"`
+	Command *string `json:"command,omitempty"`
+
+	// File A config file a CLI action edits besides running command, for confirm prompts.
+	File      *string      `json:"file,omitempty"`
 	Kind      ResourceKind `json:"kind"`
 	Supported bool         `json:"supported"`
 	Via       *Via         `json:"via,omitempty"`

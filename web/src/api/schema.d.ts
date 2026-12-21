@@ -378,6 +378,8 @@ export interface components {
             supported: boolean;
             via?: components["schemas"]["Via"];
             command?: string;
+            /** @description A config file a CLI action edits besides running command, for confirm prompts. */
+            file?: string;
         };
         Tool: {
             id: components["schemas"]["ToolId"];

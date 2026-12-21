@@ -74,7 +74,7 @@ func TestMapping_MCPRoundTrip(t *testing.T) {
 func TestMapping_CapabilitiesFlattenSorted(t *testing.T) {
 	caps := domain.Capabilities{
 		domain.KindSkill: {
-			domain.ActUpdate: {Supported: true, Via: domain.ViaCLI, Command: "x"},
+			domain.ActUpdate: {Supported: true, Via: domain.ViaCLI, Command: "x", File: "/cfg/settings.json"},
 		},
 		domain.KindMCP: {
 			domain.ActRemove: {},
@@ -94,8 +94,11 @@ func TestMapping_CapabilitiesFlattenSorted(t *testing.T) {
 	if got[2].Via != nil || got[2].Supported {
 		t.Fatalf("unsupported capability = %+v", got[2])
 	}
-	if got[3].Via == nil || *got[3].Via != apidto.ViaCli || *got[3].Command != "x" {
+	if got[3].Via == nil || *got[3].Via != apidto.ViaCli || *got[3].Command != "x" || got[3].File == nil || *got[3].File != "/cfg/settings.json" {
 		t.Fatalf("skill/update = %+v", got[3])
+	}
+	if got[1].File != nil {
+		t.Fatalf("mcp/add has no file besides its command, got %q", *got[1].File)
 	}
 	if empty := apidto.CapabilitiesToDTO(nil); empty == nil || len(empty) != 0 {
 		t.Fatalf("nil caps should map to empty non-nil slice, got %#v", empty)

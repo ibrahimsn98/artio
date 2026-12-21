@@ -79,6 +79,7 @@ func CapabilitiesToDTO(c domain.Capabilities) []Capability {
 				Action:    Action(action),
 				Supported: cp.Supported,
 				Command:   strPtr(cp.Command),
+				File:      strPtr(cp.File),
 			}
 			if cp.Via != "" {
 				v := Via(cp.Via)

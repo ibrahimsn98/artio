@@ -563,6 +563,9 @@ components:
         via:
           $ref: '#/components/schemas/Via'
         command: {type: string}
+        file:
+          type: string
+          description: A config file a CLI action edits besides running command, for confirm prompts.
     Tool:
       type: object
       required: [id, name, configDir, displayDir, binary, version, detected, capabilities]

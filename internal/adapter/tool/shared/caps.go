@@ -15,6 +15,14 @@ func CLI(command string) domain.Capability {
 	return domain.Capability{Supported: true, Via: domain.ViaCLI, Command: command}
 }
 
+// CLIEditing is CLI for an action that also edits file before it runs the
+// command; confirm prompts name both.
+func CLIEditing(command, file string) domain.Capability {
+	c := CLI(command)
+	c.File = file
+	return c
+}
+
 // File returns a supported capability carried out by editing a file
 // directly; path names the file (or directory) changed, for confirm prompts.
 func File(path string) domain.Capability {
