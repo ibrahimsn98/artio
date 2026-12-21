@@ -60,17 +60,32 @@ func (s MarketplaceSource) Validate() error {
 // SameSource reports whether a and b name the same marketplace source. Changing
 // a marketplace's source uses it twice: to refuse a "change" to the source it
 // already has, and afterwards to confirm that the tool now lists the new one.
-// It must be symmetric.
+// It is symmetric.
 //
-// TODO(user): decide which spellings name the same source. Exact equality is
-// the safe start; each case below is a choice:
-//   - GitHub owner and repository names ignore letter case ("Acme/Plugins").
-//   - A git URL with or without ".git", or with a trailing "/".
-//   - "acme/plugins" as github against "https://github.com/acme/plugins.git"
-//     as git: one repository, but the tool records them differently.
-//   - Local paths that differ only before filepath.Clean ("/srv/m/").
+// The type and the ref must match exactly. A GitHub owner/repo ignores letter
+// case, as GitHub does. A git address ignores a trailing "/" and ".git". A
+// folder is compared after filepath.Clean. A GitHub repository and its git
+// address stay different sources: the tool records them differently, and
+// someone may switch between the two on purpose.
 func SameSource(a, b MarketplaceSource) bool {
-	return a == b
+	if a.Type != b.Type || a.Ref != b.Ref {
+		return false
+	}
+	switch a.Type {
+	case SourceGitHub:
+		return strings.EqualFold(a.Value, b.Value)
+	case SourceGit:
+		return gitRepo(a.Value) == gitRepo(b.Value)
+	case SourceLocal:
+		return filepath.Clean(a.Value) == filepath.Clean(b.Value)
+	default:
+		return a.Value == b.Value
+	}
+}
+
+// gitRepo is a git address without a trailing "/" or ".git".
+func gitRepo(addr string) string {
+	return strings.TrimSuffix(strings.TrimRight(addr, "/"), ".git")
 }
 
 func githubSegment(s string) bool {
