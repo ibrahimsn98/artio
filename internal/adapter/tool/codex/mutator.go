@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
@@ -23,7 +22,7 @@ import (
 // Marketplace changes, plugin install, uninstall and update, and MCP
 // server removal run the codex CLI. Its parser (clap) honours "--", so the
 // argv puts the options first, then "--", then the user's values, which
-// shared.CheckArg, checkRef, checkPluginID or a domain validator has checked
+// shared.CheckArg, shared.CheckRef, checkPluginID or a domain validator has checked
 // too.
 // artio never passes -c/--config, --enable/--disable or --sparse, and codex
 // has no --yes. Plugin enable/disable and MCP add, edit, enable and disable
@@ -33,18 +32,6 @@ import (
 // codex runs `codex <args>` with empty stdin.
 func (a *Adapter) codex(ctx context.Context, args ...string) (domain.OpResult, error) {
 	return shared.RunCLI(ctx, a.o, a.binary(), args, "")
-}
-
-// checkRef rejects a git ref that shared.CheckArg rejects, or that holds
-// ".." or a character git forbids in ref names.
-func checkRef(ref string) error {
-	if err := shared.CheckArg("ref", ref); err != nil {
-		return err
-	}
-	if strings.Contains(ref, "..") || strings.ContainsAny(ref, `:+*?[\^~`) {
-		return fmt.Errorf("%w: ref %q", domain.ErrInvalidArgument, ref)
-	}
-	return nil
 }
 
 // checkPluginID requires a Codex plugin ID, <plugin>@<marketplace>, with
@@ -69,7 +56,7 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 	}
 	args := []string{"plugin", "marketplace", "add"}
 	if src.Ref != "" {
-		if err := checkRef(src.Ref); err != nil {
+		if err := shared.CheckRef(src.Ref); err != nil {
 			return domain.OpResult{}, err
 		}
 		args = append(args, "--ref="+src.Ref)

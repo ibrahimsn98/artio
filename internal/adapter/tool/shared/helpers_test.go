@@ -220,6 +220,21 @@ func (f *fakeRemote) callLog() []string {
 	return append([]string(nil), f.calls...)
 }
 
+func TestCheckRef(t *testing.T) {
+	for _, ref := range []string{"v1", "release/v1.2", "0123456789abcdef0123456789abcdef01234567"} {
+		if err := CheckRef(ref); err != nil {
+			t.Errorf("CheckRef(%q) = %v, want nil", ref, err)
+		}
+	}
+	bad := []string{"", "-x", "--all", "a b", "a\tb", "a\nb", "a\x00b", "a\xffb",
+		"a..b", "a:b", "a~1", "a^", "a*", "a?", "a[b", `a\b`, "a+b"}
+	for _, ref := range bad {
+		if err := CheckRef(ref); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("CheckRef(%q) = %v, want ErrInvalidArgument", ref, err)
+		}
+	}
+}
+
 func TestMarketplaceSourceArg(t *testing.T) {
 	for _, tc := range []struct {
 		src  domain.MarketplaceSource
