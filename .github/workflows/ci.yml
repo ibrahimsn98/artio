@@ -7,6 +7,11 @@ on:
   # Lets a run be started by hand, from the Actions page or with gh.
   workflow_dispatch:
 
+# The repository's default is read-only already; saying so here keeps it so
+# if that default changes, and in forks.
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
