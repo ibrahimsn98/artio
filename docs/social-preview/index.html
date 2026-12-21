@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>artio social preview</title>
+    <!-- The 1280×640 card GitHub shows when the repository is shared.
+         How to render it: README.md in this folder. -->
+    <style>
+      @font-face {
+        font-family: "Inter Variable";
+        font-weight: 100 900;
+        src: url("../../web/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")
+          format("woff2");
+      }
+
+      /* The web UI's dark theme (web/src/index.css). */
+      :root {
+        --background: oklch(0.155 0.003 280);
+        --card: oklch(0.195 0.004 280);
+        --foreground: oklch(0.975 0 0);
+        --muted-foreground: oklch(0.72 0.005 280);
+        --primary: oklch(0.54 0.21 277);
+        --primary-foreground: oklch(0.99 0 0);
+        --border: oklch(1 0 0 / 10%);
+
+        /* The screenshot is 2560×1600. Show its main area, from the page title
+           to just past the update badges, and let it run off the card. */
+        --shot-scale: 0.34;
+        --shot-x: 520;
+        --shot-y: 104;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+        background: var(--background);
+      }
+
+      body {
+        position: relative;
+        font-family: "Inter Variable", system-ui, sans-serif;
+        color: var(--foreground);
+      }
+
+      .glow {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          640px 420px at 88% 60%,
+          oklch(0.54 0.21 277 / 0.3),
+          transparent 70%
+        );
+      }
+
+      .text {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 72px;
+        width: 520px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 32px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+      }
+
+      .brand svg {
+        width: 72px;
+        height: 72px;
+      }
+
+      h1 {
+        font-size: 84px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1;
+      }
+
+      .tagline {
+        font-size: 30px;
+        line-height: 1.3;
+        color: var(--muted-foreground);
+      }
+
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        list-style: none;
+      }
+
+      .tools li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 14px 6px 6px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        font-size: 20px;
+        font-weight: 500;
+      }
+
+      /* Letters and colors from TOOL_TILES in web/src/lib/tool-names.ts. */
+      .tile {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .install {
+        align-self: flex-start;
+        padding: 12px 18px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 20px;
+      }
+
+      .install .prompt {
+        color: var(--muted-foreground);
+      }
+
+      .shot {
+        position: absolute;
+        top: 140px;
+        left: 640px;
+        width: 700px;
+        height: 560px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background-image: url("../screenshots/plugins-dark.png");
+        background-repeat: no-repeat;
+        background-size: calc(2560px * var(--shot-scale)) auto;
+        background-position: calc(var(--shot-x) * var(--shot-scale) * -1px)
+          calc(var(--shot-y) * var(--shot-scale) * -1px);
+        box-shadow: 0 32px 80px oklch(0 0 0 / 0.55);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="glow"></div>
+
+    <main class="text">
+      <div class="brand">
+        <!-- The mark from web/public/favicon.svg, as the web UI draws it. -->
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="var(--primary)" />
+          <g
+            fill="none"
+            stroke="var(--primary-foreground)"
+            stroke-width="3"
+            stroke-linecap="round"
+          >
+            <circle cx="16" cy="16" r="5.5" />
+            <path d="M21.5 10.5v11" />
+          </g>
+        </svg>
+        <h1>artio</h1>
+      </div>
+
+      <p class="tagline">
+        Manage the plugins, skills, MCP servers and marketplaces of your local
+        coding agents.
+      </p>
+
+      <ul class="tools">
+        <li><span class="tile" style="background: oklch(0.5 0.17 305)">CC</span>Claude Code</li>
+        <li><span class="tile" style="background: oklch(0.49 0.12 240)">Cx</span>Codex</li>
+        <li><span class="tile" style="background: oklch(0.47 0.085 195)">OM</span>OMP</li>
+        <li><span class="tile" style="background: oklch(0.42 0.025 260)">OC</span>OpenCode</li>
+        <li><span class="tile" style="background: oklch(0.52 0.19 350)">Pi</span>Pi</li>
+      </ul>
+
+      <code class="install"><span class="prompt">$ </span>brew install ibrahimsn98/tap/artio</code>
+    </main>
+
+    <div class="shot" role="img" aria-label="The artio web UI listing Claude Code plugins with their versions and available updates"></div>
+  </body>
+</html>
