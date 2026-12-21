@@ -8,3 +8,4 @@ coverage.out
 /.claude/worktrees/
 /.superpowers/
 /docs/superpowers/
+.DS_Store
