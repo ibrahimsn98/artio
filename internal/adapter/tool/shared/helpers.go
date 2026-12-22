@@ -32,7 +32,7 @@ func CheckRef(ref string) error {
 		return err
 	}
 	if strings.Contains(ref, "..") || strings.ContainsAny(ref, `:+*?[\^~`) {
-		return fmt.Errorf("%w: ref %q", domain.ErrInvalidArgument, ref)
+		return fmt.Errorf(`%w: ref %q must not hold ".." or any of : + * ? [ \ ^ ~`, domain.ErrInvalidArgument, ref)
 	}
 	return nil
 }

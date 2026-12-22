@@ -235,6 +235,18 @@ func TestCheckRef(t *testing.T) {
 	}
 }
 
+// A ref git refuses is refused with the rule it breaks, so the person knows
+// what to change.
+func TestCheckRef_SaysWhy(t *testing.T) {
+	const why = `must not hold ".." or any of : + * ? [ \ ^ ~`
+	for _, ref := range []string{"a..b", "v1~1", "a:b"} {
+		err := CheckRef(ref)
+		if err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), ref) {
+			t.Errorf("CheckRef(%q) = %v, want it to name the ref and say %s", ref, err, why)
+		}
+	}
+}
+
 func TestMarketplaceSourceArg(t *testing.T) {
 	for _, tc := range []struct {
 		src  domain.MarketplaceSource
