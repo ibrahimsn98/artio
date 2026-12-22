@@ -211,6 +211,40 @@ func TestFetchFile_AnnotatedTagGivesTheCommit(t *testing.T) {
 	}
 }
 
+// LsRemote, like FetchFile, gives the commit an annotated tag points to, not
+// the tag object, which is what an installed plugin's commit is compared with.
+func TestLsRemote_AnnotatedTagGivesTheCommit(t *testing.T) {
+	url, sha := localRepo(t)
+	dir := strings.TrimPrefix(url, "file://")
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "tag", "-a", "v1", "-m", "v1")
+	runGit(t, dir, "tag", "plain")
+	c := osClient(t)
+	for _, ref := range []string{"v1", "refs/tags/v1", "plain"} {
+		got, err := c.LsRemote(context.Background(), url, ref)
+		if err != nil || got != sha {
+			t.Errorf("LsRemote(%q) = %q, %v; want the commit %s", ref, got, err, sha)
+		}
+	}
+}
+
+// When a name matches a branch and an annotated tag, LsRemote keeps the ref
+// git lists first, the branch, and peels only that ref's own tag.
+func TestLsRemote_BranchBeforeTagOfTheSameName(t *testing.T) {
+	url, tagged := localRepo(t)
+	dir := strings.TrimPrefix(url, "file://")
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "tag", "-a", "v1", "-m", "v1")
+	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "next")
+	runGit(t, dir, "branch", "v1")
+	branch := runGit(t, dir, "rev-parse", "refs/heads/v1")
+	if branch == tagged {
+		t.Fatal("branch v1 and tag v1 point to the same commit")
+	}
+	got, err := osClient(t).LsRemote(context.Background(), url, "v1")
+	if err != nil || got != branch {
+		t.Fatalf("LsRemote(v1) = %q, %v; want the branch %s", got, err, branch)
+	}
+}
+
 // FetchFile downloads the one file it reads, not the rest of the commit, and
 // keeps the repository URL, which may carry credentials, off the disk.
 func TestFetchFile_DownloadsOnlyTheFile(t *testing.T) {
