@@ -234,7 +234,11 @@ func (c *Client) gitWith(ctx context.Context, repoURL string, o gitOpts, args ..
 	return res.Stdout, nil
 }
 
-// LsRemote returns the commit sha that ref (HEAD when empty) points to.
+// LsRemote returns the commit sha that ref (HEAD when empty) points to. When
+// ref matches several refs it takes the first git lists, a branch before a
+// tag. An annotated tag is an object of its own: ls-remote lists the commit
+// it points to as "<tag>^{}", asked for alongside ref, and that commit is the
+// answer, as in fetchCommit.
 func (c *Client) LsRemote(ctx context.Context, repoURL, ref string) (string, error) {
 	if err := validateURL(repoURL); err != nil {
 		return "", err
@@ -244,18 +248,32 @@ func (c *Client) LsRemote(ctx context.Context, repoURL, ref string) (string, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
-	out, err := c.git(ctx, repoURL, "ls-remote", repoURL, refOrHead(ref))
+	args := []string{"ls-remote", repoURL, refOrHead(ref)}
+	if ref != "" {
+		args = append(args, ref+"^{}")
+	}
+	out, err := c.git(ctx, repoURL, args...)
 	if err != nil {
 		return "", fmt.Errorf("git ls-remote %s: %w", redactURL(repoURL), err)
 	}
-	fields := strings.Fields(out)
-	if len(fields) == 0 {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	first := strings.Fields(lines[0])
+	if len(first) == 0 {
 		return "", fmt.Errorf("%w: ref %q not found in %s", domain.ErrNotFound, refOrHead(ref), redactURL(repoURL))
 	}
-	if !hexSHA.MatchString(fields[0]) {
-		return "", fmt.Errorf("git ls-remote %s: unexpected output %q", redactURL(repoURL), tail(fields[0]))
+	sha := first[0]
+	if len(first) > 1 {
+		for _, l := range lines[1:] {
+			if f := strings.Fields(l); len(f) == 2 && f[1] == first[1]+"^{}" {
+				sha = f[0]
+				break
+			}
+		}
 	}
-	return fields[0], nil
+	if !hexSHA.MatchString(sha) {
+		return "", fmt.Errorf("git ls-remote %s: unexpected output %q", redactURL(repoURL), tail(sha))
+	}
+	return sha, nil
 }
 
 func notFoundStderr(err error) bool {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -64,7 +65,7 @@ func newMarketplaceAddCmd(d Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			src, err := sourceFromArgs(cmd, args[0])
+			src, err := sourceFromArgs(cmd, args[0], refTaker(cmd.Context(), d, id, domain.ActAdd))
 			if err != nil {
 				return err
 			}
@@ -80,8 +81,10 @@ func newMarketplaceAddCmd(d Deps) *cobra.Command {
 	return cmd
 }
 
-// sourceFromArgs builds the marketplace source of "marketplace add".
-func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, error) {
+// sourceFromArgs builds the marketplace source of "marketplace add" and
+// "marketplace set-source". takesRef says whether the tool's command has a
+// place for a branch, tag or commit; it is asked only to word a hint.
+func sourceFromArgs(cmd *cobra.Command, arg string, takesRef func() bool) (domain.MarketplaceSource, error) {
 	var typ domain.SourceType
 	if t, _ := cmd.Flags().GetString("type"); t != "" {
 		typ = domain.SourceType(t)
@@ -90,7 +93,14 @@ func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, e
 		default:
 			return domain.MarketplaceSource{}, usageErr("unknown --type %q (use github, git, url or local)", t)
 		}
-	} else if typ = inferSourceType(arg); typ == "" {
+	}
+	if err := refAfterHash(arg, typ, takesRef); err != nil {
+		return domain.MarketplaceSource{}, err
+	}
+	if typ == "" {
+		typ = inferSourceType(arg)
+	}
+	if typ == "" {
 		return domain.MarketplaceSource{}, usageErr("cannot infer the source type of %s; pass --type github|git|url|local", arg)
 	}
 	value := arg
@@ -102,6 +112,39 @@ func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, e
 	}
 	ref, _ := cmd.Flags().GetString("ref")
 	return domain.MarketplaceSource{Type: typ, Value: value, Ref: ref}, nil
+}
+
+// refAfterHash refuses Claude Code's own way of giving a branch,
+// "owner/repo#beta", when arg is read as a GitHub repository (typ is github
+// or not given). A tool that takes a branch, tag or commit is told to pass it
+// with --ref, the one way artio takes one; any other, to give the repository
+// alone.
+func refAfterHash(arg string, typ domain.SourceType, takesRef func() bool) error {
+	repo, ref, ok := strings.Cut(arg, "#")
+	if !ok || (typ != "" && typ != domain.SourceGitHub) ||
+		(domain.MarketplaceSource{Type: domain.SourceGitHub, Value: repo}).Validate() != nil {
+		return nil
+	}
+	if !takesRef() {
+		return usageErr("%s: give the repository as owner/repo", arg)
+	}
+	// The example names what follows the "#" only when --ref takes it as is.
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.ContainsFunc(ref, func(r rune) bool {
+		return r == '#' || unicode.IsSpace(r) || unicode.IsControl(r)
+	}) {
+		ref = "<branch>"
+	}
+	return usageErr("%s: pass the branch, tag or commit with --ref, as in: %s --ref %s", arg, repo, ref)
+}
+
+// refTaker reports, when called, whether tool id's command for action on
+// marketplaces has a place for a branch, tag or commit, as the web UI's
+// takesRef does. A tool that can't be read counts as having none.
+func refTaker(ctx context.Context, d Deps, id domain.ToolID, action domain.Action) func() bool {
+	return func() bool {
+		tool, err := d.App.Tools.Get(ctx, id)
+		return err == nil && strings.Contains(tool.Capabilities.Get(domain.KindMarketplace, action).Command, "<ref>")
+	}
 }
 
 // homeDir returns --home, else the user's home directory.
@@ -173,7 +216,7 @@ func newMarketplaceSetSourceCmd(d Deps) *cobra.Command {
 				return err
 			}
 			name := args[0]
-			src, err := sourceFromArgs(cmd, args[1])
+			src, err := sourceFromArgs(cmd, args[1], refTaker(cmd.Context(), d, id, domain.ActEdit))
 			if err != nil {
 				return err
 			}
@@ -221,7 +264,7 @@ func currentRef(ctx context.Context, d Deps, id domain.ToolID, name string) stri
 // the new source and its ref filled in. from is the ref the marketplace
 // follows now, named when the move leaves it for the default branch.
 func setSourcePrompt(id domain.ToolID, c domain.Capability, name, from string, src domain.MarketplaceSource) string {
-	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(fillRef(c.Command, src.Ref))
+	run := strings.NewReplacer("<name>", name, "<source>", src.Value, "<ref>", src.Ref).Replace(withRefGroup(c.Command, src.Ref != ""))
 	effect := "This will run: " + run + "."
 	if c.File != "" {
 		effect = "This will edit " + c.File + ", then run: " + run + "."

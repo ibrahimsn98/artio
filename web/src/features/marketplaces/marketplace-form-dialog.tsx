@@ -32,10 +32,11 @@ import { takesRef } from "@/lib/capabilities";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import type { Marketplace } from "./columns";
 import {
-  marketplaceSourceSchema,
+  type marketplaceSourceSchema,
   SOURCE_TYPES,
   SOURCES,
   type SourceType,
+  sourceSchema,
 } from "./source-schema";
 
 type Tool = components["schemas"]["Tool"];
@@ -139,16 +140,16 @@ export function MarketplaceFormDialog({
 }) {
   const [source, setSource] = useState<Source | null>(null);
   const returnFocus = useReturnFocus();
+  // Moving has its own command, which need not have a place for a branch.
+  const branchField = takesRef(tool, marketplace ? "edit" : "add");
   const form = useForm<SourceForm>({
-    resolver: zodResolver(marketplaceSourceSchema),
+    resolver: zodResolver(sourceSchema(branchField)),
     defaultValues: marketplace ? fromSource(marketplace.source) : EMPTY,
   });
   const type = useWatch({ control: form.control, name: "type" });
-  // Moving has its own command, which need not have a place for a branch.
-  // Only a repository has one: a marketplace.json address or a folder doesn't.
-  const withRef =
-    takesRef(tool, marketplace ? "edit" : "add") &&
-    (type === "github" || type === "git");
+  // Only a repository has a branch: a marketplace.json address or a folder
+  // doesn't.
+  const withRef = branchField && (type === "github" || type === "git");
 
   return (
     <>

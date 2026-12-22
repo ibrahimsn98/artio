@@ -338,9 +338,14 @@ func TestMarketplaceList_StripsControlInTable(t *testing.T) {
 // setSourceCap gives the harness's Claude Code the capability shapes the
 // real adapters use: a settings edit before a command, or two commands.
 func setSourceCap(h *harness, c domain.Capability) {
+	marketplaceCap(h, domain.ClaudeCode, domain.ActEdit, c)
+}
+
+// marketplaceCap gives tool id capability c for action on marketplaces.
+func marketplaceCap(h *harness, id domain.ToolID, action domain.Action, c domain.Capability) {
 	for _, a := range h.reg.All() {
-		if a.ID() == domain.ClaudeCode {
-			a.(*apptest.FakeAdapter).Tool.Capabilities[domain.KindMarketplace][domain.ActEdit] = c
+		if a.ID() == id {
+			a.(*apptest.FakeAdapter).Tool.Capabilities[domain.KindMarketplace][action] = c
 		}
 	}
 }
@@ -384,6 +389,13 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
 			"beta", "v2", "o/moved at v2",
 			"then run: claude plugin marketplace add --scope user -- o/moved#v2.",
+		},
+		{
+			// Filled in one pass: a value is never read as a placeholder.
+			"a ref that looks like a placeholder",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"", "<name>", "o/moved at <name>",
+			"then run: claude plugin marketplace add --scope user -- o/moved#<name>.",
 		},
 	}
 	for _, tt := range tests {
@@ -456,19 +468,87 @@ func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
 	}
 }
 
-// TestFillRef pins the optional ref group of a capability template, the same
-// rule the web UI's commandFor follows: kept with the space before it (none
-// for a suffix) when there is a ref, dropped with that space when not.
-func TestFillRef(t *testing.T) {
-	for _, tc := range []struct{ tmpl, ref, want string }{
-		{"a -- <source>[#<ref>]", "beta", "a -- <source>#beta"},
-		{"a -- <source>[#<ref>]", "", "a -- <source>"},
-		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "v1", "codex plugin marketplace add --ref=v1 -- <source>"},
-		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "", "codex plugin marketplace add -- <source>"},
-		{"omp plugin marketplace add <source>", "v1", "omp plugin marketplace add <source>"},
+// TestMarketplaceSource_HashPointsToRef pins the hint for Claude Code's own
+// "owner/repo#beta": artio takes the branch from --ref, and says so before
+// anything runs, but only to a tool whose command has a place for one.
+func TestMarketplaceSource_HashPointsToRef(t *testing.T) {
+	const (
+		claudeAdd = "claude plugin marketplace add --scope user -- <source>[#<ref>]"
+		ompAdd    = "omp plugin marketplace add <source>"
+		hint      = "pass the branch, tag or commit with --ref, as in: owner/repo --ref "
+	)
+	for _, tc := range []struct {
+		tool, cmd string
+		args      []string
+		want      string
+	}{
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#beta"}, hint + "beta"},
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "--type", "github", "owner/repo#beta"}, hint + "beta"},
+		{"claude-code", claudeAdd, []string{"marketplace", "set-source", "official", "owner/repo#beta"}, hint + "beta"},
+		// What follows the "#" is shown only when --ref could take it.
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#a#b"}, hint + "<branch>"},
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#"}, hint + "<branch>"},
+		// OMP can't follow a branch: --ref would only be refused.
+		{"omp", ompAdd, []string{"marketplace", "add", "owner/repo#beta"}, "owner/repo#beta: give the repository as owner/repo"},
+		{"omp", ompAdd, []string{"marketplace", "set-source", "official", "owner/repo#beta"}, "owner/repo#beta: give the repository as owner/repo"},
 	} {
-		if got := fillRef(tc.tmpl, tc.ref); got != tc.want {
-			t.Errorf("fillRef(%q, %q) = %q, want %q", tc.tmpl, tc.ref, got, tc.want)
+		t.Run(tc.tool+" "+strings.Join(tc.args, " "), func(t *testing.T) {
+			h, fm := marketplaceHarness(t)
+			for _, a := range []domain.Action{domain.ActAdd, domain.ActEdit} {
+				marketplaceCap(h, domain.ToolID(tc.tool), a, domain.Capability{Supported: true, Via: domain.ViaCLI, Command: tc.cmd})
+			}
+			err := h.run(append([]string{"--yes", "--tool", tc.tool}, tc.args...)...)
+			if ExitCode(err) != 2 || len(fm.CallLog()) != 0 {
+				t.Fatalf("err = %v (exit %d), calls = %v; want a usage error before the service", err, ExitCode(err), fm.CallLog())
+			}
+			if !strings.HasSuffix(err.Error(), tc.want) {
+				t.Fatalf("err = %q, want it to end %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestMarketplaceAdd_HashInOtherSources pins that the hint is only for a
+// GitHub repository: a folder may have a "#" in its name, and a git address
+// is left to the tool's own rules.
+func TestMarketplaceAdd_HashInOtherSources(t *testing.T) {
+	for _, tc := range []struct {
+		arg  string
+		want domain.MarketplaceSource
+	}{
+		{"/plugins/team#2", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/plugins/team#2"}},
+		{"https://git.example.com/t/p.git#main", domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/t/p.git#main"}},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			h, fm := marketplaceHarness(t)
+			if err := h.run("--tool", "claude-code", "marketplace", "add", tc.arg); err != nil {
+				t.Fatal(err)
+			}
+			if got := fm.Marketplaces[len(fm.Marketplaces)-1].Source; got != tc.want {
+				t.Fatalf("source = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestWithRefGroup pins the optional ref group of a capability template, the
+// same rule the web UI's commandFor follows: kept with the space before it
+// (none for a suffix) when there is a ref, dropped with that space when not,
+// and <ref> left for the caller to fill.
+func TestWithRefGroup(t *testing.T) {
+	for _, tc := range []struct {
+		tmpl string
+		keep bool
+		want string
+	}{
+		{"a -- <source>[#<ref>]", true, "a -- <source>#<ref>"},
+		{"a -- <source>[#<ref>]", false, "a -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", true, "codex plugin marketplace add --ref=<ref> -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", false, "codex plugin marketplace add -- <source>"},
+		{"omp plugin marketplace add <source>", true, "omp plugin marketplace add <source>"},
+	} {
+		if got := withRefGroup(tc.tmpl, tc.keep); got != tc.want {
+			t.Errorf("withRefGroup(%q, %v) = %q, want %q", tc.tmpl, tc.keep, got, tc.want)
 		}
 	}
 }

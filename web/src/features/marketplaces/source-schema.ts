@@ -62,21 +62,38 @@ const VALID: Record<SourceType, (value: string) => boolean> = {
   local: (v) => v.startsWith("/"),
 };
 
-export const marketplaceSourceSchema = z
-  .object({
-    type: z.enum(SOURCE_TYPES),
-    value: z.string(),
-    ref: z
-      .string()
-      .refine((v) => !v.startsWith("-"), "This cannot start with a dash.")
-      .optional(),
-  })
-  .superRefine(({ type, value }, ctx) => {
-    if (!VALID[type](value)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["value"],
-        message: SOURCES[type].error,
-      });
-    }
-  });
+// Claude Code's own way of giving a branch, "owner/repo#beta": artio takes
+// the branch from its own field, as the CLI takes it from --ref.
+function isRepoAtBranch(value: string): boolean {
+  const at = value.indexOf("#");
+  return at >= 0 && isGithubRepo(value.slice(0, at));
+}
+
+// The schema of the source form. branchField says whether the form shows
+// "Branch, tag or commit": when it does, a GitHub repository written with a
+// "#branch" is pointed to that field.
+export function sourceSchema(branchField: boolean) {
+  return z
+    .object({
+      type: z.enum(SOURCE_TYPES),
+      value: z.string(),
+      ref: z
+        .string()
+        .refine((v) => !v.startsWith("-"), "This cannot start with a dash.")
+        .optional(),
+    })
+    .superRefine(({ type, value }, ctx) => {
+      if (!VALID[type](value)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["value"],
+          message:
+            branchField && type === "github" && isRepoAtBranch(value)
+              ? 'Enter the repository as owner/repo, and the branch in "Branch, tag or commit".'
+              : SOURCES[type].error,
+        });
+      }
+    });
+}
+
+export const marketplaceSourceSchema = sourceSchema(false);

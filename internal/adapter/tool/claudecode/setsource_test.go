@@ -28,6 +28,8 @@ func newSetSourceAdapter(t *testing.T, responses ...execxtest.FakeResponse) (*Ad
 		movedURL + "##" + manifestRel:                                   `{"name":"m1","plugins":[]}`,
 		movedURL + "#v2#" + manifestRel:                                 `{"name":"m1","plugins":[]}`,
 		"https://github.com/owner/renamed.git##" + manifestRel:          `{"name":"renamed","plugins":[]}`,
+		"https://github.com/owner/renamed.git#beta#" + manifestRel:      `{"name":"renamed","plugins":[]}`,
+		"https://github.com/owner/nameless.git#beta#" + manifestRel:     `{"plugins":[]}`,
 		"https://git.example.com/team/moved.git##" + manifestRel:        `{"name":"team","plugins":[]}`,
 		"https://github.com/owner/m2-moved.git##" + manifestRel:         `{"name":"m2","plugins":[]}`,
 		"https://github.com/owner/without-settings.git##" + manifestRel: `{"name":"m2","plugins":[]}`,
@@ -165,9 +167,11 @@ func TestClaude_SetSource_RefusedBeforeAnythingChanges(t *testing.T) {
 		wantErr error
 		want    string
 	}{
-		{"another name at the new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed"}, domain.ErrInvalidArgument, `named "renamed"`},
-		{"unreadable new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/missing"}, domain.ErrInvalidArgument, "owner/missing"},
-		{"a ref the new source lacks", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "nope"}, domain.ErrInvalidArgument, "owner/m1-moved"},
+		{"another name at the new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed"}, domain.ErrInvalidArgument, `owner/renamed holds the marketplace "renamed", not "m1"`},
+		{"another name at the new branch", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed", Ref: "beta"}, domain.ErrInvalidArgument, `owner/renamed at beta holds the marketplace "renamed", not "m1"`},
+		{"no name at the new branch", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/nameless", Ref: "beta"}, domain.ErrInvalidArgument, "cannot read the marketplace from owner/nameless at beta: the catalog declares no name"},
+		{"unreadable new source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/missing"}, domain.ErrInvalidArgument, "cannot read the marketplace from owner/missing:"},
+		{"a ref the new source lacks", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "nope"}, domain.ErrInvalidArgument, "cannot read the marketplace from owner/m1-moved at nope:"},
 		{"an invalid ref", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/m1-moved", Ref: "a..b"}, domain.ErrInvalidArgument, "a..b"},
 		{"an invalid source", "m1", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "-owner/x"}, domain.ErrInvalidArgument, "-owner/x"},
 		{"an unknown marketplace", "nope", moved, domain.ErrNotFound, "nope"},

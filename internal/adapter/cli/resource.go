@@ -230,16 +230,18 @@ func fillPlaceholders(tmpl, arg string) string {
 // Claude Code's.
 var refGroup = regexp.MustCompile(`(\s*)\[([^\[\]]*<ref>[^\[\]]*)\]`)
 
-// fillRef fills a template's optional ref group: kept, with ref in it and the
-// whitespace before it, when ref is set; dropped with that whitespace when
-// not. The web UI's commandFor follows the same rule.
-func fillRef(tmpl, ref string) string {
+// withRefGroup keeps a template's optional ref group, without its brackets
+// and with the whitespace before it, or drops it with that whitespace. It
+// fills nothing: the caller fills <ref> with the other placeholders, in one
+// pass, so no value is read as a placeholder. The web UI's commandFor follows
+// the same rule.
+func withRefGroup(tmpl string, keep bool) string {
 	return refGroup.ReplaceAllStringFunc(tmpl, func(m string) string {
-		if ref == "" {
+		if !keep {
 			return ""
 		}
 		g := refGroup.FindStringSubmatch(m)
-		return g[1] + strings.ReplaceAll(g[2], "<ref>", ref)
+		return g[1] + g[2]
 	})
 }
 
