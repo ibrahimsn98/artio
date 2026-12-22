@@ -338,9 +338,14 @@ func TestMarketplaceList_StripsControlInTable(t *testing.T) {
 // setSourceCap gives the harness's Claude Code the capability shapes the
 // real adapters use: a settings edit before a command, or two commands.
 func setSourceCap(h *harness, c domain.Capability) {
+	marketplaceCap(h, domain.ClaudeCode, domain.ActEdit, c)
+}
+
+// marketplaceCap gives tool id capability c for action on marketplaces.
+func marketplaceCap(h *harness, id domain.ToolID, action domain.Action, c domain.Capability) {
 	for _, a := range h.reg.All() {
-		if a.ID() == domain.ClaudeCode {
-			a.(*apptest.FakeAdapter).Tool.Capabilities[domain.KindMarketplace][domain.ActEdit] = c
+		if a.ID() == id {
+			a.(*apptest.FakeAdapter).Tool.Capabilities[domain.KindMarketplace][action] = c
 		}
 	}
 }
@@ -465,21 +470,39 @@ func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
 
 // TestMarketplaceSource_HashPointsToRef pins the hint for Claude Code's own
 // "owner/repo#beta": artio takes the branch from --ref, and says so before
-// anything runs.
+// anything runs, but only to a tool whose command has a place for one.
 func TestMarketplaceSource_HashPointsToRef(t *testing.T) {
-	for _, args := range [][]string{
-		{"marketplace", "add", "owner/repo#beta"},
-		{"marketplace", "add", "--type", "github", "owner/repo#beta"},
-		{"marketplace", "set-source", "official", "owner/repo#beta"},
+	const (
+		claudeAdd = "claude plugin marketplace add --scope user -- <source>[#<ref>]"
+		ompAdd    = "omp plugin marketplace add <source>"
+		hint      = "pass the branch, tag or commit with --ref, as in: owner/repo --ref "
+	)
+	for _, tc := range []struct {
+		tool, cmd string
+		args      []string
+		want      string
+	}{
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#beta"}, hint + "beta"},
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "--type", "github", "owner/repo#beta"}, hint + "beta"},
+		{"claude-code", claudeAdd, []string{"marketplace", "set-source", "official", "owner/repo#beta"}, hint + "beta"},
+		// What follows the "#" is shown only when --ref could take it.
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#a#b"}, hint + "<branch>"},
+		{"claude-code", claudeAdd, []string{"marketplace", "add", "owner/repo#"}, hint + "<branch>"},
+		// OMP can't follow a branch: --ref would only be refused.
+		{"omp", ompAdd, []string{"marketplace", "add", "owner/repo#beta"}, "owner/repo#beta: give the repository as owner/repo"},
+		{"omp", ompAdd, []string{"marketplace", "set-source", "official", "owner/repo#beta"}, "owner/repo#beta: give the repository as owner/repo"},
 	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		t.Run(tc.tool+" "+strings.Join(tc.args, " "), func(t *testing.T) {
 			h, fm := marketplaceHarness(t)
-			err := h.run(append([]string{"--yes", "--tool", "claude-code"}, args...)...)
+			for _, a := range []domain.Action{domain.ActAdd, domain.ActEdit} {
+				marketplaceCap(h, domain.ToolID(tc.tool), a, domain.Capability{Supported: true, Via: domain.ViaCLI, Command: tc.cmd})
+			}
+			err := h.run(append([]string{"--yes", "--tool", tc.tool}, tc.args...)...)
 			if ExitCode(err) != 2 || len(fm.CallLog()) != 0 {
 				t.Fatalf("err = %v (exit %d), calls = %v; want a usage error before the service", err, ExitCode(err), fm.CallLog())
 			}
-			if want := "pass the branch, tag or commit with --ref, as in: owner/repo --ref beta"; !strings.Contains(err.Error(), want) {
-				t.Fatalf("err = %q, want it to say %q", err, want)
+			if !strings.HasSuffix(err.Error(), tc.want) {
+				t.Fatalf("err = %q, want it to end %q", err, tc.want)
 			}
 		})
 	}
