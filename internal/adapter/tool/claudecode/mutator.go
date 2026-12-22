@@ -37,14 +37,20 @@ func (p marketplacePort) Add(ctx context.Context, src domain.MarketplaceSource) 
 // the source checked by shared.MarketplaceSourceArg, then "#<ref>" when src
 // has a ref, which Claude Code reads as the branch, tag or commit to check
 // out. Claude Code takes everything after a "#" in a git address as a ref,
-// so a "#" in the address itself, or in the ref, is refused.
+// and drops it from a web address, so a "#" in either, or in the ref, is
+// refused. A folder's path is kept whole, "#" and all.
 func sourceArg(src domain.MarketplaceSource) (string, error) {
 	arg, err := shared.MarketplaceSourceArg(src)
 	if err != nil {
 		return "", err
 	}
-	if src.Type == domain.SourceGit && strings.Contains(src.Value, "#") {
-		return "", fmt.Errorf("%w: git address %q holds a \"#\": give a branch, tag or commit as the ref instead", domain.ErrInvalidArgument, src.Value)
+	if strings.Contains(src.Value, "#") {
+		switch src.Type {
+		case domain.SourceGit:
+			return "", fmt.Errorf("%w: git address %q holds a \"#\": give a branch, tag or commit as the ref instead", domain.ErrInvalidArgument, src.Value)
+		case domain.SourceURL:
+			return "", fmt.Errorf("%w: web address %q holds a \"#\": Claude Code drops what follows it, and a marketplace.json address has no branch, tag or commit", domain.ErrInvalidArgument, src.Value)
+		}
 	}
 	if src.Ref == "" {
 		return arg, nil
