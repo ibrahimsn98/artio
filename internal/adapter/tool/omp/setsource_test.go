@@ -126,7 +126,7 @@ func TestOMP_SetSource_RefusedBeforeAnythingChanges(t *testing.T) {
 		wantErr error
 		want    string
 	}{
-		{"another name at the new source", "", "official", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed"}, domain.ErrInvalidArgument, `named "renamed"`},
+		{"another name at the new source", "", "official", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/renamed"}, domain.ErrInvalidArgument, `owner/renamed holds the marketplace "renamed", not "official"`},
 		{"unreadable new source", "", "official", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/missing"}, domain.ErrInvalidArgument, "owner/missing"},
 		{"a ref", "", "official", domain.MarketplaceSource{Type: domain.SourceGitHub, Value: "owner/official-moved", Ref: "v2"}, domain.ErrNotSupported, "ref"},
 		{"an unknown marketplace", "", "nope", movedOfficial, domain.ErrNotFound, "nope"},

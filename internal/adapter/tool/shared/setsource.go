@@ -2,6 +2,7 @@ package shared
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -19,7 +20,7 @@ func MarketplaceName(ctx context.Context, o Options, src domain.MarketplaceSourc
 		return "", r.err
 	}
 	if r.manifest.Name == "" {
-		return "", fmt.Errorf("the marketplace catalog at %s declares no name", SourceArg(src))
+		return "", errors.New("the catalog declares no name")
 	}
 	return r.manifest.Name, nil
 }
@@ -44,10 +45,20 @@ func FindMarketplace(list func() ([]domain.Marketplace, error), name string) (do
 func CheckMarketplaceName(ctx context.Context, o Options, name string, src domain.MarketplaceSource) error {
 	got, err := MarketplaceName(ctx, o, src)
 	if err != nil {
-		return fmt.Errorf("%w: cannot read the marketplace at %s: %w", domain.ErrInvalidArgument, SourceArg(src), err)
+		return fmt.Errorf("%w: cannot read the marketplace from %s: %w", domain.ErrInvalidArgument, sourceAt(src), err)
 	}
 	if got != name {
-		return fmt.Errorf("%w: the marketplace at %s is named %q, not %q", domain.ErrInvalidArgument, SourceArg(src), got, name)
+		return fmt.Errorf("%w: %s holds the marketplace %q, not %q", domain.ErrInvalidArgument, sourceAt(src), got, name)
 	}
 	return nil
+}
+
+// sourceAt names src the way the move prompts do: its source argument, then
+// "at <ref>" when it has a branch, tag or commit, which is where the catalog
+// was read.
+func sourceAt(src domain.MarketplaceSource) string {
+	if src.Ref == "" {
+		return SourceArg(src)
+	}
+	return SourceArg(src) + " at " + src.Ref
 }
