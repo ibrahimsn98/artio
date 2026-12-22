@@ -90,7 +90,14 @@ func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, e
 		default:
 			return domain.MarketplaceSource{}, usageErr("unknown --type %q (use github, git, url or local)", t)
 		}
-	} else if typ = inferSourceType(arg); typ == "" {
+	}
+	if err := refAfterHash(arg, typ); err != nil {
+		return domain.MarketplaceSource{}, err
+	}
+	if typ == "" {
+		typ = inferSourceType(arg)
+	}
+	if typ == "" {
 		return domain.MarketplaceSource{}, usageErr("cannot infer the source type of %s; pass --type github|git|url|local", arg)
 	}
 	value := arg
@@ -102,6 +109,22 @@ func sourceFromArgs(cmd *cobra.Command, arg string) (domain.MarketplaceSource, e
 	}
 	ref, _ := cmd.Flags().GetString("ref")
 	return domain.MarketplaceSource{Type: typ, Value: value, Ref: ref}, nil
+}
+
+// refAfterHash refuses Claude Code's own way of giving a branch,
+// "owner/repo#beta", when arg is read as a GitHub repository (typ is github
+// or not given), and says to pass it with --ref instead. artio takes a
+// branch, tag or commit only from --ref, for every tool.
+func refAfterHash(arg string, typ domain.SourceType) error {
+	repo, ref, ok := strings.Cut(arg, "#")
+	if !ok || (typ != "" && typ != domain.SourceGitHub) ||
+		(domain.MarketplaceSource{Type: domain.SourceGitHub, Value: repo}).Validate() != nil {
+		return nil
+	}
+	if ref == "" {
+		ref = "<branch>"
+	}
+	return usageErr("%s: pass the branch, tag or commit with --ref, as in: %s --ref %s", arg, repo, ref)
 }
 
 // homeDir returns --home, else the user's home directory.

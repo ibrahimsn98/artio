@@ -463,6 +463,51 @@ func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
 	}
 }
 
+// TestMarketplaceSource_HashPointsToRef pins the hint for Claude Code's own
+// "owner/repo#beta": artio takes the branch from --ref, and says so before
+// anything runs.
+func TestMarketplaceSource_HashPointsToRef(t *testing.T) {
+	for _, args := range [][]string{
+		{"marketplace", "add", "owner/repo#beta"},
+		{"marketplace", "add", "--type", "github", "owner/repo#beta"},
+		{"marketplace", "set-source", "official", "owner/repo#beta"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			h, fm := marketplaceHarness(t)
+			err := h.run(append([]string{"--yes", "--tool", "claude-code"}, args...)...)
+			if ExitCode(err) != 2 || len(fm.CallLog()) != 0 {
+				t.Fatalf("err = %v (exit %d), calls = %v; want a usage error before the service", err, ExitCode(err), fm.CallLog())
+			}
+			if want := "pass the branch, tag or commit with --ref, as in: owner/repo --ref beta"; !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %q, want it to say %q", err, want)
+			}
+		})
+	}
+}
+
+// TestMarketplaceAdd_HashInOtherSources pins that the hint is only for a
+// GitHub repository: a folder may have a "#" in its name, and a git address
+// is left to the tool's own rules.
+func TestMarketplaceAdd_HashInOtherSources(t *testing.T) {
+	for _, tc := range []struct {
+		arg  string
+		want domain.MarketplaceSource
+	}{
+		{"/plugins/team#2", domain.MarketplaceSource{Type: domain.SourceLocal, Value: "/plugins/team#2"}},
+		{"https://git.example.com/t/p.git#main", domain.MarketplaceSource{Type: domain.SourceGit, Value: "https://git.example.com/t/p.git#main"}},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			h, fm := marketplaceHarness(t)
+			if err := h.run("--tool", "claude-code", "marketplace", "add", tc.arg); err != nil {
+				t.Fatal(err)
+			}
+			if got := fm.Marketplaces[len(fm.Marketplaces)-1].Source; got != tc.want {
+				t.Fatalf("source = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestWithRefGroup pins the optional ref group of a capability template, the
 // same rule the web UI's commandFor follows: kept with the space before it
 // (none for a suffix) when there is a ref, dropped with that space when not,
