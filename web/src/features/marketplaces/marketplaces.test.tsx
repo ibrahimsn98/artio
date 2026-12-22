@@ -167,6 +167,31 @@ it("adds a Claude Code marketplace at a branch, naming it in the command", async
   ).toBeTruthy();
 });
 
+it.each([
+  [
+    "claude-code",
+    'Enter the repository as owner/repo, and the branch in "Branch, tag or commit".',
+  ],
+  ["omp", "Enter the repository as owner/repo."],
+])(
+  "points %s's owner/repo#branch to the branch field, if it has one",
+  async (tool, error) => {
+    useList();
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`/api/v1/tools/${tool}/marketplaces`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(ok);
+      }),
+    );
+    const { user, dialog, next } = await openAdd(tool);
+    await user.type(dialog.getByLabelText("Source"), "acme/market#beta");
+    await next();
+    expect(await dialog.findByText(error)).toBeTruthy();
+    expect(bodies).toEqual([]);
+  },
+);
+
 it.each(["claude-code", "codex"])(
   "asks %s for no branch for a web address",
   async (tool) => {
