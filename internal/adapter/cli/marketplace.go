@@ -221,7 +221,7 @@ func currentRef(ctx context.Context, d Deps, id domain.ToolID, name string) stri
 // the new source and its ref filled in. from is the ref the marketplace
 // follows now, named when the move leaves it for the default branch.
 func setSourcePrompt(id domain.ToolID, c domain.Capability, name, from string, src domain.MarketplaceSource) string {
-	run := strings.NewReplacer("<name>", name, "<source>", src.Value).Replace(fillRef(c.Command, src.Ref))
+	run := strings.NewReplacer("<name>", name, "<source>", src.Value, "<ref>", src.Ref).Replace(withRefGroup(c.Command, src.Ref != ""))
 	effect := "This will run: " + run + "."
 	if c.File != "" {
 		effect = "This will edit " + c.File + ", then run: " + run + "."

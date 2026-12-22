@@ -385,6 +385,13 @@ func TestMarketplaceSetSource_ConfirmsEveryStep(t *testing.T) {
 			"beta", "v2", "o/moved at v2",
 			"then run: claude plugin marketplace add --scope user -- o/moved#v2.",
 		},
+		{
+			// Filled in one pass: a value is never read as a placeholder.
+			"a ref that looks like a placeholder",
+			domain.Capability{Supported: true, Via: domain.ViaCLI, Command: claudeAdd, File: "/home/u/.claude/settings.json"},
+			"", "<name>", "o/moved at <name>",
+			"then run: claude plugin marketplace add --scope user -- o/moved#<name>.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -456,19 +463,24 @@ func TestMarketplaceSetSource_ReadsTheSourceLikeAdd(t *testing.T) {
 	}
 }
 
-// TestFillRef pins the optional ref group of a capability template, the same
-// rule the web UI's commandFor follows: kept with the space before it (none
-// for a suffix) when there is a ref, dropped with that space when not.
-func TestFillRef(t *testing.T) {
-	for _, tc := range []struct{ tmpl, ref, want string }{
-		{"a -- <source>[#<ref>]", "beta", "a -- <source>#beta"},
-		{"a -- <source>[#<ref>]", "", "a -- <source>"},
-		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "v1", "codex plugin marketplace add --ref=v1 -- <source>"},
-		{"codex plugin marketplace add [--ref=<ref>] -- <source>", "", "codex plugin marketplace add -- <source>"},
-		{"omp plugin marketplace add <source>", "v1", "omp plugin marketplace add <source>"},
+// TestWithRefGroup pins the optional ref group of a capability template, the
+// same rule the web UI's commandFor follows: kept with the space before it
+// (none for a suffix) when there is a ref, dropped with that space when not,
+// and <ref> left for the caller to fill.
+func TestWithRefGroup(t *testing.T) {
+	for _, tc := range []struct {
+		tmpl string
+		keep bool
+		want string
+	}{
+		{"a -- <source>[#<ref>]", true, "a -- <source>#<ref>"},
+		{"a -- <source>[#<ref>]", false, "a -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", true, "codex plugin marketplace add --ref=<ref> -- <source>"},
+		{"codex plugin marketplace add [--ref=<ref>] -- <source>", false, "codex plugin marketplace add -- <source>"},
+		{"omp plugin marketplace add <source>", true, "omp plugin marketplace add <source>"},
 	} {
-		if got := fillRef(tc.tmpl, tc.ref); got != tc.want {
-			t.Errorf("fillRef(%q, %q) = %q, want %q", tc.tmpl, tc.ref, got, tc.want)
+		if got := withRefGroup(tc.tmpl, tc.keep); got != tc.want {
+			t.Errorf("withRefGroup(%q, %v) = %q, want %q", tc.tmpl, tc.keep, got, tc.want)
 		}
 	}
 }
